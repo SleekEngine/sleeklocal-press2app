@@ -62,13 +62,41 @@ func TestBuildAndGenerateBridgeZipSecurityInvariants(t *testing.T) {
 		t.Fatalf("missing LICENSE in zip")
 	}
 
+	includeFiles := []string{
+		"includes/security.php",
+		"includes/auth.php",
+		"includes/catalog.php",
+		"includes/checkout.php",
+		"includes/ugc-contact.php",
+		"includes/push-app-only.php",
+		"includes/admin-ui.php",
+	}
+	var allPHPBuilder strings.Builder
+	allPHPBuilder.WriteString(mainPHP)
+	allPHPBuilder.WriteString("\n")
+	for _, rel := range includeFiles {
+		body, exists := fileMap[PluginSlug+"/"+rel]
+		if !exists {
+			t.Fatalf("missing bridge module %s in zip; got %v", rel, res.Files)
+		}
+		if !strings.HasPrefix(body, "<?php") {
+			t.Fatalf("bridge module %s must begin with <?php", rel)
+		}
+		if !strings.Contains(mainPHP, "'"+rel+"'") {
+			t.Fatalf("main loader must require_once %s", rel)
+		}
+		allPHPBuilder.WriteString(body)
+		allPHPBuilder.WriteString("\n")
+	}
+	allPHP := allPHPBuilder.String()
+
 	// PHP syntax sanity checks: balanced <?php tag, braces, no raw ck_/cs_ secrets, no __return_true on permission_callback.
 	if !strings.HasPrefix(mainPHP, "<?php") || !strings.HasPrefix(shellPHP, "<?php") {
 		t.Fatal("PHP files must begin with <?php")
 	}
-	if strings.Contains(mainPHP, "'permission_callback' => '__return_true'") ||
-		strings.Contains(mainPHP, `"permission_callback" => "__return_true"`) ||
-		strings.Contains(mainPHP, "__return_true") {
+	if strings.Contains(allPHP, "'permission_callback' => '__return_true'") ||
+		strings.Contains(allPHP, `"permission_callback" => "__return_true"`) ||
+		strings.Contains(allPHP, "__return_true") {
 		t.Fatal("Bridge plugin MUST NOT use __return_true for permission_callback")
 	}
 
@@ -123,7 +151,7 @@ func TestBuildAndGenerateBridgeZipSecurityInvariants(t *testing.T) {
 		"ETag",
 	}
 	for _, needle := range mustContain {
-		if !strings.Contains(mainPHP, needle) {
+		if !strings.Contains(allPHP, needle) {
 			t.Fatalf("expected bridge PHP to contain %q", needle)
 		}
 	}
@@ -133,34 +161,34 @@ func TestBuildAndGenerateBridgeZipSecurityInvariants(t *testing.T) {
 
 	// Bridge security hardening checks:
 	// 1. Refresh route must NOT revoke stored refresh token on unauthenticated mismatch (prevents logout DoS).
-	refreshStart := strings.Index(mainPHP, "function sleek_p2a_route_auth_refresh(")
-	refreshEnd := strings.Index(mainPHP, "function sleek_p2a_route_auth_logout(")
+	refreshStart := strings.Index(allPHP, "function sleek_p2a_route_auth_refresh(")
+	refreshEnd := strings.Index(allPHP, "function sleek_p2a_route_auth_logout(")
 	if refreshStart < 0 || refreshEnd <= refreshStart {
 		t.Fatal("could not locate sleek_p2a_route_auth_refresh function bounds")
 	}
-	refreshBody := mainPHP[refreshStart:refreshEnd]
+	refreshBody := allPHP[refreshStart:refreshEnd]
 	if strings.Contains(refreshBody, "sleek_p2a_revoke_refresh_token(") {
 		t.Fatal("sleek_p2a_route_auth_refresh MUST NOT revoke stored refresh token on mismatched guess (logout DoS)")
 	}
 
 	// 2. Single-use checkout handoff & wp_set_auth_cookie() must run on template_redirect and 303 PRG onto real wc_get_checkout_url().
-	if !strings.Contains(mainPHP, "add_action( 'template_redirect', 'sleek_p2a_checkout_redeem_handoff'") {
+	if !strings.Contains(allPHP, "add_action( 'template_redirect', 'sleek_p2a_checkout_redeem_handoff'") {
 		t.Fatal("checkout handoff redemption must hook template_redirect before headers are sent")
 	}
-	if strings.Contains(mainPHP, "add_filter( 'template_include'") {
+	if strings.Contains(allPHP, "add_filter( 'template_include'") {
 		t.Fatal("checkout handoff must NOT override template_include; it must 303 PRG redirect onto wc_get_checkout_url()")
 	}
 
 	// 3. Admin settings JSON validation + /.well-known served via wp_json_encode()
-	if !strings.Contains(mainPHP, "sleek_p2a_validate_optional_json") || !strings.Contains(mainPHP, "notice-error") {
+	if !strings.Contains(allPHP, "sleek_p2a_validate_optional_json") || !strings.Contains(allPHP, "notice-error") {
 		t.Fatal("admin settings must validate aasa_json, assetlinks_json, and ota_layout with json_decode and show notice-error")
 	}
-	wkStart := strings.Index(mainPHP, "function sleek_p2a_serve_well_known(")
-	wkEnd := strings.Index(mainPHP, "add_action( 'init', 'sleek_p2a_serve_well_known'")
+	wkStart := strings.Index(allPHP, "function sleek_p2a_serve_well_known(")
+	wkEnd := strings.Index(allPHP, "add_action( 'init', 'sleek_p2a_serve_well_known'")
 	if wkStart < 0 || wkEnd <= wkStart {
 		t.Fatal("could not locate sleek_p2a_serve_well_known")
 	}
-	if !strings.Contains(mainPHP[wkStart:wkEnd], "wp_json_encode(") {
+	if !strings.Contains(allPHP[wkStart:wkEnd], "wp_json_encode(") {
 		t.Fatal("sleek_p2a_serve_well_known must serve validated JSON via wp_json_encode()")
 	}
 
@@ -217,7 +245,21 @@ https_enabled = true
 	if _, err := os.Stat(expectedMain); err != nil {
 		t.Fatalf("expected installed plugin file %s: %v", expectedMain, err)
 	}
-	if res.PressSlug != "demo-shop" || len(res.FilesWritten) < 4 {
+	for _, rel := range []string{
+		"includes/security.php",
+		"includes/auth.php",
+		"includes/catalog.php",
+		"includes/checkout.php",
+		"includes/ugc-contact.php",
+		"includes/push-app-only.php",
+		"includes/admin-ui.php",
+	} {
+		incPath := filepath.Join(pluginsDir, PluginSlug, filepath.FromSlash(rel))
+		if _, err := os.Stat(incPath); err != nil {
+			t.Fatalf("expected installed bridge module %s: %v", incPath, err)
+		}
+	}
+	if res.PressSlug != "demo-shop" || len(res.FilesWritten) < 11 {
 		t.Fatalf("unexpected install result: %+v", res)
 	}
 }
@@ -232,22 +274,39 @@ func readBridgeMainPHP(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("zip.NewReader: %v", err)
 	}
+	byName := map[string]string{}
 	for _, f := range zr.File {
-		if f.Name == PluginSlug+"/sleeklocal-press2app-bridge.php" {
-			rc, err := f.Open()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer rc.Close()
-			raw, err := io.ReadAll(rc)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return string(raw)
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
 		}
+		raw, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		byName[f.Name] = string(raw)
 	}
-	t.Fatal("main bridge php not found in zip")
-	return ""
+	ordered := []string{
+		PluginSlug + "/sleeklocal-press2app-bridge.php",
+		PluginSlug + "/includes/security.php",
+		PluginSlug + "/includes/auth.php",
+		PluginSlug + "/includes/catalog.php",
+		PluginSlug + "/includes/checkout.php",
+		PluginSlug + "/includes/ugc-contact.php",
+		PluginSlug + "/includes/push-app-only.php",
+		PluginSlug + "/includes/admin-ui.php",
+	}
+	var out strings.Builder
+	for _, name := range ordered {
+		body, ok := byName[name]
+		if !ok {
+			t.Fatalf("expected %s in generated bridge zip", name)
+		}
+		out.WriteString(body)
+		out.WriteString("\n")
+	}
+	return out.String()
 }
 
 // Regression test for _sleek_user_id param spoofing must be impossible.

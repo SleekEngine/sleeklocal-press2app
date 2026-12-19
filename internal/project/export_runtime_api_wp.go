@@ -1,0 +1,727 @@
+package project
+
+const storeApiTmplEndpoints = `export async function fetchStoreProductsPage(opts: ProductQueryOptions = {}): Promise<PaginatedResult<StoreProduct>> {
+  const page = opts.page && opts.page > 0 ? opts.page : 1;
+  const perPage = opts.perPage && opts.perPage > 0 ? opts.perPage : 20;
+  if (isOfflineSource()) {
+    return { items: [], total: 0, totalPages: 1, page, hasMore: false };
+  }
+  const params = new URLSearchParams();
+  params.set("page", String(page));
+  params.set("per_page", String(perPage));
+  if (opts.category) params.set("category", String(opts.category));
+  if (opts.search && opts.search.trim()) params.set("search", opts.search.trim());
+  if (opts.orderby) params.set("orderby", opts.orderby);
+  if (opts.order) params.set("order", opts.order);
+  if (opts.featured) params.set("featured", "true");
+  if (opts.onSale) params.set("on_sale", "true");
+  if (opts.inStock) params.set("stock_status", "instock");
+  if (typeof opts.minPrice === "number" && opts.minPrice >= 0) params.set("min_price", String(opts.minPrice));
+  if (typeof opts.maxPrice === "number" && opts.maxPrice > 0) params.set("max_price", String(opts.maxPrice));
+  if (opts.include && opts.include.length > 0) params.set("include", opts.include.join(","));
+  appendLangParam(params, opts.lang);
+
+  const res = await fetch(baseUrl() + "/wp-json/wc/store/v1/products?" + params.toString(), {
+    headers: await storeHeaders(),
+    signal: opts.signal,
+  });
+  await captureStoreHeaders(res);
+  const rawItems = await safeJson<StoreProduct[]>(res);
+  const items = Array.isArray(rawItems) ? rawItems.map(normalizeProduct) : [];
+  return parsePagination(items, res.headers, page, perPage);
+}
+
+export async function fetchStoreProducts(perPage = 12): Promise<StoreProduct[]> {
+  const res = await fetchStoreProductsPage({ page: 1, perPage });
+  return res.items;
+}
+
+export async function fetchStoreProduct(id: number | string, lang?: string): Promise<StoreProduct> {
+  const params = new URLSearchParams();
+  appendLangParam(params, lang);
+  const qs = params.toString() ? "?" + params.toString() : "";
+  const res = await fetch(baseUrl() + "/wp-json/wc/store/v1/products/" + encodeURIComponent(String(id)) + qs, {
+    headers: await storeHeaders(),
+  });
+  await captureStoreHeaders(res);
+  const item = await safeJson<StoreProduct>(res);
+  return normalizeProduct(item);
+}
+
+export function normalizeAttrKey(raw: string): string {
+  return decodeHtmlEntities(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^attribute_/, "")
+    .replace(/^pa_/, "")
+    .replace(/[\s_]+/g, "-")
+    .replace(/[^a-z0-9-]/g, "");
+}
+
+export async function fetchProductVariations(productId: number): Promise<ProductVariationsMatrix> {
+  if (isOfflineSource()) {
+    return { product_id: productId, type: "simple", sold_individually: false, attributes: [], variations: [] };
+  }
+  try {
+    const res = await fetch(baseUrl() + "/wp-json/sleek/v1/products/" + productId + "/variations", {
+      headers: { Accept: "application/json" },
+    });
+    if (res.ok) {
+      const data = await safeJson<ProductVariationsMatrix>(res);
+      return {
+        ...data,
+        attributes: (data.attributes || []).map((a) => ({
+          ...a,
+          name: decodeHtmlEntities(a.name || ""),
+          options: (a.options || []).map((o) => ({
+            value: decodeHtmlEntities(o.value || ""),
+            label: decodeHtmlEntities(o.label || ""),
+          })),
+        })),
+        variations: (data.variations || []).map((v) => ({
+          ...v,
+          currency_symbol: decodeHtmlEntities(v.currency_symbol || "$"),
+          description: decodeHtmlEntities(v.description || ""),
+        })),
+      };
+    }
+  } catch {
+    // Graceful fallback below if Bridge is not installed
+  }
+  const prod = await fetchStoreProduct(productId);
+  const fallbackAttrs: NormalizedVariationAttribute[] = (prod.attributes || [])
+    .filter((a) => a.has_variations !== false)
+    .map((a) => ({
+      id: a.id,
+      name: decodeHtmlEntities(a.name),
+      slug: a.taxonomy || normalizeAttrKey(a.name),
+      is_taxonomy: Boolean(a.taxonomy),
+      options: (a.terms || []).map((t) => ({
+        value: t.slug || t.name,
+        label: decodeHtmlEntities(t.name),
+      })),
+    }));
+
+  // Map normalized attribute names/slugs back to the canonical fallbackAttr.slug so matchVariation() works in zero-plugin mode.
+  const attrSlugLookup = new Map<string, string>();
+  const attrTermLookup = new Map<string, Map<string, string>>();
+  for (const attr of fallbackAttrs) {
+    attrSlugLookup.set(normalizeAttrKey(attr.slug), attr.slug);
+    attrSlugLookup.set(normalizeAttrKey(attr.name), attr.slug);
+    const termMap = new Map<string, string>();
+    for (const opt of attr.options) {
+      termMap.set(opt.value.toLowerCase(), opt.value);
+      termMap.set(opt.label.toLowerCase(), opt.value);
+    }
+    attrTermLookup.set(attr.slug, termMap);
+  }
+
+  // Fetch up to 100 variation details in bounded concurrency batches (4 at a time) so multi-SKU catalogs never truncate at 12.
+  const rawVars = (prod.variations || []).slice(0, 100);
+  const fetchedVarDetails: Array<StoreProduct | null> = new Array(rawVars.length).fill(null);
+  const batchSize = 4;
+  for (let start = 0; start < rawVars.length; start += batchSize) {
+    const slice = rawVars.slice(start, start + batchSize);
+    const batchRes = await Promise.all(
+      slice.map((v) => fetchStoreProduct(v.id).catch(() => null))
+    );
+    for (let j = 0; j < batchRes.length; j++) {
+      fetchedVarDetails[start + j] = batchRes[j];
+    }
+  }
+  const fallbackVars: NormalizedVariation[] = rawVars.map((v, idx) => {
+    const detail = fetchedVarDetails[idx];
+    const attrs: Record<string, string> = {};
+    for (const pair of v.attributes || []) {
+      const canonicalSlug = attrSlugLookup.get(normalizeAttrKey(pair.name)) || normalizeAttrKey(pair.name);
+      const rawVal = pair.value ? decodeHtmlEntities(pair.value) : "";
+      const termMap = attrTermLookup.get(canonicalSlug);
+      attrs[canonicalSlug] = rawVal && termMap?.get(rawVal.toLowerCase()) ? termMap.get(rawVal.toLowerCase())! : rawVal;
+    }
+    const priceSrc = detail?.prices || prod.prices;
+    const minorUnit = priceSrc.currency_minor_unit ?? 2;
+    const div = Math.pow(10, minorUnit);
+    const curPrice = String(Number(priceSrc.price || 0) / div);
+    const regPrice = String(Number(priceSrc.regular_price || priceSrc.price || 0) / div);
+    const onSale = detail ? Boolean(detail.on_sale) : Boolean(prod.on_sale);
+    return {
+      id: v.id,
+      attributes: attrs,
+      price: curPrice,
+      regular_price: regPrice,
+      sale_price: onSale ? curPrice : "",
+      on_sale: onSale,
+      currency_symbol: priceSrc.currency_symbol || "$",
+      sku: detail?.sku || prod.sku || "",
+      image: detail?.images?.[0]?.src || prod.images?.[0]?.src || "",
+      stock_status: (detail ? detail.is_in_stock : prod.is_in_stock) ? "instock" : "outofstock",
+      stock_quantity: detail?.low_stock_remaining ?? prod.low_stock_remaining ?? null,
+      manage_stock: false,
+      backorders_allowed: Boolean(detail ? detail.is_on_backorder : prod.is_on_backorder),
+      purchasable: (detail ? detail.is_purchasable : prod.is_purchasable) !== false,
+      description: "",
+    };
+  });
+  return {
+    product_id: prod.id,
+    type: prod.type || "variable",
+    sold_individually: Boolean(prod.sold_individually),
+    attributes: fallbackAttrs,
+    variations: fallbackVars,
+  };
+}
+
+export async function fetchStoreCategories(lang?: string): Promise<StoreCategory[]> {
+  if (isOfflineSource()) return [];
+  const params = new URLSearchParams({ per_page: "50", hide_empty: "true" });
+  appendLangParam(params, lang);
+  const res = await fetch(baseUrl() + "/wp-json/wc/store/v1/products/categories?" + params.toString(), {
+    headers: await storeHeaders(),
+  });
+  await captureStoreHeaders(res);
+  const raw = await safeJson<StoreCategory[]>(res);
+  return (Array.isArray(raw) ? raw : []).map((c) => ({ ...c, name: decodeHtmlEntities(c.name || "") }));
+}
+
+export async function fetchProductReviews(productId: number, page = 1, perPage = 10): Promise<PaginatedResult<ProductReview>> {
+  if (isOfflineSource()) {
+    return { items: [], total: 0, totalPages: 1, page, hasMore: false };
+  }
+  const params = new URLSearchParams({
+    product_id: String(productId),
+    page: String(page),
+    per_page: String(perPage),
+  });
+  const res = await fetch(baseUrl() + "/wp-json/wc/store/v1/products/reviews?" + params.toString(), {
+    headers: { Accept: "application/json" },
+  });
+  const raw = await safeJson<ProductReview[]>(res);
+  const items = (Array.isArray(raw) ? raw : []).map((r) => ({
+    ...r,
+    reviewer: decodeHtmlEntities(r.reviewer || "Customer"),
+    review: stripHtml(r.review || ""),
+  }));
+  return parsePagination(items, res.headers, page, perPage);
+}
+
+export async function fetchRecentStoreReviews(perPage = 6): Promise<ProductReview[]> {
+  if (isOfflineSource()) {
+    return [];
+  }
+  const params = new URLSearchParams({ per_page: String(perPage) });
+  const res = await fetch(baseUrl() + "/wp-json/wc/store/v1/products/reviews?" + params.toString(), {
+    headers: { Accept: "application/json" },
+  });
+  const raw = await safeJson<ProductReview[]>(res);
+  return (Array.isArray(raw) ? raw : []).map((r) => ({
+    ...r,
+    reviewer: decodeHtmlEntities(r.reviewer || "Customer"),
+    review: stripHtml(r.review || ""),
+    verified: Boolean(r.verified),
+  }));
+}
+
+export async function cacheProductsPageOffline(items: StoreProduct[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(CACHED_PRODUCTS_P1_KEY, JSON.stringify(items.slice(0, 24)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function getCachedProductsPageOffline(): Promise<StoreProduct[]> {
+  try {
+    const raw = await AsyncStorage.getItem(CACHED_PRODUCTS_P1_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as StoreProduct[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchCart(): Promise<StoreCart> {
+  if (isOfflineSource()) {
+    return {
+      items: [],
+      coupons: [],
+      items_count: 0,
+      totals: {
+        total_items: "0",
+        total_discount: "0",
+        total_shipping: "0",
+        total_tax: "0",
+        total_price: "0",
+        currency_symbol: "$",
+        currency_minor_unit: 2,
+      },
+    };
+  }
+  const res = await fetch(baseUrl() + "/wp-json/wc/store/v1/cart", {
+    headers: await storeHeaders(),
+  });
+  await captureStoreHeaders(res);
+  const cart = await safeJson<StoreCart>(res);
+  return normalizeCart(cart);
+}
+
+export async function addToStoreCart(
+  productId: number,
+  quantity = 1,
+  variation?: Array<{ attribute: string; value: string }>
+): Promise<StoreCart> {
+  const payload: Record<string, unknown> = { id: productId, quantity };
+  if (variation && variation.length > 0) {
+    payload.variation = variation;
+  }
+  return storeCartWrite("/wp-json/wc/store/v1/cart/add-item", payload);
+}
+
+export async function updateCartItem(key: string, quantity: number): Promise<StoreCart> {
+  return storeCartWrite("/wp-json/wc/store/v1/cart/update-item", { key, quantity });
+}
+
+export async function removeCartItem(key: string): Promise<StoreCart> {
+  return storeCartWrite("/wp-json/wc/store/v1/cart/remove-item", { key });
+}
+
+export async function applyCartCoupon(code: string): Promise<StoreCart> {
+  return storeCartWrite("/wp-json/wc/store/v1/cart/apply-coupon", { code: code.trim() });
+}
+
+export async function removeCartCoupon(code: string): Promise<StoreCart> {
+  return storeCartWrite("/wp-json/wc/store/v1/cart/remove-coupon", { code: code.trim() });
+}
+
+export async function selectShippingRate(packageId: number | string, rateId: string): Promise<StoreCart> {
+  return storeCartWrite("/wp-json/wc/store/v1/cart/select-shipping-rate", {
+    package_id: packageId,
+    rate_id: rateId,
+  });
+}
+
+export async function createCheckoutHandoff(payload?: {
+  items?: CheckoutHandoffItem[];
+  coupons?: string[];
+}): Promise<{
+  checkout_url: string;
+  handoff_token: string;
+  method?: string;
+  expires_in: number;
+  order_received_endpoint?: string;
+  attribution: { utm_source: string };
+}> {
+  const body = JSON.stringify({
+    utm_source: "Mobile App",
+    items: payload?.items || [],
+    coupons: payload?.coupons || [],
+  });
+  const hadSession = await hasStoredSession();
+  const res = await fetch(baseUrl() + "/wp-json/sleek/v1/checkout/session", {
+    method: "POST",
+    headers: await storeHeaders({}, true),
+    body,
+  });
+  if (res.status === 401 && hadSession) {
+    const refreshed = await refreshAccessTokenSilently();
+    if (refreshed) {
+      const retry = await fetch(baseUrl() + "/wp-json/sleek/v1/checkout/session", {
+        method: "POST",
+        headers: await storeHeaders({}, true),
+        body,
+      });
+      return safeJson(retry);
+    }
+    await safeDeleteSecure(JWT_ACCESS_KEY);
+    await safeDeleteSecure(JWT_REFRESH_KEY);
+    await safeDeleteSecure(JWT_USER_ID_KEY);
+    const err = new Error("Your session expired. Please sign in again to continue checkout.") as Error & { status?: number; code?: string };
+    err.status = 401;
+    err.code = "sleek_token_expired";
+    throw err;
+  }
+  return safeJson(res);
+}
+
+export async function mergeGuestCart(
+  items: CheckoutHandoffItem[],
+  coupons: string[] = []
+): Promise<{ merged: boolean; items_added: number; cart_count: number }> {
+  const { data } = await authBridgeFetch<{ merged: boolean; items_added: number; cart_count: number }>(
+    "/wp-json/sleek/v1/cart/merge",
+    {
+      method: "POST",
+      body: JSON.stringify({ items, coupons }),
+    }
+  );
+  return data;
+}
+
+export async function submitContactInquiry(payload: {
+  name?: string;
+  email: string;
+  subject?: string;
+  message?: string;
+  fields?: Record<string, string>;
+}): Promise<{ sent: boolean; stored?: boolean; mail_sent?: boolean; inquiry_id?: string; message: string }> {
+  const res = await fetch(baseUrl() + "/wp-json/sleek/v1/contact", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return safeJson(res);
+}
+
+export async function resolveWordPressUrl(
+  targetUrl: string
+): Promise<{ type: "product" | "post"; id: number; slug: string } | null> {
+  if (isOfflineSource() || !targetUrl.trim()) return null;
+  try {
+    const res = await fetch(
+      baseUrl() + "/wp-json/sleek/v1/resolve-url?url=" + encodeURIComponent(targetUrl.trim()),
+      { headers: { Accept: "application/json" } }
+    );
+    if (!res.ok) return null;
+    return await safeJson<{ type: "product" | "post"; id: number; slug: string }>(res);
+  } catch {
+    return null;
+  }
+}
+
+const BLOCKED_AUTHORS_KEY = "sleek_blocked_authors_v1";
+
+export async function getBlockedAuthors(): Promise<string[]> {
+  try {
+    const raw = await AsyncStorage.getItem(BLOCKED_AUTHORS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function blockAuthorName(authorName: string): Promise<string[]> {
+  const clean = authorName.trim();
+  if (!clean) return getBlockedAuthors();
+  const current = await getBlockedAuthors();
+  const next = Array.from(new Set([...current, clean]));
+  try {
+    await AsyncStorage.setItem(BLOCKED_AUTHORS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+  return next;
+}
+
+export async function submitUgcReport(
+  targetId: number,
+  targetType: "comment" | "post",
+  reason: string
+): Promise<{ reported: boolean; report_id?: string; status: string }> {
+  const loggedIn = await hasStoredSession();
+  if (loggedIn) {
+    const { data } = await authBridgeFetch<{ reported: boolean; report_id?: string; status: string }>("/wp-json/sleek/v1/ugc/report", {
+      method: "POST",
+      body: JSON.stringify({ target_id: targetId, target_type: targetType, reason: reason.trim() }),
+    });
+    return data;
+  }
+  const res = await fetch(baseUrl() + "/wp-json/sleek/v1/ugc/report", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ target_id: targetId, target_type: targetType, reason: reason.trim() }),
+  });
+  return safeJson(res);
+}
+
+export async function registerPushToken(
+  pushToken: string,
+  platform: "expo" | "fcm_v1" = "expo",
+  deviceId = ""
+): Promise<{ registered: boolean; external_hash: string; transport: string }> {
+  const loggedIn = await hasStoredSession();
+  if (loggedIn) {
+    const { data } = await authBridgeFetch<{ registered: boolean; external_hash: string; transport: string }>(
+      "/wp-json/sleek/v1/push/register",
+      {
+        method: "POST",
+        body: JSON.stringify({ push_token: pushToken, platform, device_id: deviceId }),
+      }
+    );
+    return data;
+  }
+  const res = await fetch(baseUrl() + "/wp-json/sleek/v1/push/register", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ push_token: pushToken, platform, device_id: deviceId }),
+  });
+  return safeJson(res);
+}
+
+export async function lookupBarcodeSKU(sku: string): Promise<{ id: number; title: string; slug: string; price: string }> {
+  const res = await fetch(baseUrl() + "/wp-json/sleek/v1/barcode/" + encodeURIComponent(sku.trim()), {
+    headers: { Accept: "application/json" },
+  });
+  return safeJson(res);
+}
+
+export async function loginAccount(
+  username: string,
+  password: string,
+  guestItems: CheckoutHandoffItem[] = [],
+  guestCoupons: string[] = []
+): Promise<{ user: AuthUser }> {
+  // Preserves Cart-Token header and passes guest items across login so guest cart merges cleanly!
+  const headers = await storeHeaders({}, false);
+  const res = await fetch(baseUrl() + "/wp-json/sleek/v1/auth/login", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      username: username.trim(),
+      password,
+      items: guestItems,
+      coupons: guestCoupons,
+    }),
+  });
+  const data = await safeJson<{ access_token: string; refresh_token: string; user: AuthUser }>(res);
+  await safeSetSecure(JWT_ACCESS_KEY, data.access_token);
+  await safeSetSecure(JWT_REFRESH_KEY, data.refresh_token);
+  await safeSetSecure(JWT_USER_ID_KEY, String(data.user.id));
+  return { user: data.user };
+}
+
+export async function registerAccount(email: string, password: string, name: string): Promise<{ user: AuthUser }> {
+  const headers = await storeHeaders({}, false);
+  const res = await fetch(baseUrl() + "/wp-json/sleek/v1/auth/register", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ email: email.trim(), password, name: name.trim() }),
+  });
+  const data = await safeJson<{ access_token: string; refresh_token: string; user: AuthUser }>(res);
+  await safeSetSecure(JWT_ACCESS_KEY, data.access_token);
+  await safeSetSecure(JWT_REFRESH_KEY, data.refresh_token);
+  await safeSetSecure(JWT_USER_ID_KEY, String(data.user.id));
+  return { user: data.user };
+}
+
+export async function forgotPassword(login: string): Promise<{ sent: boolean; message: string }> {
+  const res = await fetch(baseUrl() + "/wp-json/sleek/v1/auth/forgot-password", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ login: login.trim() }),
+  });
+  return safeJson(res);
+}
+
+export async function logoutAccount(): Promise<void> {
+  try {
+    if (!isOfflineSource()) {
+      await authBridgeFetch("/wp-json/sleek/v1/auth/logout", { method: "POST" });
+    }
+  } catch {
+    // Always clear local tokens even if server is offline
+  } finally {
+    await safeDeleteSecure(JWT_ACCESS_KEY);
+    await safeDeleteSecure(JWT_REFRESH_KEY);
+    await safeDeleteSecure(JWT_USER_ID_KEY);
+  }
+}
+
+export async function deleteAccount(password: string): Promise<{ deleted: boolean }> {
+  // Uses WAF-safe POST /sleek/v1/account/delete so Cloudflare/ModSecurity never 403s HTTP DELETE
+  const { data } = await authBridgeFetch<{ deleted: boolean }>("/wp-json/sleek/v1/account/delete", {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+  await safeDeleteSecure(JWT_ACCESS_KEY);
+  await safeDeleteSecure(JWT_REFRESH_KEY);
+  await safeDeleteSecure(JWT_USER_ID_KEY);
+  return data;
+}
+
+export async function fetchAccountProfile(): Promise<AccountProfile> {
+  const { data } = await authBridgeFetch<AccountProfile>("/wp-json/sleek/v1/account/profile", {
+    method: "GET",
+  });
+  return data;
+}
+
+export async function updateAccountProfile(payload: {
+  first_name?: string;
+  last_name?: string;
+  display_name?: string;
+  billing?: Partial<CustomerAddress>;
+  shipping?: Partial<CustomerAddress>;
+}): Promise<AccountProfile> {
+  const { data } = await authBridgeFetch<AccountProfile>("/wp-json/sleek/v1/account/profile", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+  return data;
+}
+
+export async function fetchAccountOrders(
+  page = 1,
+  status = "any",
+  perPage = 10
+): Promise<PaginatedResult<OrderSummary>> {
+  const params = new URLSearchParams({
+    page: String(page),
+    per_page: String(perPage),
+    status,
+  });
+  const { data, headers } = await authBridgeFetch<OrderSummary[]>(
+    "/wp-json/sleek/v1/account/orders?" + params.toString(),
+    { method: "GET" }
+  );
+  const items = Array.isArray(data) ? data : [];
+  return parsePagination(items, headers, page, perPage);
+}
+
+export async function fetchAccountOrderDetail(orderId: number): Promise<OrderDetail> {
+  const { data } = await authBridgeFetch<OrderDetail>("/wp-json/sleek/v1/account/orders/" + orderId, {
+    method: "GET",
+  });
+  return data;
+}
+
+export async function cancelAccountOrder(orderId: number): Promise<{ id: number; status: string; cancelled: boolean }> {
+  const { data } = await authBridgeFetch<{ id: number; status: string; cancelled: boolean }>(
+    "/wp-json/sleek/v1/account/orders/" + orderId + "/cancel",
+    { method: "POST" }
+  );
+  return data;
+}
+
+export async function fetchAccountDownloads(): Promise<CustomerDownload[]> {
+  const { data } = await authBridgeFetch<CustomerDownload[]>("/wp-json/sleek/v1/account/downloads", {
+    method: "GET",
+  });
+  return Array.isArray(data) ? data : [];
+}
+
+function normalizePost(post: WordPressPost): WordPressPost {
+  return {
+    ...post,
+    title: { rendered: decodeHtmlEntities(stripHtml(post.title?.rendered || "")) },
+    excerpt: { rendered: decodeHtmlEntities(stripHtml(post.excerpt?.rendered || "")) },
+  };
+}
+
+export async function fetchWordPressPostsPage(opts: PostQueryOptions = {}): Promise<PaginatedResult<WordPressPost>> {
+  const page = opts.page && opts.page > 0 ? opts.page : 1;
+  const perPage = opts.perPage && opts.perPage > 0 ? opts.perPage : 10;
+  if (isOfflineSource()) {
+    return { items: [], total: 0, totalPages: 1, page, hasMore: false };
+  }
+  const params = new URLSearchParams({
+    page: String(page),
+    per_page: String(perPage),
+    _embed: "wp:featuredmedia,author,wp:term",
+  });
+  if (opts.category) params.set("categories", String(opts.category));
+  if (opts.search && opts.search.trim()) params.set("search", opts.search.trim());
+  if (opts.exclude && opts.exclude.length > 0) params.set("exclude", opts.exclude.join(","));
+  appendLangParam(params, opts.lang);
+
+  const res = await fetch(baseUrl() + "/wp-json/wp/v2/posts?" + params.toString(), {
+    headers: { Accept: "application/json" },
+    signal: opts.signal,
+  });
+  const raw = await safeJson<WordPressPost[]>(res);
+  const items = (Array.isArray(raw) ? raw : []).map(normalizePost);
+  return parsePagination(items, res.headers, page, perPage);
+}
+
+export async function fetchWordPressPosts(perPage = 10): Promise<WordPressPost[]> {
+  const res = await fetchWordPressPostsPage({ page: 1, perPage });
+  return res.items;
+}
+
+export async function fetchWordPressCategories(lang?: string): Promise<StoreCategory[]> {
+  if (isOfflineSource()) return [];
+  const params = new URLSearchParams({ per_page: "50", hide_empty: "true" });
+  appendLangParam(params, lang);
+  const res = await fetch(baseUrl() + "/wp-json/wp/v2/categories?" + params.toString(), {
+    headers: { Accept: "application/json" },
+  });
+  const raw = await safeJson<StoreCategory[]>(res);
+  return (Array.isArray(raw) ? raw : []).map((c) => ({ ...c, name: decodeHtmlEntities(c.name || "") }));
+}
+
+export async function fetchWordPressPost(id: number | string, lang?: string): Promise<WordPressPost> {
+  const params = new URLSearchParams({ _embed: "wp:featuredmedia,author,wp:term" });
+  appendLangParam(params, lang);
+  const res = await fetch(
+    baseUrl() + "/wp-json/wp/v2/posts/" + encodeURIComponent(String(id)) + "?" + params.toString(),
+    { headers: { Accept: "application/json" } }
+  );
+  const post = await safeJson<WordPressPost>(res);
+  return normalizePost(post);
+}
+
+export async function fetchPostComments(
+  postId: number,
+  parentId = 0,
+  page = 1,
+  perPage = 20
+): Promise<PaginatedResult<WordPressComment>> {
+  if (isOfflineSource()) {
+    return { items: [], total: 0, totalPages: 1, page, hasMore: false };
+  }
+  const params = new URLSearchParams({
+    post: String(postId),
+    parent: String(parentId),
+    page: String(page),
+    per_page: String(perPage),
+    order: "asc",
+  });
+  const res = await fetch(baseUrl() + "/wp-json/wp/v2/comments?" + params.toString(), {
+    headers: { Accept: "application/json" },
+  });
+  const raw = await safeJson<WordPressComment[]>(res);
+  const items = (Array.isArray(raw) ? raw : []).map((c) => ({
+    ...c,
+    author_name: decodeHtmlEntities(c.author_name || "Reader"),
+    content: { rendered: stripHtml(c.content?.rendered || "") },
+  }));
+  return parsePagination(items, res.headers, page, perPage);
+}
+
+export async function submitPostComment(
+  postId: number,
+  content: string,
+  parentId = 0,
+  authorName?: string,
+  authorEmail?: string
+): Promise<{ status: "approved" | "hold"; comment: WordPressComment }> {
+  const body: Record<string, unknown> = {
+    post: postId,
+    content: content.trim(),
+    parent: parentId,
+  };
+  if (authorName && authorName.trim()) body.author_name = authorName.trim();
+  if (authorEmail && authorEmail.trim()) body.author_email = authorEmail.trim();
+
+  const headers = await storeHeaders({}, true);
+  const res = await fetch(baseUrl() + "/wp-json/wp/v2/comments", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (res.status === 409) {
+    throw new Error("Duplicate comment detected — it looks like you already posted this.");
+  }
+  const created = await safeJson<WordPressComment>(res);
+  const st = created.status === "hold" ? "hold" : "approved";
+  return {
+    status: st,
+    comment: {
+      ...created,
+      author_name: decodeHtmlEntities(created.author_name || authorName || "You"),
+      content: { rendered: stripHtml(created.content?.rendered || content) },
+    },
+  };
+}
+`
