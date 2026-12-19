@@ -164,11 +164,11 @@ jobs:
           $notes = @"
           ## SleekLocal Press2App $tag
 
-          Free, open-source, offline-first Windows desktop studio that turns any WordPress or WooCommerce site into a native React Native + Expo SDK 58 mobile app (~88-94 MB RAM in Design Mode, 0 MB when closed).
+          Free, open-source, local-first Windows desktop studio for turning WordPress & WooCommerce websites into native iOS & Android apps (~90 MB RAM in Design Mode, 0 MB UI RAM when closed).
 
           ### Downloads
           - **Windows Installer (Recommended):** ``SleekLocal-Press2App-$tag-windows-amd64-setup.exe`` (zero-Admin per-user installer; lets you choose any drive for your Apps & Data folder)
-          - **Portable Zip:** ``SleekLocal-Press2App-$tag-windows-amd64-portable.zip`` (extract anywhere and run)
+          - **Portable Zip:** ``SleekLocal-Press2App-$tag-windows-amd64-portable.zip`` (extract anywhere and double-click ``slpress2app-desktop.exe``)
           - **Checksums & Signatures:** ``SHA256SUMS.txt`` (plus ``SHA256SUMS.txt.minisig`` verified against embedded Ed25519 keys by ``slpress2app update``)
 
           ### Verification & SmartScreen
@@ -178,5 +178,5 @@ jobs:
           New-Item -ItemType Directory -Force -Path ".local" | Out-Null
           $notesPath = ".local/release-notes.md"
           [System.IO.File]::WriteAllText($notesPath, $notes, (New-Object System.Text.UTF8Encoding($false)))
-          $files = Get-ChildItem -Path .local/release-upload -File | ForEach-Object { $_.FullName }
+          $files = Get-ChildItem -Path .local/release-upload -File | Where-Object { $_.Name -notlike '.*' } | ForEach-Object { $_.FullName }
           gh release create $tag @files --repo "$env:GH_REPO" --draft --title "SleekLocal Press2App $tag" --notes-file $notesPath
