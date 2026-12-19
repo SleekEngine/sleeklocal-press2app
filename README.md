@@ -4,7 +4,7 @@
 
 <h1>SleekLocal Press2App</h1>
 
-<p><strong>Free, open-source, offline-first Windows desktop studio that turns any WordPress or WooCommerce site into a native React Native + Expo SDK 58 mobile app.</strong></p>
+<p><strong>Free, open-source, local-first mobile app studio for WordPress &amp; WooCommerce on Windows — design visually, own clean React Native + Expo SDK 58 source code, with zero monthly fees.</strong></p>
 
 <p>Part of the <a href="https://sleeklocal.com">SleekLocal</a> open-source suite by <a href="https://sleekengine.com">SleekEngine</a> | <a href="https://sleeklocal.com/press2app">Website</a> | <a href="SECURITY.md">Security</a> | <a href="CONTRIBUTING.md">Contributing</a> | <a href="CHANGELOG.md">Changelog</a></p>
 
@@ -19,6 +19,7 @@
   <a href="#why-sleeklocal-press2app">Why Press2App</a> |
   <a href="#download--install">Download</a> |
   <a href="#key-features">Features</a> |
+  <a href="#wordpress-compatibility">Compatibility</a> |
   <a href="#cli-slpress2app">CLI</a> |
   <a href="#ai-helper--31-mcp-tools">AI &amp; MCP</a> |
   <a href="#building-from-source">Build from Source</a>
@@ -108,11 +109,11 @@ Most mobile app builders either lock you into a monthly SaaS subscription, wrap 
 
 Download the latest release from [GitHub Releases](https://github.com/SleekEngine/sleeklocal-press2app/releases):
 
-- **Windows Installer (Recommended):** `SleekLocal-Press2App-v0.1.0-windows-amd64-setup.exe` (~8.9 MB)
+- **Windows Installer (Recommended):** `SleekLocal-Press2App-v0.1.0-windows-amd64-setup.exe` (~9.4 MB)
   - Zero-Admin per-user installer (no UAC prompt required).
   - Lets you choose any drive for your Apps &amp; Data folder (defaults to `D:\SleekLocal-Press2App-Data` if `D:` exists).
   - Optional per-user task to add `slpress2app.exe` to your Windows `PATH`.
-- **Portable Zip:** `SleekLocal-Press2App-v0.1.0-windows-amd64-portable.zip` (~14.0 MB)
+- **Portable Zip:** `SleekLocal-Press2App-v0.1.0-windows-amd64-portable.zip` (~15.0 MB)
   - Extract anywhere and run `slpress2app-desktop.exe`.
 
 > **SmartScreen &amp; Signature Verification:** Open-source Windows builds do not carry a paid commercial Authenticode certificate, so Windows SmartScreen may prompt on first launch. Verify `SHA256SUMS.txt` (and `SHA256SUMS.txt.minisig` signed with our embedded Ed25519 keys) before running, then choose **More info -> Run anyway**.
@@ -131,8 +132,8 @@ Download the latest release from [GitHub Releases](https://github.com/SleekEngin
 - **14 Global Device Viewports + Custom Device Builder:** Preview layouts across Galaxy A55/A56, Budget Android 360dp, Redmi Note 14/15, Xiaomi 15/16, Pixel 10/11 &amp; Galaxy S25/S26, OnePlus/OPPO, Nothing Phone (3), Galaxy S25/S26 Ultra, iPhone SE/16e/17 Pro/Pro Max, Galaxy Z Fold, and Mini Tablet — or add your own custom viewport dimensions, with Light/Dark device switching and interactive Play Mode.
 - **On-Demand Expo Go LAN QR Preview:** Starts an incremental Expo Metro server inside a Windows Job Object only when you click preview, hot-syncs visual edits automatically, supports clean cache restarts without wiping `node_modules`, and stops back to `0 MB` Node RAM.
 
-### 3. Publish, Store Compliance &amp; Local Android CLI Builder
-- **16-Point 2026 Apple &amp; Google Play Pre-Flight Gate:** Audits Android API 36 targeting, iOS SDK readiness, opaque 1024x1024 icons, in-app account deletion URLs (verified with active HTTPS + Bridge), digital goods IAP rules, UGC moderation, Privacy Manifest data disclosures, and secret hygiene before you submit.
+### 3. Publish, Store Readiness &amp; Local Android CLI Builder
+- **16-Point 2026 Apple &amp; Google Play Readiness Checklist:** Audits Android API 36 targeting, iOS SDK readiness, opaque 1024x1024 icons, in-app account deletion URLs (verified with active HTTPS + Bridge), digital goods IAP rules, UGC moderation, Privacy Manifest data disclosures, and secret hygiene before you submit. *(Designed to catch common technical and policy rejection risks early — passing local checks improves readiness, but final approval always rests with Apple and Google reviewers.)*
 - **Custom App Icon &amp; Styled Store Preview Mockups:** Pure-Go Catmull-Rom resizer generates opaque 1024x1024 Apple icons, 66% safe-zone Android Adaptive icons, splash screens, and TrueType-rendered 24-bit opaque RGB store preview mockups (Apple 6.9" `1320x2868`, Play Phone `1080x1920`, Play Feature Graphic `1024x500`).
 - **Selective Modular Expo SDK 58 Export:** Bundles only the modules your app actively imports (haptics, sharing, push, audio, FlashList, TTS, barcode, biometrics are off by default until enabled; zero unused packages) plus hash-protected re-export, `AGENTS.md`, and 4 lean agent skills.
 - **Cloud Build &amp; Throttled Local Android CLI Builder:**
@@ -142,6 +143,18 @@ Download the latest release from [GitHub Releases](https://github.com/SleekEngin
 ### 4. Signed GitHub Releases Updater
 - Checks GitHub Releases (Stable and Beta channels) with a 6-hour local cache and quiet offline fallback.
 - Verifies `SHA256SUMS.txt.minisig` against two embedded Ed25519 public keys (current + spare rotation key) before trusting any release checksum.
+
+---
+
+## WordPress Compatibility
+
+WordPress sites vary enormously, so Press2App is transparent about what runs natively out of the box versus what requires hybrid pages or custom code:
+
+| Support Tier | What Is Covered |
+|---|---|
+| **Native Out of the Box** | WooCommerce catalogs (simple, variable, sale &amp; out-of-stock products, categories, coupons, cart, reviews, SKU barcode lookup), WordPress posts &amp; Gutenberg blocks, pages, search, bookmarks, offline reading, TTS audio, contact forms (stored in WP-Admin inbox), and App-Only Mode. |
+| **Hybrid Shell / Extensible in Exported Code** | **WooCommerce Checkout &amp; 100% of payment gateways** (Stripe, PayPal, WooPayments, COD, local gateways — handled natively via `303` PRG onto your real Classic or Block Checkout page with cart &amp; login hydrated), custom booking/form embeds (`Web Embed` block), and Custom Post Types / ACF / custom REST routes (editable in the exported Expo TypeScript project or via AI/MCP). |
+| **Not Auto-Converted Natively Yet** | Complex page-builder interactive JS widgets (Elementor/Divi/Bricks calculators or animations), multi-vendor marketplaces (Dokan/WCFM), membership/LMS portals, and multilingual sync plugins. Because you own 100% of the exported React Native source code, developers or AI coding agents can extend any screen freely. |
 
 ---
 
