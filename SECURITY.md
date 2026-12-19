@@ -1,0 +1,59 @@
+# Security Policy
+
+SleekLocal Press2App protects local WordPress-to-mobile development, exported React Native apps, and AI coding assistant workflows with OS-level Windows controls and explicit security boundaries.
+
+## Supported Versions
+
+| Version | Supported |
+|---|---|
+| `0.1.x` | Supported |
+
+## Reporting a Vulnerability
+
+Please do not report security vulnerabilities in public GitHub Issues.
+
+Report vulnerabilities privately through either channel:
+
+1. **GitHub Private Security Advisories (Preferred):**
+   https://github.com/SleekEngine/sleeklocal-press2app/security/advisories/new
+2. **Email:** `hello@sleeklocal.com`
+
+Include reproduction steps, affected version (`slpress2app version`), Windows version, and potential impact.
+
+---
+
+## Security Architecture & Honest Boundaries
+
+### 1. Zero Embedded WooCommerce Admin Keys (`0` `ck_`/`cs_`)
+- SleekLocal Press2App **never** embeds WooCommerce REST Admin API consumer keys (`ck_...`) or secrets (`cs_...`) inside exported mobile applications or project configurations.
+- Both the DPAPI vault and the Expo exporter actively reject any WooCommerce `ck_`/`cs_` credential patterns.
+- Public catalog browsing uses `/wp-json/wp/v2/` and the WooCommerce Store API (`/wp-json/wc/store/v1/`).
+- Authenticated mobile actions (customer login, cart/checkout handoff, SKU lookup, and App-Only Mode) route through the companion **MIT-licensed WordPress Bridge plugin (`sleeklocal-press2app-bridge.zip`)**, which issues short-lived HS256 JWT access tokens, rotating refresh tokens, and 60-second single-use checkout handoff tokens.
+
+### 2. Encrypted Local BYOK AI Key Vault (Windows DPAPI)
+- Built-in AI Helper API keys (Gemini, OpenAI, Anthropic) are optional. Visual app design, offline preview, and Expo SDK 58 export work 100% without any API key.
+- Any saved key is encrypted on disk at `<SLPRESS2APP_HOME>\secrets.dpapi` using Windows DPAPI (`CryptProtectData`, bound to the current Windows user account).
+- Secret values are never returned over IPC, CLI, or MCP (`secret_status` returns masked status only).
+- CLI, MCP responses, live preview logs, and local Android build logs pass through a redaction layer replacing API keys, bearer tokens, WooCommerce `ck_`/`cs_` keys, and password assignments with `«hidden»`.
+
+### 3. Protected Workspace ACLs & Named Pipe IPC
+- `slpress2app init` and `slpress2appd` enforce a user-only protected Windows DACL on `<SLPRESS2APP_HOME>` (`D:P(A;OICI;FA;;;<userSID>)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`), stripping inherited broad permissions on non-system NTFS drives.
+- The daemon Named Pipe is scoped per Windows user SID (`\\.\pipe\sleeklocal-press2app-daemon-<sid-hash>`) and uses `PIPE_REJECT_REMOTE_CLIENTS`, `FILE_FLAG_FIRST_PIPE_INSTANCE`, and a user-only DACL, accepting only a fixed allowlist of typed RPC operations (never arbitrary shell execution).
+- Export paths reject drive roots, UNC paths (`\\server\share`), device paths (`\\?\`, `\\.\`), and Windows system directories (`C:\Windows`, `C:\Program Files`, `C:\ProgramData`).
+
+### 4. AI Lock & Pre-Edit Snapshots (Honest Threat Model)
+- Every AI-initiated edit (via Built-In AI Helper or MCP) creates an automatic restorable snapshot first.
+- Marking an app or screen **AI Locked** blocks mutating MCP/AI operations and non-Studio app/snapshot deletions (`PROTECTED_APP_BLOCKED` / `PROTECTED_SCREEN_BLOCKED`).
+- MCP agents cannot disable AI Lock (`app_lock(locked=false)` is refused over MCP; CLI unlock/delete requires an interactive console TTY and explicit typed `<slug>` confirmation, or unlocking directly in the Studio UI).
+- **Honest limitation:** Because local CLI tools and external AI coding editors run under your Windows user account, AI Lock is a guardrail against accidental or automated edits, not an OS sandbox against a malicious process running as the same user. Keep regular snapshots and Git commits of exported code.
+
+### 5. Process Isolation & Throttled Subprocesses
+- Optional live Expo Go LAN QR previews and offline local Android Gradle builds each run inside dedicated Windows Job Objects configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
+- Offline Android builds additionally enforce `BELOW_NORMAL_PRIORITY_CLASS`, single-worker Gradle execution (`--max-workers=1 --no-daemon`), and `-Xmx1536m` heap caps. Stopping a preview, canceling a build, or closing the daemon terminates the entire child process tree cleanly.
+
+### 6. Signed Releases & CI Isolation
+- Release checksums (`SHA256SUMS.txt`) are signed with Ed25519 Minisign (`SHA256SUMS.txt.minisig`) and verified against **two embedded public keys** (current + spare rotation key) in `internal/updater/minisign.go` before staging any update.
+- Embedded Minisign public keys for manual verification (`minisign -Vm SHA256SUMS.txt -P <key>`):
+  - **Current (`current`):** `RWS4xO9Ldjod1Un16UtaZYbgCcsA5TwskG1n8a2drOX8KvCS/j3XujGz`
+  - **Spare rotation (`spare`):** `RWT0GFw/FjJib0XOB6ozO8pQrNz2bZdGTmAalwyuwwULWm86axuRGn5c`
+- GitHub Actions release workflows fail closed if `SLEEK_MINISIGN_KEY` is missing, pin third-party actions by full commit SHA, and isolate release signing in a dedicated job with no third-party package installers.

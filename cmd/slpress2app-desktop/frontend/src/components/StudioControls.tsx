@@ -1,0 +1,121 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown } from 'lucide-react';
+
+export interface SelectOption {
+  value: string;
+  label: string;
+}
+
+interface StudioSelectProps {
+  id?: string;
+  ariaLabel?: string;
+  value: string;
+  options: SelectOption[];
+  onChange: (value: string) => void;
+  placeholder?: string;
+}
+
+export const StudioSelect: React.FC<StudioSelectProps> = ({ id, ariaLabel, value, options, onChange, placeholder }) => {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
+  const current = options.find((o) => o.value === value);
+
+  return (
+    <div className="studio-select" ref={rootRef}>
+      <button
+        ref={triggerRef}
+        id={id}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        className={`studio-select-trigger ${open ? 'open' : ''}`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {current?.label || placeholder || value}
+        </span>
+        <ChevronDown
+          size={13}
+          style={{
+            flexShrink: 0,
+            color: 'var(--text-soft)',
+            transform: open ? 'rotate(180deg)' : 'none',
+            transition: 'transform 0.14s'
+          }}
+        />
+      </button>
+      {open && (
+        <div className="studio-select-menu" role="listbox">
+          {options.map((opt) => {
+            const sel = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={sel}
+                className={`studio-select-option ${sel ? 'selected' : ''}`}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                  triggerRef.current?.focus();
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
+                {sel && <Check size={12} color="var(--accent)" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface ToggleSwitchProps {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  tone?: 'accent' | 'warn';
+  label?: string;
+}
+
+export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({ checked, onChange, tone = 'accent', label }) => {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      className={`toggle-switch ${checked ? 'on' : ''} ${tone === 'warn' ? 'warn' : ''}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="toggle-thumb" />
+    </button>
+  );
+};

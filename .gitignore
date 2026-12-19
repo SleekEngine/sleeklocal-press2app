@@ -1,0 +1,35 @@
+.local/
+
+# Compiled binaries & PE resources
+*.exe
+*.exe.old
+*.new.exe
+*.dll
+*.so
+*.dylib
+*.syso
+bin/
+dist/
+!cmd/slpress2app-desktop/frontend/dist/
+!cmd/slpress2app-desktop/frontend/dist/**
+
+# Frontend dependencies & caches
+node_modules/
+cmd/slpress2app-desktop/frontend/node_modules/
+.vite/
+
+# Logs, secrets, & build/test artifacts
+*.log
+*.test
+*.out
+coverage.txt
+.env
+.env.*
+*.msi
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
