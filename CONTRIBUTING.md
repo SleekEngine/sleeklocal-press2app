@@ -28,7 +28,8 @@ Keep these invariants intact in every pull request:
 3. **Zero-Node Design Mode:** Never launch Node.js, Metro, or Gradle during visual editing. Keep live Design Mode private working set RAM lean (`<= 95 MB` across Studio + WebView2 + daemon).
 4. **Clean `C:` Drive:** Anchor all caches, WebView2 data, logs, Gradle/Android caches, projects, and exports inside `<SLPRESS2APP_HOME>`. Only `%LOCALAPPDATA%\SleekLocal\Press2App\home.toml` belongs on `C:`.
 5. **Security Boundaries:** Never embed WooCommerce `ck_`/`cs_` admin keys in exported apps, preserve DPAPI key encryption and output redaction (`«hidden»`), and never allow MCP agents to unlock AI-Locked apps.
-6. **Clean Hygiene:** Never commit private signing keys, compiled binaries, `.syso` files, personal machine paths, or `.local/` files.
+6. **Modular File Discipline:** Keep production source files cohesive and cleanly scoped (`<= 950` lines per file across Go, WordPress Bridge PHP `includes/`, React/TypeScript, and CSS) so both human contributors and AI coding agents can read and maintain any module safely.
+7. **Clean Hygiene:** Never commit private signing keys, compiled binaries, `.syso` files, personal machine paths, or `.local/` files.
 
 ---
 

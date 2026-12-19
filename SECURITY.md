@@ -2,6 +2,11 @@
 
 SleekLocal Press2App protects local WordPress-to-mobile development, exported React Native apps, and AI coding assistant workflows with OS-level Windows controls and explicit security boundaries.
 
+### Security in Plain English
+- **Your store's admin keys never go into your mobile app:** Exported apps never store WooCommerce admin keys (`ck_`/`cs_`). Customer sign-in and checkout use short-lived, single-use tokens through the free companion WordPress plugin.
+- **Optional AI keys stay locked on your PC:** Visual editing works 100% offline with zero keys. Any API keys you choose to save are encrypted by Windows for your user account only and automatically masked (`«hidden»`) in logs.
+- **Verified downloads &amp; safe background builds:** Every official release is cryptographically signed with Ed25519 keys, and background phone previews or Android builds stop cleanly with zero leftover processes.
+
 ## Supported Versions
 
 | Version | Supported |
@@ -48,8 +53,8 @@ Include reproduction steps, affected version (`slpress2app version`), Windows ve
 - **Honest limitation:** Because local CLI tools and external AI coding editors run under your Windows user account, AI Lock is a guardrail against accidental or automated edits, not an OS sandbox against a malicious process running as the same user. Keep regular snapshots and Git commits of exported code.
 
 ### 5. Process Isolation & Throttled Subprocesses
-- Optional live Expo Go LAN QR previews and offline local Android Gradle builds each run inside dedicated Windows Job Objects configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
-- Offline Android builds additionally enforce `BELOW_NORMAL_PRIORITY_CLASS`, single-worker Gradle execution (`--max-workers=1 --no-daemon`), and `-Xmx1536m` heap caps. Stopping a preview, canceling a build, or closing the daemon terminates the entire child process tree cleanly.
+- Optional live Expo Go LAN QR previews and local Android CLI Gradle builds each run inside dedicated Windows Job Objects configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
+- Local Android CLI builds additionally enforce `BELOW_NORMAL_PRIORITY_CLASS`, single-worker Gradle execution (`--max-workers=1 --no-daemon`), and `-Xmx1536m` heap caps, passing release keystore passwords strictly via in-memory `ORG_GRADLE_PROJECT_*` environment variables (zero plaintext passwords written to `gradle.properties`). Stopping a preview, canceling a build, or closing the daemon terminates the entire child process tree cleanly.
 
 ### 6. Signed Releases & CI Isolation
 - Release checksums (`SHA256SUMS.txt`) are signed with Ed25519 Minisign (`SHA256SUMS.txt.minisig`) and verified against **two embedded public keys** (current + spare rotation key) in `internal/updater/minisign.go` before staging any update.
