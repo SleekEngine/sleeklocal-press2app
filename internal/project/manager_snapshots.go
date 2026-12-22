@@ -1,6 +1,7 @@
 package project
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -24,8 +25,8 @@ func CheckAgentWriteAllowed(proj AppProject, screenID, blockID string, fromAgent
 	if proj.Locked {
 		return ipc.NewError(
 			ipc.CodeProtectedAppBlocked,
-			fmt.Sprintf("App %q is AI-Locked and cannot be modified by an AI agent.", proj.Slug),
-			"Unlock this app manually inside Press2App Studio (Design -> Inspector -> AI Lock) to allow AI edits.",
+			fmt.Sprintf("App %q is protected from AI edits.", proj.Slug),
+			"Turn off protection inside Press2App Studio (Design → Inspector) to allow AI edits.",
 			false,
 		)
 	}
@@ -37,16 +38,16 @@ func CheckAgentWriteAllowed(proj AppProject, screenID, blockID string, fromAgent
 					if scr.Locked {
 						return ipc.NewError(
 							ipc.CodeProtectedScreenBlocked,
-							fmt.Sprintf("Screen %q in app %q is AI-Locked.", scr.ID, proj.Slug),
-							"Unlock this screen in Press2App Studio's block outline or Inspector Advanced drawer.",
+							fmt.Sprintf("Page %q in app %q is protected from AI edits.", scr.ID, proj.Slug),
+							"Unlock this page in Press2App Studio first.",
 							false,
 						)
 					}
 					if blk.Locked {
 						return ipc.NewError(
 							ipc.CodeProtectedScreenBlocked,
-							fmt.Sprintf("Block %q on screen %q is AI-Locked.", blockID, scr.ID),
-							"Unlock this block in Press2App Studio before letting an AI agent edit it.",
+							fmt.Sprintf("Section %q on page %q is protected from AI edits.", blockID, scr.ID),
+							"Unlock this section in Press2App Studio first.",
 							false,
 						)
 					}
@@ -59,8 +60,8 @@ func CheckAgentWriteAllowed(proj AppProject, screenID, blockID string, fromAgent
 			if scr.ID == screenID && scr.Locked {
 				return ipc.NewError(
 					ipc.CodeProtectedScreenBlocked,
-					fmt.Sprintf("Screen %q in app %q is AI-Locked.", screenID, proj.Slug),
-					"Unlock this screen in Press2App Studio's block outline or Inspector Advanced drawer.",
+					fmt.Sprintf("Page %q in app %q is protected from AI edits.", screenID, proj.Slug),
+					"Unlock this page in Press2App Studio first.",
 					false,
 				)
 			}
@@ -74,15 +75,29 @@ func CheckAgentWriteAllowed(proj AppProject, screenID, blockID string, fromAgent
 func CheckProjectDiffRespectsLocks(onDisk, incoming AppProject) error {
 	incomingScreens := make(map[string]Screen, len(incoming.Screens))
 	for _, s := range incoming.Screens {
-		incomingScreens[s.ID] = s
+		sid := sanitizeScreenID(s.ID)
+		if sid == "" {
+			sid = strings.TrimSpace(s.ID)
+		}
+		if _, dup := incomingScreens[sid]; dup {
+			return ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Duplicate screen id %q.", sid), "Each screen must have a unique id.", false)
+		}
+		s.ID = sid
+		incomingScreens[sid] = s
 	}
 	for _, oldScr := range onDisk.Screens {
-		newScr, exists := incomingScreens[oldScr.ID]
+		oldID := sanitizeScreenID(oldScr.ID)
+		if oldID == "" {
+			oldID = strings.TrimSpace(oldScr.ID)
+		}
+		newScr, exists := incomingScreens[oldID]
 		if oldScr.Locked {
 			if !exists {
 				return ipc.NewError(ipc.CodeProtectedScreenBlocked, fmt.Sprintf("Screen %q in app %q is AI-Locked and cannot be deleted.", oldScr.ID, onDisk.Slug), "Unlock this screen in Press2App Studio first.", false)
 			}
-			oldBytes, _ := json.Marshal(oldScr)
+			oldCanon := oldScr
+			oldCanon.ID = oldID
+			oldBytes, _ := json.Marshal(oldCanon)
 			newBytes, _ := json.Marshal(newScr)
 			if string(oldBytes) != string(newBytes) {
 				return ipc.NewError(ipc.CodeProtectedScreenBlocked, fmt.Sprintf("Screen %q in app %q is AI-Locked and cannot be modified.", oldScr.ID, onDisk.Slug), "Unlock this screen in Press2App Studio first.", false)
@@ -99,6 +114,11 @@ func CheckProjectDiffRespectsLocks(onDisk, incoming AppProject) error {
 		}
 		newBlocks := make(map[string]Block, len(newScr.Blocks))
 		for _, nb := range newScr.Blocks {
+			if nb.ID != "" {
+				if _, dup := newBlocks[nb.ID]; dup {
+					return ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Duplicate block id %q on screen %q.", nb.ID, oldID), "Each block on a screen must have a unique id.", false)
+				}
+			}
 			newBlocks[nb.ID] = nb
 		}
 		for _, oldBlk := range oldScr.Blocks {
@@ -165,7 +185,7 @@ func (m *Manager) createSnapshotUnlocked(slug, label string, auto bool) (Snapsho
 		return SnapshotMeta{}, err
 	}
 	if strings.TrimSpace(label) == "" {
-		label = "Manual snapshot"
+		label = "Manual backup"
 	}
 	now := time.Now().UTC()
 	id := fmt.Sprintf("snap-%s-%s", now.Format("20060102-150405"), randomHex(2))
@@ -212,6 +232,7 @@ func (m *Manager) ListSnapshots(slug string) ([]SnapshotMeta, error) {
 		if err != nil {
 			continue
 		}
+		b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 		var sf snapshotFile
 		if json.Unmarshal(b, &sf) == nil {
 			if fi, sErr := os.Stat(p); sErr == nil {
@@ -235,7 +256,7 @@ func (m *Manager) RestoreSnapshot(slug, snapshotID string, fromAgent ...bool) (A
 		return AppProject{}, err
 	}
 	if strings.ContainsAny(snapshotID, `/\..`) {
-		return AppProject{}, ipc.NewError(ipc.CodeInvalidArgument, "Invalid snapshot ID.", "", false)
+		return AppProject{}, ipc.NewError(ipc.CodeInvalidArgument, "Invalid backup ID.", "", false)
 	}
 	isAgent := len(fromAgent) > 0 && fromAgent[0]
 
@@ -277,10 +298,11 @@ func (m *Manager) RestoreSnapshot(slug, snapshotID string, fromAgent ...bool) (A
 	b, err := os.ReadFile(p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return AppProject{}, ipc.NewError(ipc.CodeSnapshotNotFound, fmt.Sprintf("Snapshot %q not found.", snapshotID), "", false)
+			return AppProject{}, ipc.NewError(ipc.CodeSnapshotNotFound, fmt.Sprintf("Backup %q was not found.", snapshotID), "", false)
 		}
 		return AppProject{}, err
 	}
+	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 	var sf snapshotFile
 	if err := json.Unmarshal(b, &sf); err != nil {
 		return AppProject{}, err
@@ -297,20 +319,27 @@ func (m *Manager) RestoreSnapshot(slug, snapshotID string, fromAgent ...bool) (A
 }
 
 // DeleteSnapshot deletes one saved snapshot file from disk.
-func (m *Manager) DeleteSnapshot(slug, snapshotID string) error {
+func (m *Manager) DeleteSnapshot(slug, snapshotID string, fromAgent ...bool) error {
 	if err := config.ValidateSlug(slug); err != nil {
 		return err
 	}
 	if strings.TrimSpace(snapshotID) == "" || strings.ContainsAny(snapshotID, `/\..`) {
-		return ipc.NewError(ipc.CodeInvalidArgument, "Invalid snapshot ID.", "", false)
+		return ipc.NewError(ipc.CodeInvalidArgument, "Invalid backup ID.", "", false)
 	}
+	isAgent := len(fromAgent) > 0 && fromAgent[0]
 	unlock := m.lockSlug(slug)
 	defer unlock()
+
+	if isAgent {
+		if err := m.checkAgentAppLockUnlocked(slug, "modified (snapshot deleted)"); err != nil {
+			return err
+		}
+	}
 
 	p := filepath.Join(m.snapshotsDir(slug), snapshotID+".json")
 	if err := os.Remove(p); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return ipc.NewError(ipc.CodeSnapshotNotFound, fmt.Sprintf("Snapshot %q not found.", snapshotID), "", false)
+			return ipc.NewError(ipc.CodeSnapshotNotFound, fmt.Sprintf("Backup %q was not found.", snapshotID), "", false)
 		}
 		return err
 	}

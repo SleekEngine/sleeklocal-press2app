@@ -138,6 +138,11 @@ export function estimateReadingMinutes(html: string): number {
   return Math.max(1, Math.ceil(words / 225));
 }
 
+function clampMinorUnit(minorUnit: number | undefined): number {
+  if (typeof minorUnit !== "number" || !Number.isFinite(minorUnit)) return 2;
+  return Math.max(0, Math.min(6, Math.round(minorUnit)));
+}
+
 export function formatMinorPrice(
   minorStr: string | number | undefined,
   minorUnit = 2,
@@ -145,21 +150,35 @@ export function formatMinorPrice(
   prefix?: string,
   suffix?: string
 ): string {
+  const unit = clampMinorUnit(minorUnit);
   const num = typeof minorStr === "number" ? minorStr: parseInt(String(minorStr || "0"), 10);
   const safeNum = Number.isFinite(num) ? num: 0;
-  const divisor = Math.pow(10, minorUnit);
-  const amount = (safeNum / divisor).toFixed(minorUnit);
+  const divisor = Math.pow(10, unit);
+  const amount = (safeNum / divisor).toFixed(unit);
   const decodedSym = decodeHtmlEntities(symbol || "$");
-  if (prefix !== undefined || suffix !== undefined) {
+  const hasAffix = (prefix !== undefined && prefix !== "") || (suffix !== undefined && suffix !== "");
+  if (hasAffix) {
     return decodeHtmlEntities(prefix || "") + amount + decodeHtmlEntities(suffix || "");
   }
   return decodedSym + amount;
 }
 
-export function formatDecimalPrice(val: string | number | undefined, symbol = "$"): string {
+export function formatDecimalPrice(
+  val: string | number | undefined,
+  symbol = "$",
+  minorUnit = 2,
+  prefix?: string,
+  suffix?: string
+): string {
+  const unit = clampMinorUnit(minorUnit);
   const num = typeof val === "number" ? val: parseFloat(String(val || "0"));
   const safe = Number.isFinite(num) ? num: 0;
-  return decodeHtmlEntities(symbol || "$") + safe.toFixed(2);
+  const amount = safe.toFixed(unit);
+  const hasAffix = (prefix !== undefined && prefix !== "") || (suffix !== undefined && suffix !== "");
+  if (hasAffix) {
+    return decodeHtmlEntities(prefix || "") + amount + decodeHtmlEntities(suffix || "");
+  }
+  return decodeHtmlEntities(symbol || "$") + amount;
 }
 
 export function computeSalePercent(regular: number, current: number): number {
@@ -207,7 +226,60 @@ export function extractBestImageUrl(imgTag: string): string {
 }
 
 function stripShortcodes(html: string): string {
-  return html.replace(/\[\/?[a-zA-Z0-9_-]+(?:\s+[^\]]*)?\]/g, "");
+  return html.replace(
+    /(<pre\b[^>]*>[\s\S]*?<\/pre>|<code\b[^>]*>[\s\S]*?<\/code>)|\[\/?[a-zA-Z0-9_-]+(?:\s+[^\]]*)?\]/gi,
+    (_full: string, codeBlock: string | undefined) => (codeBlock ? codeBlock : "")
+  );
+}
+
+function normalizeSafeHttpUrl(raw: string): string {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("//")) return "https:" + trimmed;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return "";
+}
+
+function flattenNestedGalleryFigures(html: string): string {
+  const openGalleryRe = /<figure\b[^>]*class=["'][^"']*wp-block-gallery[^"']*["'][^>]*>/gi;
+  let out = "";
+  let cursor = 0;
+  let m: RegExpExecArray | null;
+  while ((m = openGalleryRe.exec(html)) !== null) {
+    if (m.index < cursor) continue;
+    out += html.slice(cursor, m.index);
+    let depth = 1;
+    let pos = m.index + m[0].length;
+    const tagRe = /<\/?figure\b[^>]*>/gi;
+    tagRe.lastIndex = pos;
+    let tm: RegExpExecArray | null;
+    let endIdx = -1;
+    while ((tm = tagRe.exec(html)) !== null) {
+      if (/^<\/figure/i.test(tm[0])) {
+        depth -= 1;
+        if (depth === 0) {
+          endIdx = tm.index + tm[0].length;
+          break;
+        }
+      } else {
+        depth += 1;
+      }
+    }
+    if (endIdx < 0) {
+      out += html.slice(m.index);
+      cursor = html.length;
+      break;
+    }
+    const inner = html.slice(m.index + m[0].length, endIdx - "</figure>".length);
+    const imgs = inner.match(/<img\b[^>]*>/gi) || [];
+    out += '<figure class="wp-block-gallery">' + imgs.join("") + "</figure>";
+    cursor = endIdx;
+    openGalleryRe.lastIndex = cursor;
+  }
+  if (cursor < html.length) {
+    out += html.slice(cursor);
+  }
+  return out;
 }
 
 function extractYoutubeUrl(blockHtml: string): string {
@@ -217,22 +289,33 @@ function extractYoutubeUrl(blockHtml: string): string {
 
 export function parseHtmlToGutenbergNodes(rawHtml: string): GutenbergNode[] {
   if (!rawHtml || !rawHtml.trim()) return [];
-  const cleaned = stripShortcodes(rawHtml)
-.replace(/<!--[\s\S]*?-->/g, "\n")
-.replace(/<script[\s\S]*?<\/script>/gi, "")
-.replace(/<style[\s\S]*?<\/style>/gi, "");
+  const cleaned = flattenNestedGalleryFigures(
+    stripShortcodes(rawHtml)
+      .replace(/<!--[\s\S]*?-->/g, "\n")
+      .replace(/<script[\s\S]*?<\/script>/gi, "")
+      .replace(/<style[\s\S]*?<\/style>/gi, "")
+  );
 
   const nodes: GutenbergNode[] = [];
   let seq = 0;
   const nextId = (prefix: string) => prefix + "-" + (++seq);
 
   const blockRegex =
-    /<(h[1-6]|p|blockquote|ul|ol|pre|table|figure|details|hr|iframe)\b[^>]*>[\s\S]*?<\/\1>|<hr\b[^>]*\/?>|<img\b[^>]*\/?>/gi;
+    /<(h[1-6]|p|blockquote|ul|ol|pre|table|figure|details|hr|iframe)\b[^>]*>[\s\S]*?<\/\1>|<a\b[^>]*class=["'][^"']*wp-block-button__link[^"']*["'][^>]*>[\s\S]*?<\/a>|<hr\b[^>]*\/?>|<img\b[^>]*\/?>/gi;
 
   let match: RegExpExecArray | null;
   while ((match = blockRegex.exec(cleaned)) !== null) {
     const snippet = match[0];
     const tag = (match[1] || "").toLowerCase();
+
+    if (/^<a\b/i.test(snippet)) {
+      const label = stripHtml(snippet);
+      const href = normalizeSafeHttpUrl(extractAttr(snippet, "href"));
+      if (label) {
+        nodes.push({ id: nextId("btn"), kind: "buttons", label, url: href || undefined });
+      }
+      continue;
+    }
 
     if (/^<hr\b/i.test(snippet)) {
       nodes.push({ id: nextId("sep"), kind: "separator" });
@@ -246,7 +329,7 @@ export function parseHtmlToGutenbergNodes(rawHtml: string): GutenbergNode[] {
     }
 
     if (tag === "iframe") {
-      const yt = extractYoutubeUrl(snippet) || extractAttr(snippet, "src");
+      const yt = normalizeSafeHttpUrl(extractYoutubeUrl(snippet) || extractAttr(snippet, "src"));
       if (yt) {
         nodes.push({
           id: nextId("embed"),
@@ -368,18 +451,24 @@ function parseTableRows(html: string): string[][] {
 func buildDeepLinksTS() string {
 	return `// SleekLocal Press2App — Payment Schemes, Android intent:// Fallback & Bounds-Safe Deep Links
 import { Linking } from "react-native";
+import schema from "../../config/app-schema.json";
 
-export const NON_HTTP_BANK_SCHEMES = [
-  "upi:",
-  "gpay:",
-  "phonepe:",
-  "paytmmp:",
-  "tez:",
-  "bhim:",
-  "tel:",
-  "mailto:",
-  "whatsapp:",
-];
+export const ALLOWED_EXTERNAL_SCHEMES = new Set([
+  "upi",
+  "tez",
+  "gpay",
+  "phonepe",
+  "paytmmp",
+  "bhim",
+  "paypal",
+  "klarna",
+  "alipay",
+  "weixin",
+  "mailto",
+  "tel",
+]);
+
+export const NON_HTTP_BANK_SCHEMES = Array.from(ALLOWED_EXTERNAL_SCHEMES).map((s) => s + ":");
 
 export function isExternalAppScheme(url: string): boolean {
   const lower = (url || "").trim().toLowerCase();
@@ -405,7 +494,7 @@ export function parseAndroidIntentFallback(intentUrl: string): {
   let fallbackUrl: string | null = null;
   for (const part of parts) {
     if (part.startsWith("scheme=")) {
-      scheme = part.slice(7).trim();
+      scheme = part.slice(7).trim().toLowerCase();
     } else if (part.startsWith("S.browser_fallback_url=")) {
       try {
         fallbackUrl = decodeURIComponent(part.slice("S.browser_fallback_url=".length).trim());
@@ -414,8 +503,15 @@ export function parseAndroidIntentFallback(intentUrl: string): {
       }
     }
   }
-  const schemeUrl = scheme ? scheme + "://" + hostPath: null;
-  return { schemeUrl, fallbackUrl };
+  const safeScheme = scheme && ALLOWED_EXTERNAL_SCHEMES.has(scheme) ? scheme : "";
+  const schemeUrl = safeScheme
+    ? safeScheme === "mailto" || safeScheme === "tel"
+      ? safeScheme + ":" + hostPath
+      : safeScheme + "://" + hostPath
+    : null;
+  const safeFallback =
+    fallbackUrl && /^https?:\/\//i.test(fallbackUrl) ? fallbackUrl : null;
+  return { schemeUrl, fallbackUrl: safeFallback };
 }
 
 export async function handleExternalCheckoutUrl(url: string): Promise<boolean> {
@@ -435,7 +531,7 @@ export async function handleExternalCheckoutUrl(url: string): Promise<boolean> {
         // Fall through to browser_fallback_url
       }
     }
-    if (fallbackUrl && (fallbackUrl.startsWith("https://") || fallbackUrl.startsWith("http://"))) {
+    if (fallbackUrl && /^https?:\/\//i.test(fallbackUrl)) {
       try {
         await Linking.openURL(fallbackUrl);
         return true;
@@ -446,12 +542,60 @@ export async function handleExternalCheckoutUrl(url: string): Promise<boolean> {
     return false;
   }
 
+  const colonIdx = trimmed.indexOf(":");
+  const scheme = colonIdx > 0 ? trimmed.slice(0, colonIdx).toLowerCase() : "";
+  if (!scheme || !ALLOWED_EXTERNAL_SCHEMES.has(scheme)) {
+    return false;
+  }
+
   try {
     await Linking.openURL(trimmed);
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Resolves a preferred tab/screen ID against the exported schema without hardcoding shop/cart/profile.
+ * Falls back safely to the first configured tab or screen (or "/" in drawer_only mode).
+ */
+export function resolveTabRoute(preferredId?: string): string {
+  const navMode = (schema.theme as { navigation_mode?: string } | undefined)?.navigation_mode;
+  const screens = ((schema.screens || []) as Array<{ id?: string; kind?: string }>);
+  const tabs = ((schema.bottom_tabs || []) as Array<{ screen_id?: string; action_type?: string }>);
+  const validScreenIds = new Set(
+    screens
+      .filter((s) => s && typeof s.id === "string" && s.id.trim() !== "" && s.kind !== "detail")
+      .map((s) => s.id!.trim())
+  );
+  const target = (preferredId || "").trim();
+  if (target && validScreenIds.has(target)) {
+    return target === "home" ? "/(tabs)/" : "/(tabs)/" + target;
+  }
+  if (navMode === "drawer_only") {
+    if (validScreenIds.has("home")) return "/(tabs)/";
+    const firstScreen = screens.find(
+      (s) => s && s.kind !== "detail" && typeof s.id === "string" && s.id.trim() !== ""
+    );
+    return firstScreen?.id ? "/(tabs)/" + firstScreen.id.trim() : "/";
+  }
+  const firstTab = tabs.find(
+    (t) =>
+      t &&
+      (!t.action_type || t.action_type === "screen") &&
+      typeof t.screen_id === "string" &&
+      validScreenIds.has(t.screen_id.trim())
+  );
+  if (firstTab?.screen_id) {
+    const id = firstTab.screen_id.trim();
+    return id === "home" ? "/(tabs)/" : "/(tabs)/" + id;
+  }
+  if (validScreenIds.has("home")) return "/(tabs)/";
+  const firstScreen = screens.find(
+    (s) => s && s.kind !== "detail" && typeof s.id === "string" && s.id.trim() !== ""
+  );
+  return firstScreen?.id ? "/(tabs)/" + firstScreen.id.trim() : "/(tabs)/";
 }
 
 export function parseDeepLinkTarget(

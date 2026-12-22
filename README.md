@@ -4,7 +4,7 @@
 
 <h1>SleekLocal Press2App</h1>
 
-<p><strong>Free, open-source Windows desktop studio for turning WordPress &amp; WooCommerce websites into real native iOS &amp; Android apps — design visually, keep 100% of your code, pay zero monthly fees.</strong></p>
+<p><strong>Free, open-source Windows desktop studio for turning WordPress &amp; WooCommerce websites into real native iPhone &amp; Android apps — design visually, keep 100% of your code, pay zero monthly fees.</strong></p>
 
 <p>Part of the <a href="https://sleeklocal.com">SleekLocal</a> open-source suite by <a href="https://sleekengine.com">SleekEngine</a> | <a href="https://sleeklocal.com/press2app">Website</a> | <a href="SECURITY.md">Security</a> | <a href="CONTRIBUTING.md">Contributing</a> | <a href="CHANGELOG.md">Changelog</a></p>
 
@@ -21,7 +21,7 @@
   <a href="#key-features">Features</a> |
   <a href="#wordpress-compatibility">Compatibility</a> |
   <a href="#faq-for-beginners">FAQ</a> |
-  <a href="#for-developers-cli-mcp--architecture">Developers</a>
+  <a href="#technical-specs--security">Technical Specs</a>
 </p>
 
 </div>
@@ -33,59 +33,74 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/studio-design-dark.png" />
-    <img src="docs/images/studio-design-light.png" alt="SleekLocal Press2App visual design studio with live phone preview, modular blocks, and Light/Dark themes" width="100%" />
+    <img src="docs/images/studio-design-light.png" alt="SleekLocal Press2App Visual Design Studio with live phone preview, Brand Logo, Theme Moods, gradients, and Light/Dark modes" width="100%" />
   </picture>
 </p>
 
 <details>
-<summary><strong>View all 12 screenshots (Light &amp; Dark Mode: Home Workspace, 1. Connect WordPress, 2. Design Studio, 3. Publish &amp; Store Readiness, App Icon &amp; Store Mockups, and Android Builder)</strong></summary>
+<summary><strong>Explore all 13 flagship screenshots (Visual Studio Light &amp; Dark, Brand Logo &amp; Slide-Out Drawer, 39 Native Blocks, 14 Phone &amp; Tablet Previews, 20 Starter Kits, System &amp; Legal Pages, WordPress Connect, Custom Icons, Free Cloud Builds, 22-Point Store Checklist &amp; Optional AI Assistants)</strong></summary>
 
-#### 2. Design Studio (Light &amp; Dark)
+#### 1. Visual Design Studio — Light &amp; Dark Mode (Brand Logo, Theme Moods &amp; Gradients)
 <p align="center">
-  <img src="docs/images/studio-design-light.png" alt="SleekLocal Press2App Design Studio in Light Mode" width="100%" />
+  <img src="docs/images/studio-design-light.png" alt="SleekLocal Press2App Visual Design Studio in Light Mode featuring ShopNova with Brand Logo, Theme Moods, and live iPhone preview" width="100%" />
 </p>
 <p align="center">
-  <img src="docs/images/studio-design-dark.png" alt="SleekLocal Press2App Design Studio in Dark Mode" width="100%" />
+  <img src="docs/images/studio-design-dark.png" alt="SleekLocal Press2App Visual Design Studio in Dark Mode with WCAG-checked contrast" width="100%" />
 </p>
 
-#### Home Workspace &amp; 10 Offline Starter Kits
+#### 2. Brand Logo, Slide-Out Navigation Drawer &amp; Interactive Play Mode
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/studio-home-dark.png" />
-    <img src="docs/images/studio-home-light.png" alt="SleekLocal Press2App Home Workspace with recent apps and starter kits" width="100%" />
-  </picture>
+  <img src="docs/images/studio-navigation-drawer-light.png" alt="Interactive Play Mode showing the Slide-Out Navigation Drawer with custom Brand Logo wordmark, menu links, legal shortcuts, and Dark Mode switch" width="100%" />
 </p>
 
-#### 1. Connect WordPress &amp; Live Connection Doctor
+#### 3. 39 Native Blocks, 15 Section Combos &amp; Non-WooCommerce Apps (Restaurant &amp; Cafe)
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/studio-connect-dark.png" />
-    <img src="docs/images/studio-connect-light.png" alt="SleekLocal Press2App WordPress Connection Doctor and local SleekLocal Press pairing" width="100%" />
-  </picture>
+  <img src="docs/images/studio-blocks-restaurant-light.png" alt="Visual Add Section drawer with 39 native blocks and 15 combos alongside the Hearth and Table restaurant app with Center Action tab bar" width="100%" />
 </p>
 
-#### 3. Publish: Companion WordPress Plugin &amp; 16-Point Store Readiness Checklist
+#### 4. 14 Real Phone &amp; Tablet Previews + Custom Sizes (Real Estate &amp; Listings)
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/studio-publish-compliance-dark.png" />
-    <img src="docs/images/studio-publish-compliance-light.png" alt="SleekLocal Press2App companion WordPress plugin generator and 16-point store readiness checklist" width="100%" />
-  </picture>
+  <img src="docs/images/studio-devices-realestate-dark.png" alt="Device preview picker with 14 real iPhone, Samsung Galaxy, Pixel, Xiaomi, OnePlus, and Tablet sizes alongside the Skyline Estates real estate app in Dark Mode" width="100%" />
 </p>
 
-#### 3. Publish: App Identity, Custom Icon &amp; Store Preview Mockups
+#### 5. 20 Ready-Made Offline Starter Kits Gallery + Custom Kits (`My Kits`)
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/studio-publish-identity-dark.png" />
-    <img src="docs/images/studio-publish-identity-light.png" alt="SleekLocal Press2App App Identity, live iOS and Android icon preview, and store preview mockups" width="100%" />
-  </picture>
+  <img src="docs/images/studio-starter-kits-light.png" alt="20 curated offline Starter Kits with Blank Canvas, industry category filters, My Kits, and Import Starter Kit" width="100%" />
 </p>
 
-#### 3. Publish: Cloud Build &amp; PC-Safe Local Android Builder
+#### 6. Editable System Screens &amp; 1-Click WordPress Legal Pages
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/studio-publish-android-dark.png" />
-    <img src="docs/images/studio-publish-android-light.png" alt="SleekLocal Press2App Free Cloud Build and PC-Safe Local Android Builder" width="100%" />
-  </picture>
+  <img src="docs/images/studio-system-legal-light.png" alt="Editable System Screens and Legal and Privacy Center with 1-click WordPress page sync and built-in drafts" width="100%" />
+</p>
+
+#### 7. Home Workspace, Multi-App Dashboard &amp; Local SleekLocal Press Detection
+<p align="center">
+  <img src="docs/images/studio-home-workspace-dark.png" alt="Home Workspace in Dark Mode showing Recent Apps across multiple industries, Starter Kits, local SleekLocal Press detection, and live memory badge" width="100%" />
+</p>
+
+#### 8. 1. Connect WordPress &amp; Plain-English Connection Check
+<p align="center">
+  <img src="docs/images/studio-connect-wp-light.png" alt="Connect Your WordPress Site screen with 1-click local SleekLocal Press pairing, live Website URL connection check, and free Companion Plugin download" width="100%" />
+</p>
+
+#### 9. 3. Publish — App Identity, 1024×1024 Custom Icon &amp; Store Preview Graphics
+<p align="center">
+  <img src="docs/images/studio-publish-identity-light.png" alt="App Name, Unique App ID, live iOS Home Screen, Launch Splash, Android Adaptive Icon crop guide, and Store Preview Graphics generator" width="100%" />
+</p>
+
+#### 10. 3. Publish — 2-Click Free Cloud Build (15 Android + 15 iOS/mo) &amp; Local Android Builder
+<p align="center">
+  <img src="docs/images/studio-publish-builds-light.png" alt="Free Cloud Build for Android and iPhone with 15 Android and 15 iOS free monthly builds, plus optional PC-Safe Local Android Builder" width="100%" />
+</p>
+
+#### 11. 3. Publish — 22-Point Plain-English Store Readiness Checklist &amp; Global Privacy Controls
+<p align="center">
+  <img src="docs/images/studio-publish-checklist-dark.png" alt="22-Point App Store and Google Play Readiness Checklist in plain English with GDPR, CCPA, DPDP, ATT, Age Gate, and zero-bloat feature toggles" width="100%" />
+</p>
+
+#### 12. Optional AI Assistants — 1-Click Connect for 9 Popular AI Apps &amp; 42 MCP Tools
+<p align="center">
+  <img src="docs/images/studio-ai-assistants-dark.png" alt="Optional AI Assistants hub with 1-click setup for Antigravity, Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Kiro, Codex, and Gemini CLI" width="100%" />
 </p>
 
 </details>
@@ -94,21 +109,21 @@
 
 ## Why SleekLocal Press2App?
 
-Most mobile app builders lock your business into a costly monthly subscription, wrap your website inside a slow browser frame that gets rejected by Apple, or freeze an 8 GB laptop with heavy emulators. **SleekLocal Press2App** works differently:
+Most mobile app builders lock your WordPress site into a steep monthly subscription, wrap your website inside a sluggish browser frame that Apple rejects, or slow down an 8 GB laptop with heavy developer tools. **SleekLocal Press2App** is built for real WordPress site owners:
 
-- **Free &amp; 100% Yours:** MIT open source with zero monthly fees and zero vendor lock-in. You export a clean **React Native + Expo** mobile project that belongs to you forever.
-- **No Coding or AI Subscription Needed:** Start from **10 ready-made Starter Kits**, **29 native app blocks**, and **7 one-click Section Presets** — edit everything visually offline. Add optional AI assistance only if you want it.
-- **Built for Everyday 8 GB Windows Laptops:** Uses **~90 MB RAM** while designing (no heavy Android Studio or background servers running). Closing the window drops UI memory to **0 MB**.
-- **Keeps Your `C:` Drive Clean:** Saves all apps, exports, and caches on `D:` (defaults to `D:\SleekLocal-Press2App-Data` when available) or any folder you choose.
-- **Store-Safe Security:** Never asks for or embeds your WooCommerce admin keys inside the exported mobile app. Any optional AI keys you save stay encrypted locally by Windows.
+- **Free &amp; 100% Yours (MIT):** Open source with zero monthly fees and zero vendor lock-in. You keep the complete mobile app project forever.
+- **No Coding or AI Subscription Needed:** Start from **20 ready-made Starter Kits**, **39 native app blocks**, **15 one-click Section Presets**, and **5 instant Page Templates** — edit everything visually offline and save your own designs as reusable **Custom Starter Kits**. Add optional AI assistance only if you want it.
+- **Fast on Everyday 8 GB Windows Laptops:** Uses **~90 MB RAM** while designing (no heavy phone emulators or background servers running) and drops UI memory to **0 MB** when closed.
+- **Keeps Your `C:` Drive Clean:** Saves your apps, icons, and builds on `D:` (defaults to `D:\SleekLocal-Press2App-Data` when available) or any folder you choose.
+- **Safe for Your Store:** Never asks for or embeds your WooCommerce admin keys inside the mobile app. Any optional AI API keys you add stay encrypted locally on your PC by Windows.
 
 ---
 
 ## How It Works in 3 Steps
 
-1. **Connect (`1. Connect`):** Paste your live WordPress or WooCommerce website URL, pick a local [SleekLocal Press](https://github.com/SleekEngine/sleeklocal-press) site in 1 click, or start immediately with Offline Sample Data. Built-in **Connection Doctor** checks your site and explains any fix in plain English.
-2. **Design (`2. Design`):** Pick colors, fonts, rounded corners, and bottom tabs; add or reorder blocks (Hero Banners, Bento Grids, Flash Sales, Product Grids, FAQs, Article Reader, Contact Forms); and preview across **14 real iPhone &amp; Android screen sizes** — or tap **QR** to preview live on your own phone over Wi-Fi.
-3. **Publish (`3. Publish`):** Upload your app icon, review the **16-Point Store Readiness Checklist**, download the free companion WordPress plugin for customer login &amp; checkout, and export your clean mobile app project ready for **Free Cloud Builds (iOS &amp; Android)** or **Local Android `.apk`/`.aab` Builds**.
+1. **Connect (`1. Connect`):** Paste your live WordPress or WooCommerce **Website URL**, pick a local [SleekLocal Press](https://github.com/SleekEngine/sleeklocal-press) site in 1 click, or start immediately with sample data. Built-in **Connection Check** tests your site and explains any fix in plain English.
+2. **Design (`2. Design`):** Choose colors, fonts, rounded corners, **Header &amp; Slide-Out Drawer Brand Logos**, per-section spacing (`Top Spacing (Margin)` &amp; `Inner Padding`), **6 Bottom Bar Styles** (including `Floating Pill` and `Center Action`), an optional **Slide-Out Navigation Drawer**, and editable **System Screens** (App Loading Screen, Welcome Slides, Sign-In, Empty States, Offline &amp; `404 — Page Not Found`, and Legal Pages). Preview across **14 real iPhone &amp; Android screen sizes** — or tap **QR** to preview live on your own phone over Wi-Fi.
+3. **Publish (`3. Publish`):** Upload your app icon, set up your **Unique App ID (Bundle ID)** and privacy options (**EU Cookie Consent (GDPR)**, **US Privacy Opt-Out (CCPA)**, **India Privacy Notice (DPDP)**, **iPhone Ad Tracking Permission (ATT)**, and **Age Gate**), review the **22-Point Store Readiness Checklist**, install the free companion WordPress plugin for customer login &amp; checkout, and build your **Android Test App (`.apk`)**, **Google Play Upload (`.aab`)**, or **iPhone App (`.ipa`)** in 2 clicks with **Free Cloud Build** (no Mac required!).
 
 ---
 
@@ -117,49 +132,51 @@ Most mobile app builders lock your business into a costly monthly subscription, 
 Download the latest release from [GitHub Releases](https://github.com/SleekEngine/sleeklocal-press2app/releases):
 
 - **Windows Installer (Recommended for Most Users):** `SleekLocal-Press2App-v0.1.0-windows-amd64-setup.exe` (~9.4 MB)
-  - Installs cleanly for your user account — **no Administrator password / UAC prompt required**.
-  - Lets you pick any drive or folder for your apps &amp; data (defaults to `D:\SleekLocal-Press2App-Data` if `D:` exists).
+  - Installs cleanly for your Windows user account — **no Administrator password required**.
+  - Lets you choose any drive or folder for your apps and data (defaults to `D:\SleekLocal-Press2App-Data` if `D:` exists).
 - **Portable Zip (No Install Needed):** `SleekLocal-Press2App-v0.1.0-windows-amd64-portable.zip` (~15.0 MB)
   - Unzip anywhere and double-click `slpress2app-desktop.exe`.
 
-> **About Windows SmartScreen:** Because free open-source Windows apps do not include an expensive commercial code-signing certificate, Windows SmartScreen may show *"Windows protected your PC"* the first time you run the installer. You can verify the download against `SHA256SUMS.txt` (and `SHA256SUMS.txt.minisig` — see [SECURITY.md](SECURITY.md)), then click **More info → Run anyway**.
+> **About Windows SmartScreen:** Because free open-source Windows apps do not include a costly commercial code-signing certificate, Windows SmartScreen may show *"Windows protected your PC"* the first time you run the installer. You can verify the download checksums (see [Technical Specs &amp; Security](#technical-specs--security) and [SECURITY.md](SECURITY.md)), then click **More info → Run anyway**.
 
 ---
 
 ## Key Features
 
 ### 1. Seamless WordPress &amp; Local `SleekLocal Press` Connection
-- **Works With Live OR Local Sites:** Connect any live HTTPS WordPress site, or pair offline with local [SleekLocal Press](https://github.com/SleekEngine/sleeklocal-press) WordPress sites in 1 click.
-- **Plain-English Connection Doctor:** Tests your WordPress &amp; WooCommerce feeds, catches broken Plain (`?p=123`) permalinks or firewall blocks, and tells you exactly how to fix them.
-- **Free Companion WordPress Plugin (`sleeklocal-press2app-bridge.zip`):** Browsing works with zero plugins. Install the free MIT companion plugin (1-click for local Press sites, or upload the `.zip` in **WP-Admin → Plugins → Add New**) to unlock customer sign-in, seamless WooCommerce checkout, order history &amp; 1-tap re-order, barcode search, WP-Admin Contact Inquiries inbox, content moderation, and **App-Only Mode** — with **zero admin keys stored in your app**.
+- **Works With Live OR Local Sites:** Connect any live HTTPS WordPress or WooCommerce site, or pair offline with local [SleekLocal Press](https://github.com/SleekEngine/sleeklocal-press) WordPress sites in 1 click.
+- **Plain-English Connection Check:** Automatically checks your WordPress posts, WooCommerce products, permalinks, login gates, and firewalls, then gives clear step-by-step fix instructions if anything needs attention.
+- **Free Companion WordPress Plugin (`sleeklocal-press2app-bridge.zip`):** Browsing products and articles works with zero plugins. Install the free MIT companion plugin (1-click for local Press sites, or upload the `.zip` in **WordPress Admin → Plugins → Add New**) to unlock customer sign-in, seamless WooCommerce checkout, order history &amp; 1-tap re-order, barcode search, WP-Admin Contact Inquiries inbox, content moderation, and **App-Only Mode** — with **zero admin API keys stored in your app**.
 
-### 2. Calm Visual Design Studio &amp; Live Phone Preview
-- **10 Starter Kits, 29 Native Blocks &amp; 7 Section Presets:** Modern Shop, Boutique Fashion, Grocery Quick-Add, News &amp; Magazine, Business &amp; Services, Blank Canvas, Restaurant &amp; Cafe, Courses &amp; LMS, Directory &amp; Listings, and Podcast &amp; Audio.
-- **14 Real Phone &amp; Tablet Viewports + Custom Devices:** Preview across popular iPhone, Samsung Galaxy, Google Pixel, Xiaomi/Redmi, OnePlus/OPPO, Nothing Phone, Fold, and Mini Tablet sizes — or add your own custom screen size — with Light/Dark phone switching and interactive **Play Mode**.
-- **Scan QR to Test on Your Real Phone:** Click **QR** to launch a live Wi-Fi preview with Expo Go on your iPhone or Android phone. Changes hot-sync live, and clicking **Stop Preview** drops background memory right back to `0 MB`.
+### 2. Visual Design Studio &amp; Live Phone Preview
+- **20 Ready-Made Starter Kits + Custom Kits (`My Kits`):** Blank Canvas, Modern Shop, Boutique Fashion, Grocery Quick-Add, News &amp; Magazine, Business &amp; Clinic, Restaurant &amp; Cafe, Courses &amp; Academy, Real Estate &amp; Listings, Podcast &amp; Audio Show, Beauty, Salon &amp; Spa, Fitness, Gym &amp; Yoga, Events &amp; Ticketing, Travel &amp; Boutique Stays, Community &amp; Club, Nonprofit &amp; Charity, Auto &amp; Car Rental, Agency &amp; Portfolio, Electronics &amp; Mega Store, and Local Services &amp; Marketplace — plus **Save as Starter Kit**, **Import Starter Kit**, and **Export Starter Kit**.
+- **39 Native Blocks, 15 Section Presets &amp; 5 Page Templates:** Includes Hero Banners, Product Carousels, Reviews Carousels, Editorial &amp; Article Reader, Quick Action Grids, **Live Listing Cards** (syncs WooCommerce products, WordPress posts, or WordPress Custom Post Types like Real Estate/Directory plugins), Pricing Tiers, Appointment Booking Slots, Team/Experts Grid, Store Location &amp; Hours, Impact Stats Counter, **Live Loyalty Pass** (tracks real completed WooCommerce orders automatically via the Companion Plugin), Schedule Timeline, Legal Links, Flash Sales, and Contact Forms — plus **3 Pagination Styles** (`Infinite Scroll`, `Load More`, `Page Numbers 1 2 3`), per-block spacing (`Top Spacing (Margin)`, `Inner Padding`), and `Full-Width` toggles.
+- **Brand Logo, 6 Bottom Bar Styles &amp; 3 Slide-Out Drawer Styles:** Upload your logo or pick one from WordPress Media for your App Header and Slide-Out Drawer (`Text`, `Logo + Text`, or `Logo Only`), pick from **6 Bottom Bar Styles** (`Classic`, `Floating Pill`, `Active Pill`, `Top Line`, `Dot`, `Center Action`), choose **3 Slide-Out Drawer Styles &amp; Animations** (`Slide Over`, `Floating Card`, `Scale Push`), and visually customize your **App Loading Screen (Splash)**, **First-Launch Welcome Slides**, **Login/Sign-Up**, **Empty States**, **Offline &amp; 404 — Page Not Found**, and **Legal Pages**.
+- **14 Real Phone &amp; Tablet Previews + Custom Sizes:** Preview on popular iPhone, Samsung Galaxy, Google Pixel, Xiaomi/Redmi, OnePlus/OPPO, Nothing Phone, Fold, and Mini Tablet sizes — or add your own custom screen size — with Light/Dark phone switching and interactive **Play Mode**.
+- **Scan QR to Test on Your Real Phone:** Click **QR** to preview live on your iPhone or Android phone over Wi-Fi with Expo Go. Edits update live, and stopping preview frees background memory immediately.
 
-### 3. Store Readiness, Icons &amp; Flexible Builds
-- **16-Point 2026 Apple &amp; Google Play Readiness Checklist:** Checks key 2026 store requirements before you submit (Android 16 / API 36 target, opaque 1024×1024 app icon, in-app Delete Account screen, content reporting, placeholder copy, and privacy disclosures). *(Designed to catch common rejection risks early — passing local checks improves readiness, though final approval always rests with Apple and Google reviewers.)*
-- **Automatic Icon Resizer &amp; Store Preview Mockups:** Upload one PNG/JPG logo to generate crisp Apple icons, Android Adaptive icons, splash screens, and store listing mockups (`1320×2868` iPhone, `1080×1920` Android, and `1024×500` Play Feature Graphic).
-- **Zero-Bloat Modular Export:** Only includes the optional features you actually turn on (Touch Feedback, Native Share, Push Alerts, Audio Player, Fast Large Catalogs, Barcode Scanner, Text-to-Speech, Biometric Lock). Re-exporting safely preserves your custom edits and added packages.
-- **Build for iOS &amp; Android Your Way:**
-  - **Free Cloud Build (Recommended for Beginners &amp; 8 GB PCs):** Exports ready-to-run **GitHub Actions** and **Expo EAS Free** configs so you can compile signed **iOS** (without owning a Mac!) and **Android** apps in the cloud with zero load on your PC.
-  - **Local Android Builder (`.apk` / `.aab`):** Build Android installers directly on Windows without installing 15 GB Android Studio, running in **PC-Safe Mode** (low CPU priority + 1.5 GB RAM cap) so your computer stays responsive.
+### 3. Store Readiness, Legal Pages, Icons &amp; 2-Click Free Builds
+- **22-Point Global Privacy &amp; Store Readiness Checklist:** Checks Apple App Store &amp; Google Play rules in plain English (opaque app icon, in-app Delete Account, user report/block controls, privacy policies, offline fallbacks) **plus** built-in controls for **EU Cookie Consent (GDPR)**, **US Privacy Opt-Out (CCPA)**, **India Privacy Notice (DPDP)**, **iPhone Ad Tracking Permission (ATT)**, **Age Gate**, **Accessibility (EAA)**, **Business Info / Impressum (EU)**, and an auto-generated store listing form guide in `STORE-SUBMISSION-PACK.md`. *(Helps catch common store rejection issues early — always review legal text with a qualified advisor for your region.)*
+- **Legal &amp; Policy Pages with 1-Click WordPress Sync:** Built-in Privacy Policy, Terms of Service, Refund &amp; Cancellation Policy, Shipping Policy, Accessibility Statement, and Business Info / Impressum pages — auto-detect and sync live WordPress pages in 1 click or edit offline starter drafts.
+- **Automatic App Icons &amp; Store Preview Images:** Upload one PNG/JPG logo to generate sharp iPhone icons, Android Adaptive icons, loading screens, and store preview mockups (`1320×2868` iPhone, `1080×1920` Android, and `1024×500` Google Play Feature Graphic).
+- **Build for iPhone &amp; Android Your Way:**
+  - **2-Click Free Cloud Build (Recommended for Beginners &amp; 8 GB PCs):** Sign in to a free **Expo** account directly inside Press2App to build signed **Android (`.apk` / `.aab`)** and **iPhone (`.ipa`)** apps in the cloud (**15 Android + 15 iOS builds/month for $0**, no Mac needed!). Ready-to-run GitHub Actions workflows are also included.
+  - **Optional Local Android Builder (`.apk` / `.aab`):** Build Android installers offline directly on Windows without installing 15 GB Android Studio, running in PC-Safe Mode so your computer stays responsive.
 
 ### 4. Verified App Updates
-- Automatically checks GitHub Releases (Stable or Beta) and cryptographically verifies update checksums before offering an upgrade — works quietly offline too.
+- Checks GitHub Releases (Stable or Early Access) and verifies digital signatures before offering an update — works quietly offline too.
 
 ---
 
 ## WordPress Compatibility
 
-WordPress websites vary widely, so here is an honest breakdown of what works automatically out of the box versus what uses hybrid pages or custom code:
+WordPress websites vary widely, so here is a clear look at what works automatically out of the box versus what uses hybrid pages or custom code:
 
 | Support Tier | What Is Covered |
 |---|---|
-| **Native Out of the Box** | WooCommerce stores (simple, variable, sale &amp; out-of-stock products, categories, coupons, cart, customer reviews, order history &amp; re-order, SKU barcode lookup), WordPress posts &amp; Gutenberg blocks, pages, search, bookmarks, offline reading, audio text-to-speech, contact forms (saved to WP-Admin inbox), and App-Only Mode. |
-| **Seamless Hybrid / Extensible in Code** | **WooCommerce Checkout &amp; 100% of payment gateways** (Stripe, PayPal, WooPayments, COD, local gateways — hands off your shopper's hydrated cart and login straight to your real Classic or Block Checkout page), third-party booking/form embeds (`Web Embed` block), and Custom Post Types / ACF / custom REST routes (customizable in the exported project or with AI tools). |
-| **Not Auto-Converted Natively Yet** | Complex page-builder interactive JS widgets (Elementor/Divi/Bricks calculators or custom animations), multi-vendor marketplaces (Dokan/WCFM), membership/LMS portals, and multilingual sync plugins. Because you own 100% of the exported React Native source code, any developer or AI coding assistant can extend screens freely. |
+| **Native Out of the Box** | WooCommerce stores (simple, variable, sale &amp; out-of-stock products, categories, coupons, cart, customer reviews, order history &amp; re-order, live completed-order Loyalty Pass stamps, barcode lookup), WordPress posts &amp; Gutenberg blocks, pages, Custom Post Type REST feeds (`Listing Cards`), configurable catalog/blog pagination (`Infinite Scroll`, `Load More`, `Page Numbers`), search, bookmarks, offline reading, Read Aloud audio, contact forms &amp; booking requests (saved to WP-Admin inbox), and App-Only Mode. |
+| **Seamless Hybrid / Extensible in Code** | **WooCommerce Checkout &amp; 100% of payment gateways** (Stripe, PayPal, WooPayments, Razorpay, COD, local gateways — hands off your shopper's cart and login straight to your real Classic or Block Checkout page), third-party booking/form embeds (`Web Embed` block), and Custom Post Types / ACF / custom REST routes (customizable in the exported app project). |
+| **Not Auto-Converted Natively Yet** | Complex page-builder interactive JS widgets (Elementor/Divi/Bricks calculators or custom animations), multi-vendor marketplaces (Dokan/WCFM), membership/LMS portals, and multilingual sync plugins. Because you own 100% of the exported project, any developer or AI coding assistant can extend screens freely. |
 
 ---
 
@@ -168,30 +185,36 @@ WordPress websites vary widely, so here is an honest breakdown of what works aut
 <details>
 <summary><strong>Do I need to know how to code?</strong></summary>
 
-No. You can connect your WordPress site, design screens visually, upload your app icon, preview on your phone via QR code, and export a ready-to-build project using only clicks and plain-English settings.
+No. You can connect your WordPress website, design screens visually, upload your app icon, preview on your phone via QR code, and build your Android and iPhone apps using plain-English settings and clicks.
 </details>
 
 <details>
-<summary><strong>Do I need a Mac to build an iPhone (iOS) app?</strong></summary>
+<summary><strong>Do I need a Mac to build an iPhone app?</strong></summary>
 
-No! Press2App exports ready-to-use **Expo EAS Free** and **GitHub Actions** cloud build configs so you can build and send iOS apps to Apple TestFlight &amp; the App Store directly from Windows. *(Note: Publishing publicly still requires your own Apple Developer / Google Play Console accounts.)*
+No! Press2App includes **2-Click Free Expo Cloud Build** (**15 Android + 15 iOS builds/month** for $0) plus ready-to-run GitHub Actions configs so you can build and upload iPhone apps to Apple TestFlight &amp; the App Store directly from Windows. *(Publishing publicly on the stores still requires your own Apple Developer or Google Play Console account.)*
 </details>
 
 <details>
 <summary><strong>Will my WooCommerce payment gateways (Stripe, PayPal, Razorpay, COD, etc.) work?</strong></summary>
 
-Yes. When a customer taps **Proceed to Checkout**, the free companion plugin securely transfers their cart, coupons, and login into a clean, headerless view of your real WordPress checkout page — so **100% of your existing WooCommerce payment, tax, and shipping plugins work automatically**.
+Yes. When a customer taps **Proceed to Checkout**, the free companion plugin securely opens their cart, coupons, and login inside a clean, headerless view of your real WordPress checkout page — so **100% of your existing WooCommerce payment, tax, and shipping plugins work automatically**.
 </details>
 
 <details>
-<summary><strong>Do I need an AI subscription or API key?</strong></summary>
+<summary><strong>Do I need an AI subscription or API Key?</strong></summary>
 
-No. Press2App works 100% offline without any AI key. If you want AI assistance later, you can optionally plug in your own key (Google Gemini, OpenAI, Anthropic, or free local Ollama) or connect an AI coding editor like Antigravity, Claude Code, Cursor, or VS Code in 1 click.
+No. Press2App works 100% offline without any AI key. If you want AI assistance later, you can optionally add your own **API Key** (Google Gemini, OpenAI, Anthropic, or free offline Ollama) or connect popular AI apps like Antigravity, Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Kiro, Codex, or Gemini CLI in 1 click.
 </details>
 
 ---
 
-## For Developers: CLI, MCP &amp; Architecture
+## Technical Specs &amp; Security
+
+For developers, agencies, and security reviewers evaluating the underlying engineering and store compliance specs:
+
+- **Mobile Export Runtime:** Clean React Native + **Expo SDK 58** TypeScript project (`0` hidden vendor SDKs, modular dependency pruning, hash-protected re-export preserving custom files and `package.json` packages, `expo-image` `memory-disk` caching, virtualized `<FlatList>` screens).
+- **2026 Store Technical Targets:** Targets **Android 16 / API 36–37**, **16 KB page size** compliance, **NDK r28**, **WCAG 2.2 AA** accessibility checks, Apple Privacy Manifest (`PrivacyInfo.xcprivacy`), Android R8/ProGuard shrinking, and `Sec-GPC: 1` signal support.
+- **Release Integrity &amp; Security:** Every release publishes `SHA256SUMS.txt` and dual-key Ed25519 Minisign signatures (`SHA256SUMS.txt.minisig`). The built-in updater enforces HTTPS-only redirects and verifies signatures prior to offering upgrades. All optional BYOK AI keys are encrypted via Windows DPAPI and redacted (`«hidden»`) across logs and tool outputs. See [SECURITY.md](SECURITY.md) for the full threat model.
 
 <details>
 <summary><strong>CLI Commands (<code>slpress2app</code> — every command supports <code>--json</code>)</strong></summary>
@@ -213,11 +236,11 @@ slpress2app update --check --channel stable
 </details>
 
 <details>
-<summary><strong>Built-In AI Helper &amp; 31 Typed MCP Tools (<code>slpress2app mcp</code>)</strong></summary>
+<summary><strong>Built-In AI Helper &amp; 42 Typed MCP Tools (<code>slpress2app mcp</code>)</strong></summary>
 
-- **Optional Built-In AI Helper:** Bring your own **Google Gemini, OpenAI, Anthropic**, or local **Ollama** key (stored encrypted via Windows DPAPI). Includes Plan mode, Build mode (automatic pre-edit snapshot), and 1-Click Fix Error.
-- **1-Click Editor Auto-Connect:** Registers `slpress2app mcp` (31 typed tools, zero open TCP ports, automatic `.bak` safety backup) for **Antigravity, Claude Code, Cursor, VS Code, Windsurf, and Codex** from **Home → AI Assistants**.
-- **Safety Guardrails:** Automatic snapshots before AI edits, automatic `«hidden»` secret redaction in logs/responses, and app/screen **Screen Lock (AI Lock)** to block unintended agent edits *(an operational guardrail for AI tools, not an OS-level security sandbox — see [SECURITY.md](SECURITY.md))*.
+- **Optional Built-In AI Helper:** Bring your own **Google Gemini, OpenAI, Anthropic**, or local **Ollama** API Key (stored encrypted via Windows DPAPI). Includes Plan mode, Build mode (automatic pre-edit backup), and 1-Click Fix Error.
+- **1-Click Editor Auto-Connect + Custom MCP Clients:** Registers `slpress2app mcp` (**42 typed tools**, zero open TCP ports, automatic `.bak` safety backup) for **Antigravity, Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Kiro, Codex, and Gemini CLI**, plus copy-ready JSON/TOML configs for **Cline, Roo Code, Zed, JetBrains AI, Goose, Trae, or any custom MCP client** from **Home → AI Assistants**.
+- **Safety Guardrails:** Automatic backup points before AI edits, automatic `«hidden»` secret redaction in logs/responses, and app/screen **AI Lock** to block unintended agent edits *(an operational guardrail for AI tools, not an OS-level security sandbox — see [SECURITY.md](SECURITY.md))*.
 - **Exported AI Context:** Every exported Expo SDK 58 project includes `AGENTS.md` and 4 lean agent skills under `.agents/skills/` plus hash-protected re-export and JSON-aware `package.json` dependency merging.
 </details>
 

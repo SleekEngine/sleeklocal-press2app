@@ -1,0 +1,1 @@
+var e=new URL(`salon-spa-booking-B9TpAwWu.jpg`,import.meta.url).href;export{e as default};

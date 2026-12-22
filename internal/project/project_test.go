@@ -3,6 +3,7 @@ package project
 import (
 	"encoding/json"
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,12 +15,12 @@ import (
 
 func TestAllTenStarterKitsValid(t *testing.T) {
 	kits := BuiltInStarterKits()
-	if len(kits) != 10 {
-		t.Fatalf("expected 10 starter kits, got %d", len(kits))
+	if len(kits) != 20 {
+		t.Fatalf("expected 20 starter kits, got %d", len(kits))
 	}
 	presets := BuiltInSectionPresets()
-	if len(presets) != 7 {
-		t.Fatalf("expected 7 section presets (including Bento Collection Grid), got %d", len(presets))
+	if len(presets) != 15 {
+		t.Fatalf("expected 15 section presets, got %d", len(presets))
 	}
 	tmp := t.TempDir()
 	mgr := NewManager(filepath.Join(tmp, "apps"), filepath.Join(tmp, "exports"))
@@ -209,8 +210,8 @@ func TestBlocksSnapshotsAILockAndSelectiveExpoSDK58Export(t *testing.T) {
 	for _, needle := range []string{
 		"privacyManifests",
 		"NSPrivacyAccessedAPICategoryUserDefaults",
-		`"targetSdkVersion": 36`,
-		`"compileSdkVersion": 36`,
+		fmt.Sprintf(`"targetSdkVersion": %d`, TargetAndroidAPI),
+		fmt.Sprintf(`"compileSdkVersion": %d`, CompileAndroidAPI),
 		"blockedPermissions",
 		"READ_EXTERNAL_STORAGE",
 	} {
@@ -249,14 +250,14 @@ func TestBlocksSnapshotsAILockAndSelectiveExpoSDK58Export(t *testing.T) {
 		t.Fatalf("expected debug + release SHA-256 in assetlinks.json: %s", string(alRaw))
 	}
 
-	// Verify 16-point compliance report passes cleanly on exported Modern Shop project
+	// Verify 22-point compliance report passes cleanly on exported Modern Shop project
 	loadedAfter, _ := mgr.Load("mint-shop")
 	rep := CheckCompliance(loadedAfter, exportDir)
-	if len(rep.Checks) != 16 {
-		t.Fatalf("expected 16 compliance checks, got %d", len(rep.Checks))
+	if len(rep.Checks) != 22 {
+		t.Fatalf("expected 22 compliance checks, got %d", len(rep.Checks))
 	}
-	if rep.OverallStatus != "pass" || rep.FailCount != 0 || rep.WarnCount != 0 || rep.PassCount != 16 {
-		t.Fatalf("expected clean 16/16 compliance pass, got %+v", rep)
+	if rep.OverallStatus != "pass" || rep.FailCount != 0 || rep.WarnCount != 0 || rep.PassCount != 22 {
+		t.Fatalf("expected clean 22/22 compliance pass, got %+v", rep)
 	}
 	if len(res.Logs) < 4 {
 		t.Fatalf("expected descriptive export logs, got %+v", res.Logs)
@@ -277,8 +278,8 @@ func TestComplianceDigitalGoodsLMSAndSelectiveModules(t *testing.T) {
 		t.Fatalf("Create courses-lms: %v", err)
 	}
 	lmsRep := CheckCompliance(lmsProj, "")
-	if len(lmsRep.Checks) != 16 {
-		t.Fatalf("expected 16 checks, got %d", len(lmsRep.Checks))
+	if len(lmsRep.Checks) != 22 {
+		t.Fatalf("expected 22 checks, got %d", len(lmsRep.Checks))
 	}
 	found311Warn := false
 	for _, c := range lmsRep.Checks {
@@ -661,7 +662,7 @@ func TestManagerDeleteCleansSlugLock(t *testing.T) {
 	}
 }
 
-// Regression test covering Fix Pass 5 audit gates:
+// Regression test covering compliance honesty, reserved routes, and re-export merge gates:
 // 1. Honest compliance rejects dQw4w9WgXcQ, badge:"DEMO", com.sleeklocal.*, ABCD123456, AA:BB:CC:...
 // 2. Reserved Expo Router screen IDs are rejected by AddScreen.
 // 3. Re-export merges custom user package.json deps, refreshes app-schema.json, and emits tabBarIcon + tabBarBadge.
@@ -783,4 +784,232 @@ func TestFixPass5AuditRegressions(t *testing.T) {
 	if !strings.Contains(string(schemaRaw), "Audit Shop Updated") {
 		t.Fatal("re-export did not refresh src/config/app-schema.json with updated Studio changes")
 	}
+}
+
+func TestExportBlocksAllHighConfidenceSecretsAndAllowsPromoCodes(t *testing.T) {
+	tmp := t.TempDir()
+	mgr := NewManager(filepath.Join(tmp, "apps"), filepath.Join(tmp, "exports"))
+
+	// 1. Normal promo codes (SAVE20, HEARTH10, VOLT-8841) MUST export & pass compliance cleanly.
+	cleanProj, err := mgr.Create(ipc.AppCreateParams{
+		Slug:       "promo-clean",
+		Name:       "Promo Clean",
+		StarterKit: "modern-shop",
+		SourceMode: "sample",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanProj.Screens[0].Blocks[0].Props = map[string]any{
+		"message": "Use SAVE20, HEARTH10, or VOLT-8841 at checkout",
+		"code":    "VOLT-8841",
+	}
+	if err := mgr.Save(cleanProj); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.ExportExpoProject(ipc.ExportExpoParams{
+		Slug:      "promo-clean",
+		OutputDir: filepath.Join(tmp, "exports", "promo-clean"),
+	}); err != nil {
+		t.Fatalf("expected benign promo codes to export cleanly, got %v", err)
+	}
+
+	// 2. High-confidence API keys MUST be blocked on ExportExpoProject with CodeSecretRejected.
+	secretCases := []struct {
+		name  string
+		token string
+	}{
+		{"openai", "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345"},
+		{"google", "AIzaSyD-1234567890abcdefghijKLMNOPQRS12"},
+		{"github", "ghp_1234567890abcdefghijklmnop"},
+		{"expo", "expo_1234567890abcdefghijklmnop"},
+		{"woo", "ck_0123456789abcdef0123456789abcdef01234567"},
+	}
+	for _, tc := range secretCases {
+		slug := "leak-" + tc.name
+		p, err := mgr.Create(ipc.AppCreateParams{
+			Slug:       slug,
+			Name:       "Leak " + tc.name,
+			StarterKit: "modern-shop",
+			SourceMode: "sample",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Screens[0].Blocks[0].Props == nil {
+			p.Screens[0].Blocks[0].Props = map[string]any{}
+		}
+		p.Screens[0].Blocks[0].Props["subtitle"] = "leaked " + tc.token
+		if err := mgr.Save(p); err != nil {
+			t.Fatal(err)
+		}
+		_, expErr := mgr.ExportExpoProject(ipc.ExportExpoParams{
+			Slug:      slug,
+			OutputDir: filepath.Join(tmp, "exports", slug),
+		})
+		if expErr == nil || ipc.AsAPIError(expErr).Code != ipc.CodeSecretRejected {
+			t.Fatalf("expected CodeSecretRejected for %s key, got %v", tc.name, expErr)
+		}
+	}
+}
+
+func TestDangerousURLRejectionAcrossProjectFields(t *testing.T) {
+	tmp := t.TempDir()
+	mgr := NewManager(filepath.Join(tmp, "apps"), filepath.Join(tmp, "exports"))
+	proj, err := mgr.Create(ipc.AppCreateParams{
+		Slug:       "url-guard",
+		Name:       "URL Guard",
+		StarterKit: "modern-shop",
+		SourceMode: "sample",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. legal.privacy.public_url = "javascript:alert(1)" rejected in ValidateProject and UpdateSystemScreens.
+	badLegal := proj
+	sys := NormalizeSystemScreensConfig(proj.SystemScreens, proj)
+	sys.Legal.Privacy.PublicURL = "javascript:alert(1)"
+	badLegal.SystemScreens = &sys
+	if err := ValidateProject(&badLegal); err == nil {
+		t.Fatal("expected javascript: legal.privacy.public_url to fail ValidateProject")
+	}
+	if _, err := mgr.UpdateSystemScreens(ipc.SystemScreensUpdateParams{
+		Slug:          "url-guard",
+		SystemScreens: json.RawMessage(`{"legal":{"privacy":{"public_url":"javascript:alert(1)"}}}`),
+	}); err == nil {
+		t.Fatal("expected javascript: legal.privacy.public_url to fail UpdateSystemScreens")
+	}
+
+	// 2. props.image_url = "data:text/html,<script>..." rejected in AddBlock & UpdateBlock.
+	if _, _, err := mgr.AddBlock(ipc.BlockAddParams{
+		Slug:     "url-guard",
+		ScreenID: "home",
+		Type:     "hero_slider",
+		Title:    "Bad Hero",
+		Props:    map[string]any{"image_url": "data:text/html,<script>alert(1)</script>"},
+	}); err == nil {
+		t.Fatal("expected data:text/html image_url to fail AddBlock")
+	}
+	if _, _, err := mgr.UpdateBlock(ipc.BlockUpdateParams{
+		Slug:     "url-guard",
+		ScreenID: "home",
+		BlockID:  proj.Screens[0].Blocks[0].ID,
+		Props: map[string]any{
+			"secondary_tiles": []map[string]any{
+				{"title": "Tile", "image_url": "data:text/html,<script>x</script>"},
+			},
+		},
+	}); err == nil {
+		t.Fatal("expected nested secondary_tiles data:text/html image_url to fail UpdateBlock")
+	}
+
+	// 3. vbscript: in drawer_items[].target & javascript: in action.target rejected.
+	badDrawer := proj
+	badDrawer.Theme.DrawerItems = []DrawerNavItem{{ID: "d1", Label: "Bad", Target: "vbscript:msgbox(1)"}}
+	if err := ValidateProject(&badDrawer); err == nil {
+		t.Fatal("expected vbscript: drawer target to fail ValidateProject")
+	}
+	if _, _, err := mgr.UpdateBlock(ipc.BlockUpdateParams{
+		Slug:     "url-guard",
+		ScreenID: "home",
+		BlockID:  proj.Screens[0].Blocks[0].ID,
+		Action:   map[string]any{"type": "open_url", "target": "java\tscript:alert(1)"},
+	}); err == nil {
+		t.Fatal("expected obfuscated javascript: open_url target to fail UpdateBlock")
+	}
+
+	// 4. Safe schemes (local-asset:, https://, tel:, mailto:, relative routes) remain allowed.
+	if _, _, err := mgr.AddBlock(ipc.BlockAddParams{
+		Slug:     "url-guard",
+		ScreenID: "home",
+		Type:     "hero_slider",
+		Title:    "Safe Hero",
+		Props:    map[string]any{"image_url": "local-asset:banner.jpg", "booking_url": "https://book.example.com"},
+	}); err != nil {
+		t.Fatalf("expected safe local-asset: and https:// props to succeed, got %v", err)
+	}
+}
+
+func TestScreenIDCollisionCannotBypassAILockAndBOMAndUnicodeCreate(t *testing.T) {
+	tmp := t.TempDir()
+	mgr := NewManager(filepath.Join(tmp, "apps"), filepath.Join(tmp, "exports"))
+	proj, err := mgr.Create(ipc.AppCreateParams{
+		Slug:       "lock-collision",
+		Name:       "Lock Collision",
+		StarterKit: "modern-shop",
+		SourceMode: "sample",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj.Screens[0].Locked = true
+	if err := mgr.Save(proj); err != nil {
+		t.Fatal(err)
+	}
+
+	// Canonical collision attempt: {ID:"home", Locked:true} + {ID:"HOME", Locked:false} MUST be rejected!
+	attack := proj
+	attack.Screens = append(append([]Screen{}, proj.Screens...), Screen{
+		ID:     "HOME",
+		Title:  "Hijacked Home",
+		Icon:   "home",
+		Kind:   "tab",
+		Locked: false,
+		Blocks: []Block{DefaultBlockForType("blk-hijack", "header", "Hijacked")},
+	})
+	if _, err := mgr.SaveFromStudio(attack, true); err == nil {
+		t.Fatal("expected canonical screen ID collision (home + HOME) to be rejected before lock check")
+	}
+
+	// Duplicate block ID within a screen MUST be rejected!
+	dupBlk := proj
+	dupBlk.Screens = append([]Screen{}, proj.Screens...)
+	dupBlk.Screens[0].Locked = false
+	dupBlk.Screens[0].Blocks = []Block{
+		DefaultBlockForType("blk-dup", "header", "One"),
+		DefaultBlockForType("blk-dup", "rich_text", "Two"),
+	}
+	if err := ValidateProject(&dupBlk); err == nil {
+		t.Fatal("expected duplicate block IDs on same screen to fail ValidateProject")
+	}
+
+	// UTF-8 BOM-prefixed app.json and screens/home.blocks.json MUST load cleanly!
+	appJSONPath := filepath.Join(tmp, "apps", "lock-collision", "app.json")
+	rawManifest, err := os.ReadFile(appJSONPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(appJSONPath, append([]byte{0xEF, 0xBB, 0xBF}, rawManifest...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	homeBlkPath := filepath.Join(tmp, "apps", "lock-collision", "screens", "home.blocks.json")
+	rawScreen, err := os.ReadFile(homeBlkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(homeBlkPath, append([]byte{0xEF, 0xBB, 0xBF}, rawScreen...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if reloaded, err := mgr.Load("lock-collision"); err != nil || reloaded.Slug != "lock-collision" {
+		t.Fatalf("expected BOM-prefixed project files to load cleanly, got err=%v", err)
+	}
+
+	// Consecutive non-Latin Unicode app creation with empty Slug MUST auto-deduplicate slugs cleanly!
+	jp, err := mgr.Create(ipc.AppCreateParams{Name: "日本語ストア", StarterKit: "modern-shop", SourceMode: "sample"})
+	if err != nil {
+		t.Fatalf("Create Japanese app: %v", err)
+	}
+	bn, err := mgr.Create(ipc.AppCreateParams{Name: "ঢাকা শপ", StarterKit: "modern-shop", SourceMode: "sample"})
+	if err != nil {
+		t.Fatalf("Create Bengali app: %v", err)
+	}
+	if jp.Slug == bn.Slug || jp.Slug == "" || bn.Slug == "" {
+		t.Fatalf("expected distinct auto-deduplicated slugs for non-Latin apps, got %q and %q", jp.Slug, bn.Slug)
+	}
+
+	// Degenerate image resize guards must never panic.
+	skinny := image.NewNRGBA(image.Rect(0, 0, 1000, 1))
+	_ = resizeCover(skinny, 1, 1000)
+	_ = resizeCatmullRom(skinny, 0, 0)
 }

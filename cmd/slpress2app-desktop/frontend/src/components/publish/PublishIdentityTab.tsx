@@ -16,10 +16,12 @@ import { desktopAPI } from '../../api/bridge';
 import { applyAppRename, computeMonogram } from '../../utils/projectNaming';
 
 const BUNDLE_ID_RE = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/;
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export interface PublishIdentityTabProps {
   project: AppProject;
   onUpdateProject: (updated: AppProject, label?: string) => void;
+  onOpenSplashDesigner?: () => void;
   onAppendLog: (line: string) => void;
   notify: (msg: string) => void;
 }
@@ -27,6 +29,7 @@ export interface PublishIdentityTabProps {
 export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
   project,
   onUpdateProject,
+  onOpenSplashDesigner,
   onAppendLog,
   notify
 }) => {
@@ -35,10 +38,15 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
   const [shotBusy, setShotBusy] = useState(false);
   const [shotPack, setShotPack] = useState<StoreScreenshotPackResult | null>(null);
   const [bundleIdDraft, setBundleIdDraft] = useState(project.publish.bundle_id || '');
+  const [splashBgDraft, setSplashBgDraft] = useState(project.publish.splash_bg || '#090E17');
 
   useEffect(() => {
     setBundleIdDraft(project.publish.bundle_id || '');
   }, [project.slug, project.publish.bundle_id]);
+
+  useEffect(() => {
+    setSplashBgDraft(project.publish.splash_bg || '#090E17');
+  }, [project.slug, project.publish.splash_bg]);
 
   useEffect(() => {
     if (!desktopAPI.isDesktop()) return;
@@ -50,8 +58,11 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
 
   const bundleIdInvalid = bundleIdDraft.trim() === '' || !BUNDLE_ID_RE.test(bundleIdDraft.trim());
   const bundleIdDefaultWarn = !bundleIdInvalid && bundleIdDraft.trim().toLowerCase().startsWith('com.sleeklocal.');
+  const splashBgInvalid = !HEX_COLOR_RE.test(splashBgDraft.trim());
   const accent = project.publish.icon_accent_hex || project.theme.primary_hex || '#0284C7';
-  const splashBg = project.publish.splash_bg || '#0A0B0E';
+  const splashBg = HEX_COLOR_RE.test((project.publish.splash_bg || '').trim())
+    ? (project.publish.splash_bg || '#0A0B0E').trim()
+    : '#0A0B0E';
   const rawInitials = (project.publish.icon_initials || '').trim();
   const initials =
     rawInitials && !/^\d+$/.test(rawInitials) ? rawInitials.toUpperCase() : computeMonogram(project.name);
@@ -69,7 +80,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
       setCustomIcon(info);
       setLogs((prev) => [
 ...prev,
-        `Uploaded custom app icon (${info.width}×${info.height}) -> will resize to opaque 1024×1024 icon.png on export.`
+        `Uploaded custom app icon (${info.width}×${info.height}) — will be resized automatically for iPhone and Android.`
       ]);
       onUpdateProject(
         {...project, publish: {...project.publish, custom_icon_path: 'assets/source-icon.png' } },
@@ -92,7 +103,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
         {...project, publish: {...project.publish, custom_icon_path: '' } },
         'Cleared custom app icon'
 );
-      notify('Reverted to branded monogram app icon.');
+      notify('Reverted to letter app icon.');
     } catch (err) {
       notify(err instanceof Error ? err.message: 'Could not clear icon');
     } finally {
@@ -108,9 +119,9 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
       setShotPack(pack);
       setLogs((prev) => [
 ...prev,
-        `Exported ${pack.files.length} 2026 opaque 24-bit RGB store assets (Apple 6.9" 1320×2868, Play Phone 1080×1920, Play Feature 1024×500) -> ${pack.output_dir}`
+        `Saved ${pack.files.length} App Store & Google Play preview images to ${pack.output_dir}`
       ]);
-      notify(`Exported ${pack.files.length} 2026 store assets (1320×2868, 1080×1920, 1024×500).`);
+      notify(`Saved ${pack.files.length} App Store & Google Play preview images.`);
     } catch (err) {
       notify(err instanceof Error ? err.message: 'Screenshot pack export failed');
     } finally {
@@ -124,8 +135,8 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
               <div className="bento-tile bento-col-5" style={{ justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span className="micro-heading">Store Identity &amp; Custom Icon</span>
-                    <span className="badge badge-ok" style={{ fontSize: 10 }}>Opaque 1024×1024</span>
+                    <span className="micro-heading">App Name, Address &amp; Icon</span>
+                    <span className="badge badge-ok" style={{ fontSize: 10 }}>Auto-Sized for Stores</span>
                   </div>
                   <div>
                     <label className="field-label" htmlFor="publish-app-name-input">App Display Name</label>
@@ -138,7 +149,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="field-label" htmlFor="publish-bundle-id-input">App ID (Bundle ID)</label>
+                    <label className="field-label" htmlFor="publish-bundle-id-input">Unique App ID (Bundle ID)</label>
                     <input
                       id="publish-bundle-id-input"
                       className="input mono"
@@ -151,20 +162,25 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                         if (BUNDLE_ID_RE.test(nextVal.trim())) {
                           onUpdateProject(
                             {...project, publish: {...project.publish, bundle_id: nextVal.trim() } },
-                            'Updated bundle ID'
+                            'Updated Unique App ID (Bundle ID)'
 );
                         }
                       }}
                     />
+                    {!bundleIdInvalid && !bundleIdDefaultWarn && (
+                      <div style={{ fontSize: 10.5, color: 'var(--text-soft)', marginTop: 3 }}>
+                        Like your website name backwards (e.g. <code>com.yourstore.app</code>) — identifies your app in Google Play &amp; App Store.
+                      </div>
+                    )}
                     {bundleIdInvalid && (
                       <div className="field-error-hint">
-                        Use reverse-DNS format (e.g. com.yourstore.app — letters, digits, underscores, dots only).
+                        Use your website name backwards like com.yourstore.app (letters, numbers, underscores, and dots only).
                       </div>
 )}
                     {bundleIdDefaultWarn && (
                       <div style={{ fontSize: 11, color: 'var(--warn)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 5 }}>
                         <AlertTriangle size={12} style={{ flexShrink: 0 }} />
-                        <span>Replace default <code>com.sleeklocal.*</code> with your own domain (e.g. <code>com.yourstore.app</code>) before store submission.</span>
+                        <span>Before submitting to Google Play or App Store, change <code>com.sleeklocal.*</code> to your own domain (e.g. <code>com.yourbusiness.app</code>).</span>
                       </div>
 )}
                   </div>
@@ -185,23 +201,66 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="field-label" htmlFor="publish-splash-bg-input">Splash Background</label>
-                      <input
-                        id="publish-splash-bg-input"
-                        className="input mono"
-                        maxLength={16}
-                        value={project.publish.splash_bg}
-                        onChange={(e) =>
-                          onUpdateProject(
-                            { ...project, publish: { ...project.publish, splash_bg: e.target.value.slice(0, 16) } },
-                            'Updated splash color'
-                          )
-                        }
-                      />
+                      <label className="field-label" htmlFor="publish-splash-bg-input">Launch Background Color</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <input
+                          type="color"
+                          aria-label="Pick launch background color"
+                          title="Pick color"
+                          style={{ width: 32, height: 32, padding: 2, borderRadius: 8, border: '1px solid var(--control-border)', background: 'var(--recessed-bg)', cursor: 'pointer', flexShrink: 0 }}
+                          value={HEX_COLOR_RE.test(splashBgDraft.trim()) ? splashBgDraft.trim() : '#090E17'}
+                          onChange={(e) => {
+                            const hex = e.target.value.toUpperCase();
+                            setSplashBgDraft(hex);
+                            onUpdateProject(
+                              {
+                                ...project,
+                                publish: { ...project.publish, splash_bg: hex },
+                                system_screens: {
+                                  ...(project.system_screens || {}),
+                                  splash: { ...(project.system_screens?.splash || {}), bg_hex: hex }
+                                }
+                              },
+                              'Updated splash color'
+                            );
+                          }}
+                        />
+                        <input
+                          id="publish-splash-bg-input"
+                          className="input mono"
+                          maxLength={16}
+                          aria-invalid={splashBgInvalid}
+                          placeholder="#090E17"
+                          value={splashBgDraft}
+                          onChange={(e) => {
+                            const nextSplash = e.target.value.slice(0, 16);
+                            setSplashBgDraft(nextSplash);
+                            if (HEX_COLOR_RE.test(nextSplash.trim())) {
+                              const cleanHex = nextSplash.trim().toUpperCase();
+                              onUpdateProject(
+                                {
+                                  ...project,
+                                  publish: { ...project.publish, splash_bg: cleanHex },
+                                  system_screens: {
+                                    ...(project.system_screens || {}),
+                                    splash: { ...(project.system_screens?.splash || {}), bg_hex: cleanHex }
+                                  }
+                                },
+                                'Updated splash color'
+                              );
+                            }
+                          }}
+                        />
+                      </div>
+                      {splashBgInvalid && (
+                        <div className="field-error-hint" role="alert">
+                          Enter a color code like #090E17 or use the color picker.
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div>
-                    <label className="field-label" htmlFor="publish-ios-store-url-input">iOS App Store URL (optional, for Update Alerts)</label>
+                    <label className="field-label" htmlFor="publish-ios-store-url-input">iPhone App Store URL (optional, for Update Alerts)</label>
                     <input
                       id="publish-ios-store-url-input"
                       className="input mono"
@@ -220,9 +279,9 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 9, paddingTop: 12, borderTop: '1px solid var(--glass-border)' }}>
                   <div>
-                    <div style={{ fontWeight: 600, fontSize: 12.5 }}>Custom App Icon (.png /.jpg)</div>
+                    <div style={{ fontWeight: 600, fontSize: 12.5 }}>Upload Your App Logo (.png / .jpg)</div>
                     <div style={{ fontSize: 11, color: 'var(--text-soft)', marginTop: 2 }}>
-                      Automatic sharp icon resizer emits opaque 1024×1024 Apple icon, 66% safe-zone Android adaptive icon, 512×512 splash &amp; 48×48 favicon.
+                      Upload any square logo — Press2App automatically creates all iPhone, Android, and launch screen icon sizes.
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -235,7 +294,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                         <span className="badge badge-ok mono" style={{ fontSize: 10 }}>
                           {customIcon.width}×{customIcon.height} Ready
                         </span>
-                        <button className="btn btn-ghost btn-sm" disabled={iconBusy} onClick={() => void handleClearCustomIcon()} title="Reset to monogram">
+                        <button className="btn btn-ghost btn-sm" disabled={iconBusy} onClick={() => void handleClearCustomIcon()} title="Reset to letter icon">
                           <Trash2 size={11} />
                           <span>Reset</span>
                         </button>
@@ -255,13 +314,13 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
               <div className="bento-tile bento-col-7" style={{ justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <div>
-                    <span className="micro-heading">Live Device Icon &amp; Splash Preview</span>
+                    <span className="micro-heading">Live Phone Icon &amp; Launch Screen Preview</span>
                     <div style={{ fontSize: 11.5, color: 'var(--text-soft)', marginTop: 2 }}>
-                      Real-time preview across iOS Home Screen, Launch Splash, and Android Adaptive 66% Safe Zone
+                      See how your icon looks on iPhone, launch screen, and Android home screens
                     </div>
                   </div>
                   <span className="badge badge-accent" style={{ fontSize: 10, whiteSpace: 'nowrap', flexShrink: 0 }}>
-                    {customIcon?.configured ? 'Custom PNG Live': 'Monogram Live'}
+                    {customIcon?.configured ? 'Custom Icon Live': 'Letter Icon'}
                   </span>
                 </div>
 
@@ -421,10 +480,22 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                         {project.name}
                       </div>
                       <span style={{ fontSize: 8.5, color: 'rgba(241,242,244,0.45)', letterSpacing: '0.07em', textTransform: 'uppercase' }}>
-                        512×512 Splash
+                        Loading Screen
                       </span>
                     </div>
-                    <div style={{ textAlign: 'center', fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Launch Splash</div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                      <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Launch Splash</span>
+                      {onOpenSplashDesigner && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ height: 19, padding: '0 6px', fontSize: 10, color: 'var(--accent-text)' }}
+                          onClick={onOpenSplashDesigner}
+                        >
+                          Edit →
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Preview 3: Android 66% Safe-Zone Adaptive Icon */}
@@ -499,36 +570,36 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
 )}
                         </div>
                       </div>
-                      <span className="badge badge-accent" style={{ fontSize: 9.5 }}>66% Safe Zone</span>
+                      <span className="badge badge-accent" style={{ fontSize: 9.5 }}>Icon Crop Guide</span>
                     </div>
-                    <div style={{ textAlign: 'center', fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Android Adaptive</div>
+                    <div style={{ textAlign: 'center', fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Android Icon</div>
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  <span className="badge badge-ok" style={{ fontSize: 10 }}>1024×1024 Opaque Apple PNG</span>
-                  <span className="badge" style={{ fontSize: 10 }}>1024×1024 Android Adaptive (676px safe)</span>
-                  <span className="badge" style={{ fontSize: 10 }}>48×48 Web Favicon</span>
+                  <span className="badge badge-ok" style={{ fontSize: 10 }}>iPhone Icon Ready</span>
+                  <span className="badge" style={{ fontSize: 10 }}>Android Adaptive Icon Ready</span>
+                  <span className="badge" style={{ fontSize: 10 }}>Launch Screen &amp; Web Icon Ready</span>
                 </div>
               </div>
 
-              {/* Bottom-Full (col-span-12): 2026 Store Asset Pack Bento (Apple 6.9", Play Phone 9:16, Play Feature Graphic) */}
+              {/* Bottom-Full (col-span-12): Store Listing Graphics */}
               <div className="bento-tile bento-col-12">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <Camera size={15} color="var(--accent)" />
-                      <span style={{ fontWeight: 600, fontSize: 14 }}>Styled Store Preview Mockups</span>
-                      <span className="badge badge-ok" style={{ fontSize: 10 }}>Store-Ready PNGs</span>
+                      <span style={{ fontWeight: 600, fontSize: 14 }}>App Store &amp; Play Store Graphics</span>
+                      <span className="badge badge-ok" style={{ fontSize: 10 }}>Store-Ready Images</span>
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-soft)', marginTop: 2 }}>
-                      Generates framed 3-format store preview mockups into <code>exports/{project.slug}/store-screenshots/</code> (Apple also accepts real simulator/device captures).
+                      Automatically generate store-sized phone screenshots and Play Store banners ready to upload when you publish.
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <button className="btn btn-soft btn-sm" disabled={shotBusy} onClick={() => void handleExportStoreScreenshots()}>
                       <Camera size={12} />
-                      <span>{shotBusy ? 'Exporting Pack...': 'Export Full Store Asset Pack'}</span>
+                      <span>{shotBusy ? 'Generating...': 'Generate Store Graphics'}</span>
                     </button>
                     {shotPack?.output_dir && (
                       <button
@@ -629,7 +700,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
 ))}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-soft)' }}>
-                      Crisp 9:16 Android phone store listing PNGs across every tab screen
+                      Crisp 9:16 Android phone store listing images across every tab screen
                     </div>
                   </div>
 
@@ -693,7 +764,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                 {shotPack && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                     <div className="mono" style={{ fontSize: 11, color: 'var(--ok)' }}>
-                      Saved {shotPack.files.length} store-ready PNGs to {shotPack.output_dir}
+                      Saved {shotPack.files.length} store-ready images to {shotPack.output_dir}
                     </div>
                     {shotPack.used_sample_data && (
                       <div style={{ fontSize: 11, color: 'var(--text-soft)' }}>

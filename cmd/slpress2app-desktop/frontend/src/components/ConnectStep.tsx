@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -15,24 +15,86 @@ import {
   Stethoscope,
   XCircle
 } from 'lucide-react';
-import type { AppProject, DiagnosisResult, LocalPressDiscoveryResult, LocalPressSite } from '../types';
+import type { AppProject, DiagnosisResult, LocalPressDiscoveryResult, LocalPressSite, PreviewData } from '../types';
 import { desktopAPI } from '../api/bridge';
 import { applyAppRename, isRawHostAppName } from '../utils/projectNaming';
+import type { PublishTab } from './PublishStep';
 
 interface ConnectStepProps {
   project: AppProject;
   localPress: LocalPressDiscoveryResult;
+  previewData?: PreviewData;
   onUpdateProject: (updated: AppProject, label?: string) => void;
   onRefreshPreviewData: (url: string, starterKit: string) => Promise<void>;
   onRefreshLocalPress?: () => Promise<void>;
   onGoDesign: () => void;
-  onGoPublish: () => void;
+  onGoPublish: (tab?: PublishTab) => void;
   notify: (msg: string) => void;
+}
+
+const IPV4_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+function validateConnectUrl(rawInput: string): { normalized?: string; error?: string } {
+  const s = rawInput.trim();
+  if (!s) {
+    return { error: 'Enter a WordPress website address (e.g. https://mystore.com).' };
+  }
+  if (/\s/.test(s)) {
+    return { error: 'Website addresses cannot contain spaces.' };
+  }
+  if (/(?:ck|cs)_[a-f0-9]{16,}/i.test(s)) {
+    return { error: 'Do not paste WooCommerce admin API keys. Enter only your website URL.' };
+  }
+  let candidate = s;
+  if (s.includes('://')) {
+    if (!/^https?:\/\//i.test(s)) {
+      return { error: 'Only http:// and https:// website addresses are supported.' };
+    }
+  } else {
+    const firstSlash = s.indexOf('/');
+    const authority = firstSlash >= 0 ? s.slice(0, firstSlash) : s;
+    const colonIdx = authority.indexOf(':');
+    if (colonIdx >= 0 && !/^\d{1,5}$/.test(authority.slice(colonIdx + 1))) {
+      return { error: 'Only http:// and https:// website addresses are supported.' };
+    }
+    const hostOnly = (colonIdx >= 0 ? authority.slice(0, colonIdx) : authority).toLowerCase();
+    const isLocal = hostOnly === 'localhost' || hostOnly === '127.0.0.1' || hostOnly.endsWith('.test');
+    candidate = (isLocal ? 'http://' : 'https://') + s;
+  }
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { error: 'Only http:// and https:// website addresses are supported.' };
+    }
+    const host = parsed.hostname.toLowerCase();
+    const isLocal = host === 'localhost' || IPV4_RE.test(host);
+    if (!isLocal) {
+      const labels = host.split('.');
+      if (labels.length < 2 || labels.some((l) => !DOMAIN_LABEL_RE.test(l)) || labels[labels.length - 1].length < 2) {
+        return { error: `"${s}" is not a valid website address. Enter a domain like https://mystore.com.` };
+      }
+    }
+    parsed.search = '';
+    parsed.hash = '';
+    return { normalized: parsed.toString().replace(/\/+$/, '') };
+  } catch {
+    return { error: `"${s}" is not a valid website address. Enter an http:// or https:// URL.` };
+  }
+}
+
+function cleanDoctorCopy(text?: string): string {
+  if (!text) return '';
+  return text
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/3\.\s*Publish\s*->\s*Bridge Plugin/gi, '3. Publish → 4. WordPress Plugin & Updates')
+    .trim();
 }
 
 export const ConnectStep: React.FC<ConnectStepProps> = ({
   project,
   localPress,
+  previewData,
   onUpdateProject,
   onRefreshPreviewData,
   onRefreshLocalPress,
@@ -55,20 +117,102 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
   const [showProHint, setShowProHint] = useState(false);
   const [offlineSlugs, setOfflineSlugs] = useState<Record<string, boolean>>({});
   const [bridgeFilesInstalledSlugs, setBridgeFilesInstalledSlugs] = useState<Record<string, boolean>>({});
+  const [applyingSiteContent, setApplyingSiteContent] = useState(false);
 
+  useEffect(() => {
+    if (onRefreshLocalPress && (!localPress.installed || localPress.sites.length === 0)) {
+      void onRefreshLocalPress();
+    }
+  }, [localPress.installed, localPress.sites.length, onRefreshLocalPress]);
+
+  const isConnectedMode = project.source.mode !== 'sample' && Boolean(project.source.wp_url);
+  const connectionFailed = Boolean(diagErr) || Boolean(diag && !diag.healthy);
+  const isCommerceStarter = [
+    'modern-shop',
+    'boutique-fashion',
+    'grocery-quick-add',
+    'restaurant-cafe',
+    'electronics-megastore'
+  ].includes(project.starter_kit);
+  const wooReady = !connectionFailed && Boolean(
+    diag
+      ? diag.woo_store_api_ready
+      : project.source.woo_store_api_ready || (previewData?.live && previewData.products.length > 0)
+  );
+  const isCommerceContext = wooReady || (!isConnectedMode && isCommerceStarter);
+  const discoveredCounts = {
+    products: connectionFailed ? 0 : diag?.healthy ? (diag.products_count ?? 0) : (previewData?.live ? previewData.products.length : 0),
+    categories: connectionFailed ? 0 : diag?.healthy ? (diag.categories_count ?? 0) : (previewData?.live ? previewData.categories.length : 0),
+    posts: connectionFailed ? 0 : diag?.healthy ? (diag.posts_count ?? 0) : (previewData?.live ? previewData.posts.length : 0),
+    media: connectionFailed ? 0 : diag?.healthy ? (diag.media_count ?? 0) : (previewData?.live ? (previewData.media_count ?? 0) : 0)
+  };
+  const totalDiscoveredItems =
+    discoveredCounts.products + discoveredCounts.categories + discoveredCounts.posts + discoveredCounts.media;
+  const hasLiveCounts =
+    !connectionFailed &&
+    (Boolean(diag?.healthy) || Boolean(isConnectedMode && previewData?.live && totalDiscoveredItems > 0));
+  const canApplyWebsiteContent =
+    !applyingSiteContent &&
+    !connectionFailed &&
+    (Boolean(diag?.healthy) || Boolean(isConnectedMode && previewData?.live && totalDiscoveredItems > 0));
+
+  const useMyWebsiteContent = async () => {
+    const target = (diag?.normalized_url || urlInput || project.source.wp_url || '').trim();
+    if (!target) return;
+    setApplyingSiteContent(true);
+    try {
+      const pressMatch = localPress.sites.find(
+        (s) => s.url.replace(/\/+$/, '').toLowerCase() === target.replace(/\/+$/, '').toLowerCase()
+      );
+      let updated: AppProject = {
+        ...project,
+        source: {
+          ...project.source,
+          mode: pressMatch ? 'press_local' : 'wp_live',
+          wp_url: target,
+          press_slug: pressMatch?.slug || (project.source.mode === 'press_local' ? project.source.press_slug : ''),
+          site_name: diag?.site_name || pressMatch?.name || project.source.site_name || project.name,
+          woo_store_api_ready: Boolean(
+            diag
+              ? diag.woo_store_api_ready
+              : pressMatch?.has_woocommerce ||
+                (previewData?.live && previewData.products.length > 0) ||
+                project.source.woo_store_api_ready
+          ),
+          bridge_plugin_ready: Boolean(diag ? diag.bridge_plugin_ready : project.source.bridge_plugin_ready),
+          bridge_version: diag?.bridge_version || project.source.bridge_version || '',
+          discovered_plugins: diag?.discovered_plugins
+            ? diag.discovered_plugins.map((p) => p.name)
+            : project.source.discovered_plugins || []
+        }
+      };
+      if (updated.source.site_name && isRawHostAppName(updated.name) && !isRawHostAppName(updated.source.site_name)) {
+        updated = applyAppRename(updated, updated.source.site_name);
+      }
+      onUpdateProject(updated, `Synced live content from ${updated.source.site_name || target}`);
+      await onRefreshPreviewData(target, updated.starter_kit);
+      notify(`Loaded your live WordPress content while keeping your layout & theme.`);
+      onGoDesign();
+    } finally {
+      setApplyingSiteContent(false);
+    }
+  };
+
+  const activeTargetNorm = (urlInput || project.source.wp_url || '').trim().replace(/\/+$/, '').toLowerCase();
   const matchedPressSite = localPress.sites.find(
     (s) =>
-      (project.source.press_slug && s.slug === project.source.press_slug) ||
-      (project.source.wp_url && s.url.replace(/\/+$/, '').toLowerCase() === project.source.wp_url.replace(/\/+$/, '').toLowerCase())
+      (activeTargetNorm && s.url.replace(/\/+$/, '').toLowerCase() === activeTargetNorm) ||
+      (!activeTargetNorm && project.source.press_slug && s.slug === project.source.press_slug)
   );
-  const bridgeReady = Boolean(diag ? diag.bridge_plugin_ready : project.source.bridge_plugin_ready);
+  const bridgeReady = !connectionFailed && Boolean(diag ? diag.bridge_plugin_ready : project.source.bridge_plugin_ready);
   const bridgeVersion = diag?.bridge_version || project.source.bridge_version || '1.0.0';
   const bridgeFilesPresent =
+    !connectionFailed &&
     !bridgeReady &&
     Boolean(
       diag?.bridge_files_present ||
         matchedPressSite?.has_bridge_plugin ||
-        (project.source.press_slug && bridgeFilesInstalledSlugs[project.source.press_slug])
+        (matchedPressSite && bridgeFilesInstalledSlugs[matchedPressSite.slug])
     );
 
   const handleInstallBridgeLocal = async (slug: string) => {
@@ -79,17 +223,25 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
       if (onRefreshLocalPress) {
         await onRefreshLocalPress();
       }
-      notify(`Bridge files copied (v${res.version}) to ${slug}. Activate in WP-Admin -> Plugins, then re-run Doctor.`);
+      const siteLabel = localPress.sites.find((s) => s.slug === slug)?.name || slug;
+      notify(`Companion Plugin installed (v${res.version}) on ${siteLabel}. Activate it in WordPress Admin → Plugins, then click Test Connection.`);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Local bridge install failed.');
+      notify(err instanceof Error ? err.message : 'Could not install the Companion Plugin.');
     } finally {
       setInstallingBridge(false);
     }
   };
 
   const runDoctor = async (target?: string, baseProject?: AppProject) => {
-    const u = (target ?? urlInput).trim();
-    if (!u) return;
+    const rawU = (target ?? urlInput).trim();
+    if (!rawU) return;
+    const checked = validateConnectUrl(rawU);
+    if (checked.error || !checked.normalized) {
+      setDiag(null);
+      setDiagErr(checked.error || 'Enter a valid http:// or https:// website address.');
+      return;
+    }
+    const u = checked.normalized;
     setDiagnosing(true);
     setDiagErr('');
     const currentProj = baseProject || project;
@@ -122,7 +274,7 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
           nextProj = applyAppRename(nextProj, res.site_name);
         }
         onUpdateProject(nextProj, `Verified ${res.site_name || u}`);
-        notify(`Connection Doctor passed for ${res.site_name} (${res.latency_ms} ms).`);
+        notify(`Connection Check passed for ${res.site_name} (${res.latency_ms} ms).`);
       } else if (pressMatch) {
         setOfflineSlugs((prev) => ({ ...prev, [pressMatch.slug]: true }));
       }
@@ -160,19 +312,37 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
   };
 
   const applyLiveURL = async () => {
-    const target = diag?.normalized_url || urlInput.trim();
-    if (!target) return;
+    const rawTarget = diag?.normalized_url || urlInput.trim();
+    if (!rawTarget) return;
+    const checked = validateConnectUrl(rawTarget);
+    if (checked.error || !checked.normalized) {
+      setDiag(null);
+      setDiagErr(checked.error || 'Enter a valid http:// or https:// website address.');
+      return;
+    }
+    const target = checked.normalized;
+    setDiagErr('');
     setSelectedMode('wp_live');
+    const sameExistingUrl =
+      (project.source.wp_url || '').replace(/\/+$/, '').toLowerCase() === target.replace(/\/+$/, '').toLowerCase();
     let updated: AppProject = {
       ...project,
       source: {
         mode: 'wp_live',
         wp_url: target,
-        site_name: diag?.site_name || project.name,
-        woo_store_api_ready: Boolean(diag?.woo_store_api_ready),
-        bridge_plugin_ready: Boolean(diag?.bridge_plugin_ready),
-        bridge_version: diag?.bridge_version || (diag?.bridge_plugin_ready ? '1.0.0' : ''),
-        discovered_plugins: (diag?.discovered_plugins || []).map((p) => p.name)
+        site_name: diag?.site_name || (sameExistingUrl ? project.source.site_name : '') || project.name,
+        woo_store_api_ready: diag ? Boolean(diag.woo_store_api_ready) : sameExistingUrl ? Boolean(project.source.woo_store_api_ready) : false,
+        bridge_plugin_ready: diag ? Boolean(diag.bridge_plugin_ready) : sameExistingUrl ? Boolean(project.source.bridge_plugin_ready) : false,
+        bridge_version: diag
+          ? diag.bridge_version || (diag.bridge_plugin_ready ? '1.0.0' : '')
+          : sameExistingUrl
+            ? project.source.bridge_version || ''
+            : '',
+        discovered_plugins: diag
+          ? (diag.discovered_plugins || []).map((p) => p.name)
+          : sameExistingUrl
+            ? project.source.discovered_plugins || []
+            : []
       }
     };
     if (diag?.site_name && isRawHostAppName(updated.name) && !isRawHostAppName(diag.site_name)) {
@@ -180,18 +350,28 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
     }
     onUpdateProject(updated, `Connected ${target}`);
     await onRefreshPreviewData(target, updated.starter_kit);
+    if (!diag) {
+      await runDoctor(target, updated);
+    }
     notify(`Synced live data source: ${target}`);
   };
 
   const useOfflineSample = async () => {
     setSelectedMode('sample');
+    const isCommerce = [
+      'modern-shop',
+      'boutique-fashion',
+      'grocery-quick-add',
+      'restaurant-cafe',
+      'electronics-megastore'
+    ].includes(project.starter_kit);
     const updated: AppProject = {
       ...project,
       source: {
         mode: 'sample',
         wp_url: '',
         site_name: project.name,
-        woo_store_api_ready: true,
+        woo_store_api_ready: isCommerce,
         bridge_plugin_ready: false,
         bridge_version: '',
         discovered_plugins: []
@@ -211,11 +391,11 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
         return diag.discovered_plugins.map((p) => ({ name: p.name, detail: p.native_fit || p.namespace }));
       }
       return diag.wordpress_rest_ready
-        ? [{ name: 'WordPress Core REST', detail: '/wp-json/wp/v2/ (_embed)' }]
+        ? [{ name: 'WordPress Posts & Pages', detail: 'Connected' }]
         : [];
     }
     if ((project.source.discovered_plugins || []).length > 0) {
-      return (project.source.discovered_plugins || []).map((name) => ({ name, detail: 'Synced namespace' }));
+      return (project.source.discovered_plugins || []).map((name) => ({ name, detail: 'Connected' }));
     }
     if (project.source.mode === 'sample') {
       return [
@@ -223,6 +403,18 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
         { name: 'Sample Blog & Posts', detail: 'Built-in offline preview' },
         { name: 'Media & Categories', detail: 'Cached offline automatically' }
       ];
+    }
+    if (previewData?.live) {
+      const liveCaps: Array<{ name: string; detail: string }> = [
+        { name: 'WordPress Posts & Pages', detail: 'Connected' }
+      ];
+      if (wooReady) {
+        liveCaps.push({ name: 'WooCommerce Products & Cart', detail: 'Connected' });
+      }
+      if (bridgeReady) {
+        liveCaps.push({ name: 'WordPress Companion Plugin', detail: `v${bridgeVersion} active` });
+      }
+      return liveCaps;
     }
     return [];
   })();
@@ -232,13 +424,13 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
       <div className="bento-page">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <div>
-            <h1 style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.025em' }}>Connect Data Source</h1>
+            <h1 style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.025em' }}>Connect Your WordPress Site</h1>
             <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Choose how your mobile app syncs products, posts, and customer accounts — with zero embedded secrets.
+              Choose how your mobile app loads your WordPress products, posts, and customer accounts — safely without ever storing admin passwords.
             </p>
           </div>
           <button className="btn btn-primary" onClick={onGoDesign}>
-            <span>Open Design Canvas</span>
+            <span>Continue to Design</span>
             <ArrowRight size={13} />
           </button>
         </div>
@@ -280,25 +472,41 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                       {localPress.sites.map((site) => {
                         const active = project.source.press_slug === site.slug && project.source.mode === 'press_local';
                         const isOffline = Boolean(offlineSlugs[site.slug]);
+                        const isRunning = Boolean(site.running) && !isOffline;
                         const hasBridgeFiles = Boolean(site.has_bridge_plugin || bridgeFilesInstalledSlugs[site.slug]);
                         return (
                           <button
                             key={site.slug}
                             className={`btn btn-sm ${active ? 'btn-soft' : ''}`}
                             onClick={() => void connectPressSite(site)}
+                            title={
+                              isOffline
+                                ? `${site.url} · Offline — start it in SleekLocal Press`
+                                : !isRunning
+                                  ? `${site.url} · Stopped — start it in SleekLocal Press`
+                                  : hasBridgeFiles
+                                    ? `${site.url} · Running · Companion Plugin files present`
+                                    : `${site.url} · Running`
+                            }
                           >
                             <span
                               className="status-dot"
-                              style={isOffline ? { background: 'var(--danger)', boxShadow: 'none' } : undefined}
-                              title={isOffline ? 'Site unreachable — start it in SleekLocal Press' : 'Local Press site'}
+                              style={
+                                isOffline
+                                  ? { background: 'var(--danger)', boxShadow: 'none' }
+                                  : !isRunning
+                                    ? { background: '#94a3b8', boxShadow: 'none' }
+                                    : undefined
+                              }
                             />
-                            <span>{site.domain || site.slug}</span>
-                            {isOffline && <span style={{ fontSize: 10, color: 'var(--danger)' }}>· Offline</span>}
-                            {site.has_woocommerce && <span style={{ fontSize: 10, opacity: 0.85 }}>· Woo</span>}
-                            {hasBridgeFiles && (
-                              <span style={{ fontSize: 10, opacity: 0.85 }}>
-                                · {active && bridgeReady ? 'Bridge Active' : 'Bridge Files Present'}
-                              </span>
+                            <span>{site.name || site.domain || site.slug}</span>
+                            {isOffline ? (
+                              <span style={{ fontSize: 10, color: 'var(--danger)' }}>· Offline</span>
+                            ) : !isRunning ? (
+                              <span style={{ fontSize: 10, color: 'var(--text-soft)' }}>· Stopped</span>
+                            ) : null}
+                            {site.has_woocommerce && (
+                              <span style={{ fontSize: 10, color: 'var(--accent-text)', fontWeight: 600 }}>Woo</span>
                             )}
                           </button>
                         );
@@ -321,10 +529,10 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                         <Download size={12} />
                         <span>
                           {installingBridge
-                            ? 'Installing Bridge...'
+                            ? 'Installing Plugin...'
                             : bridgeReady || bridgeFilesPresent
-                              ? `Reinstall / Update Bridge (${project.source.press_slug})`
-                              : `1-Click Install Bridge to ${project.source.press_slug}`}
+                              ? `Update Companion Plugin (${matchedPressSite?.name || project.source.site_name || project.source.press_slug})`
+                              : `1-Click Install Plugin to ${matchedPressSite?.name || project.source.site_name || project.source.press_slug}`}
                         </span>
                       </button>
                       {bridgeReady && (
@@ -334,7 +542,7 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                       )}
                       {bridgeFilesPresent && (
                         <span className="badge badge-warn" style={{ fontSize: 10 }}>
-                          Bridge Files Present — Activate in WP-Admin
+                          Plugin Installed — Activate in WordPress Admin
                         </span>
                       )}
                     </div>
@@ -366,16 +574,16 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                       <Globe size={15} color="var(--text-muted)" />
-                      <span style={{ fontWeight: 600, fontSize: 13.5 }}>Live WordPress or WooCommerce URL</span>
+                      <span style={{ fontWeight: 600, fontSize: 13.5 }}>Live WordPress or WooCommerce Website</span>
                     </div>
-                    <span className="badge badge-accent" style={{ fontSize: 10 }}>1-Click Connection Doctor</span>
+                    <span className="badge badge-accent" style={{ fontSize: 10 }}>Automatic Check</span>
                   </div>
 
                   <div style={{ display: 'flex', gap: 8 }} onClick={(e) => e.stopPropagation()}>
                     <input
                       className="input"
-                      aria-label="Live WordPress or WooCommerce URL"
-                      placeholder="https://yourstore.com or http://127.0.0.1:8080"
+                      aria-label="Live WordPress or WooCommerce Website URL"
+                      placeholder="https://yourstore.com"
                       value={urlInput}
                       onChange={(e) => {
                         setSelectedMode('wp_live');
@@ -390,7 +598,7 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                       disabled={diagnosing || !urlInput.trim()}
                     >
                       <Stethoscope size={13} />
-                      <span>{diagnosing ? 'Checking...' : 'Run Doctor'}</span>
+                      <span>{diagnosing ? 'Testing...' : 'Test Connection'}</span>
                     </button>
                     <button
                       className="btn btn-soft"
@@ -424,18 +632,19 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                           disabled={diagnosing}
                         >
                           <RefreshCw size={11} />
-                          <span>Retry Doctor</span>
+                          <span>Retry Test</span>
                         </button>
                         <button
                           type="button"
                           className="btn btn-sm"
                           onClick={() => {
                             const checklist = [
-                              `Site: ${urlInput}`,
-                              '1. Confirm WordPress is online and /wp-json/ returns HTTP 200.',
-                              '2. If Cloudflare / WAF blocks automated requests (403), allow /wp-json/wc/store/v1/ and /wp-json/wp/v2/.',
-                              '3. Verify valid HTTPS SSL certificate (or use Local SleekLocal Press for offline dev).',
-                              '4. Install optional SleekLocal Press2App Bridge plugin for JWT & CORS headers.'
+                              `Website: ${urlInput}`,
+                              '1. Open your website in a browser to make sure it is online and not in Maintenance Mode.',
+                              '2. In WordPress Admin → Settings → Permalinks, select "Post name" and click Save Changes.',
+                              '3. If you use Cloudflare or a WordPress security plugin (Wordfence, Sucuri, Solid Security), allow your mobile app to read your site content.',
+                              '4. Make sure your website uses a valid HTTPS padlock certificate (or connect a Local SleekLocal Press site for offline testing).',
+                              '5. Install the free SleekLocal Press2App Companion Plugin from 3. Publish → 4. WordPress Plugin & Updates for customer login and live updates.'
                             ].join('\n');
                             void navigator.clipboard
                               .writeText(checklist)
@@ -446,9 +655,9 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                           <Copy size={11} />
                           <span>Copy Fix Checklist</span>
                         </button>
-                        <button type="button" className="btn btn-sm" onClick={onGoPublish}>
+                        <button type="button" className="btn btn-sm" onClick={() => onGoPublish('ios')}>
                           <Download size={11} />
-                          <span>Get Bridge Plugin</span>
+                          <span>Get Companion Plugin</span>
                         </button>
                       </div>
                     </div>
@@ -486,9 +695,9 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                             {chk.status === 'info' && <Info size={14} color="var(--text-soft)" style={{ flexShrink: 0, marginTop: 1 }} />}
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ fontWeight: 600, fontSize: 11.5 }}>{chk.label}</div>
-                              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{chk.summary}</div>
+                              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{cleanDoctorCopy(chk.summary)}</div>
                               {chk.fix_hint && (
-                                <div style={{ fontSize: 10.5, color: 'var(--accent-text)', marginTop: 3 }}>Fix: {chk.fix_hint}</div>
+                                <div style={{ fontSize: 10.5, color: 'var(--accent-text)', marginTop: 3 }}>Fix: {cleanDoctorCopy(chk.fix_hint)}</div>
                               )}
                               {(chk.status === 'warn' || chk.status === 'error') && (
                                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6 }} onClick={(e) => e.stopPropagation()}>
@@ -502,17 +711,17 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                                         onClick={() => void handleInstallBridgeLocal(project.source.press_slug || '')}
                                       >
                                         <Download size={10} />
-                                        <span>Install Bridge Plugin</span>
+                                        <span>Install Companion Plugin</span>
                                       </button>
                                     ) : (
                                       <button
                                         type="button"
                                         className="btn btn-sm"
                                         style={{ height: 22, fontSize: 10.5, padding: '0 8px' }}
-                                        onClick={onGoPublish}
+                                        onClick={() => onGoPublish('ios')}
                                       >
                                         <Download size={10} />
-                                        <span>Install Bridge Plugin</span>
+                                        <span>Install Companion Plugin</span>
                                       </button>
                                     )
                                   ) : (
@@ -521,7 +730,7 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                                       className="btn btn-sm"
                                       style={{ height: 22, fontSize: 10.5, padding: '0 8px' }}
                                       onClick={() => {
-                                        const text = `${chk.label}: ${chk.summary}\nFix: ${chk.fix_hint || 'Verify WordPress REST / SSL / Cloudflare rules allow /wp-json/.'}`;
+                                        const text = `${chk.label}: ${cleanDoctorCopy(chk.summary)}\nFix: ${cleanDoctorCopy(chk.fix_hint) || 'Make sure your website is online and not blocked by a security plugin or firewall.'}`;
                                         void navigator.clipboard
                                           .writeText(text)
                                           .then(() => notify(`Copied fix steps for ${chk.label}.`))
@@ -566,9 +775,9 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                     {selectedMode === 'sample' && <div className="radio-dot-inner" />}
                   </div>
                   <div>
-                    <div style={{ fontWeight: 600, fontSize: 13.5 }}>Offline Sample Store &amp; Blog Data</div>
+                    <div style={{ fontWeight: 600, fontSize: 13.5 }}>Design with Sample Content First</div>
                     <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                      Design every screen offline with built-in catalog items and articles — connect WordPress anytime later.
+                      Customize every screen with built-in sample products and posts — connect your live WordPress site anytime later.
                     </p>
                   </div>
                 </div>
@@ -600,93 +809,128 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
           {/* Right (col-span-5): Live Connection Health, Bridge Status & Discovered APIs Bento Card */}
           <aside className="bento-tile bento-col-5" style={{ gap: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span className="micro-heading">Live Site Health &amp; Security</span>
-              <span className={`badge ${diag ? (diag.healthy ? 'badge-ok' : 'badge-warn') : 'badge-ok'}`} style={{ fontSize: 10 }}>
-                {project.source.mode === 'sample'
-                  ? 'Offline Sample Ready'
-                  : diag
-                    ? diag.healthy
-                      ? `Healthy · ${diag.latency_ms} ms`
-                      : 'Check Warnings'
-                    : 'Connected'}
+              <span className="micro-heading">WordPress Connection Status</span>
+              <span
+                className={`badge ${
+                  connectionFailed
+                    ? 'badge-danger'
+                    : project.source.mode === 'sample'
+                      ? ''
+                      : diag
+                        ? diag.healthy
+                          ? 'badge-ok'
+                          : 'badge-danger'
+                        : previewData?.live
+                          ? 'badge-ok'
+                          : 'badge-warn'
+                }`}
+                style={{ fontSize: 10 }}
+              >
+                {connectionFailed
+                  ? diagErr
+                    ? 'Disconnected · Error'
+                    : 'Site Unreachable'
+                  : project.source.mode === 'sample'
+                    ? 'Sample Preview'
+                    : diag?.healthy
+                      ? `Connected · ${diag.latency_ms} ms`
+                      : previewData?.live
+                        ? 'Connected WordPress Content'
+                        : 'Not Verified Yet'}
               </span>
             </div>
 
-            {/* Zero Embedded Secrets Guarantee Sub-Tile */}
-            <div className="bento-subtile" style={{ gap: 6 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: 12.5 }}>
-                <ShieldCheck size={15} color="var(--ok)" />
-                <span>Zero Embedded Secrets Guarantee</span>
+            {/* Discovered Website Content Counts + 1-Click Use My Website Content */}
+            {(hasLiveCounts || (isConnectedMode && !connectionFailed)) && (
+              <div className="bento-subtile" style={{ gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span className="micro-heading" style={{ fontSize: 9.5 }}>Discovered Website Content</span>
+                  <span className={`badge ${hasLiveCounts ? 'badge-ok' : ''}`} style={{ fontSize: 9.5 }}>
+                    {!hasLiveCounts ? 'Awaiting Live Sync' : wooReady ? 'WooCommerce + WordPress' : 'WordPress Pages & Posts'}
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
+                  {[
+                    { label: 'Products', value: discoveredCounts.products },
+                    { label: 'Categories', value: discoveredCounts.categories },
+                    { label: 'Posts', value: discoveredCounts.posts },
+                    { label: 'Media', value: discoveredCounts.media }
+                  ].map((stat) => (
+                    <div
+                      key={stat.label}
+                      style={{
+                        padding: '7px 6px',
+                        borderRadius: 8,
+                        border: '1px solid var(--recessed-border)',
+                        background: 'var(--glass-bg)',
+                        textAlign: 'center'
+                      }}
+                    >
+                      <div className="mono" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>
+                        {stat.value}
+                      </div>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 1 }}>{stat.label}</div>
+                    </div>
+                  ))}
+                </div>
+                {hasLiveCounts && !wooReady && (
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                    WordPress content site detected — your Posts, Pages, Media Library, and Contact Form Inbox sync cleanly.
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ width: '100%' }}
+                  disabled={!canApplyWebsiteContent}
+                  onClick={() => void useMyWebsiteContent()}
+                >
+                  <Sparkles size={12} />
+                  <span>{applyingSiteContent ? 'Loading Website Content…' : 'Use My Website Content'}</span>
+                  <ArrowRight size={12} />
+                </button>
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                Reads your public WooCommerce &amp; WordPress feeds securely — never asks for or stores admin API keys.
-              </div>
-            </div>
+            )}
 
             {/* Bridge Status Sub-Tile */}
             <div className="bento-subtile" style={{ gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: 12.5 }}>
                   <Plug size={14} color="var(--accent)" />
-                  <span>Companion Plugin Status</span>
+                  <span>Free WordPress Companion Plugin</span>
                 </div>
                 <span className={`badge ${bridgeReady ? 'badge-ok' : bridgeFilesPresent ? 'badge-warn' : ''}`} style={{ fontSize: 10 }}>
                   {bridgeReady
                     ? `Active v${bridgeVersion}`
                     : bridgeFilesPresent
-                      ? 'Files Present — Activate in WP-Admin'
+                      ? 'Installed — Activate in WordPress Admin'
                       : 'Browse-Only Mode'}
                 </span>
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                 {bridgeReady
-                  ? 'Companion Plugin active! Customer sign-in, WooCommerce checkout, barcode scan, and content reporting are ready.'
+                  ? isCommerceContext
+                    ? 'Companion Plugin active! Customer login, WooCommerce checkout, order tracking, and live layout updates are ready.'
+                    : 'Companion Plugin active! Member login, Contact Form inbox, and live layout updates are ready.'
                   : bridgeFilesPresent
-                    ? 'Bridge files are installed in wp-content/plugins — open WP-Admin -> Plugins, click Activate, then click Run Doctor.'
-                    : 'Browse works with zero plugins; install the free Companion Plugin for Checkout, Accounts, Orders & Store Approval.'}
+                    ? 'Plugin files are installed on your site — open WordPress Admin → Plugins, click Activate, then click Test Connection.'
+                    : isCommerceContext
+                      ? 'Browsing your store works with no plugin. Install the free Companion Plugin anytime to unlock checkout, customer accounts, orders, and live updates.'
+                      : 'Browsing your content works with no plugin. Install the free Companion Plugin anytime to unlock member accounts, contact inbox, and live updates.'}
               </div>
               {!bridgeReady && (
-                <button className="btn btn-sm" style={{ width: '100%' }} onClick={onGoPublish}>
+                <button className="btn btn-sm" style={{ width: '100%' }} onClick={() => onGoPublish('ios')}>
                   <Download size={12} />
-                  <span>{bridgeFilesPresent ? 'Open Bridge & Compliance' : 'Get Bridge .zip (MIT)'}</span>
+                  <span>{bridgeFilesPresent ? 'Open WordPress Plugin Guide' : 'Get Companion Plugin (.zip)'}</span>
                 </button>
-              )}
-            </div>
-
-            {/* Active Source Summary + Store API Nonce/Cart-Token */}
-            <div className="bento-subtile" style={{ gap: 6 }}>
-              <div className="micro-heading" style={{ fontSize: 9.5 }}>Active Connection</div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Mode</span>
-                <span style={{ fontWeight: 600 }}>
-                  {project.source.mode === 'press_local'
-                    ? 'Local SleekLocal Press'
-                    : project.source.mode === 'wp_live'
-                      ? 'Live WordPress URL'
-                      : 'Offline Sample Data'}
-                </span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, gap: 8 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Endpoint</span>
-                <span className="mono" style={{ fontSize: 10.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {project.source.wp_url || 'offline://sample'}
-                </span>
-              </div>
-              {(diag?.store_api_nonce_detected || diag?.store_api_cart_token_detected) && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Live Cart Sync</span>
-                  <span className="badge badge-ok" style={{ fontSize: 9.5 }}>
-                    Ready
-                  </span>
-                </div>
               )}
             </div>
 
             {/* Discovered API Capabilities Preview */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingTop: 4, borderTop: '1px solid var(--glass-border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span className="micro-heading">Discovered API Capabilities</span>
-                <span style={{ fontSize: 10, color: 'var(--text-soft)' }}>{discoveredList.length} ready</span>
+                <span className="micro-heading">Content Synced from WordPress</span>
+                <span style={{ fontSize: 10, color: 'var(--text-soft)' }}>{discoveredList.length} active</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                 {discoveredList.length > 0 ? (
@@ -723,11 +967,17 @@ export const ConnectStep: React.FC<ConnectStepProps> = ({
                     }}
                   >
                     {diagErr || (diag && !diag.healthy)
-                      ? 'Site Unreachable — start your site or check the URL, then run Doctor.'
-                      : 'Click Run Doctor to scan live WordPress & WooCommerce APIs.'}
+                      ? 'Could not reach your site — verify your website is online, then click Test Connection.'
+                      : 'Enter your website URL and click Test Connection to check products, posts, and media.'}
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Calm 1-Line Zero Embedded Secrets Trust Footer */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11, color: 'var(--text-muted)', paddingTop: 6, borderTop: '1px solid var(--glass-border)' }}>
+              <ShieldCheck size={13} color="var(--ok)" style={{ flexShrink: 0 }} />
+              <span>Safe connection — never asks for or stores your WordPress admin password.</span>
             </div>
           </aside>
         </div>

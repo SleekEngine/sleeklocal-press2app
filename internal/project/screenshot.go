@@ -120,7 +120,7 @@ func (m *Manager) resolveRenderCatalog(proj AppProject) screenshotRenderCatalog 
 		data = cached
 	} else {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		fetched, err := wpbridge.FetchPreviewData(ctx, proj.Source.WPURL)
+		fetched, err := wpbridge.FetchPreviewData(ctx, proj.Source.WPURL, proj.StarterKit)
 		cancel()
 		if err == nil && fetched.Live {
 			data = fetched
@@ -174,6 +174,9 @@ func (m *Manager) resolveRenderCatalog(proj AppProject) screenshotRenderCatalog 
 		}
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
 		if err != nil || len(body) == 0 {
+			return
+		}
+		if _, dimErr := validateSafeImageDimensions(body); dimErr != nil {
 			return
 		}
 		decoded, _, err := image.Decode(bytes.NewReader(body))

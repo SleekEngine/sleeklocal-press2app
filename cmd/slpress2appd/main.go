@@ -22,9 +22,9 @@ import (
 var Version = "0.1.0"
 
 func main() {
-	// Keep Go runtime overhead minimal (< 20 MB idle daemon target).
-	debug.SetGCPercent(50)
-	debug.SetMemoryLimit(24 << 20)
+	// Keep Go runtime overhead minimal (< 12 MB idle daemon target).
+	debug.SetGCPercent(25)
+	debug.SetMemoryLimit(12 << 20)
 
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == "serve" {

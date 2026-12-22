@@ -1,0 +1,1 @@
+var e=new URL(`auto-motors-BTYIvali.jpg`,import.meta.url).href;export{e as default};

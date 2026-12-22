@@ -1,11 +1,16 @@
 package wpbridge
 
 import (
+	"bytes"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
+	"unicode"
 
 	"github.com/BurntSushi/toml"
 )
@@ -23,6 +28,7 @@ type LocalPressSite struct {
 	HTTPSEnabled    bool   `json:"https_enabled"`
 	HasWooCommerce  bool   `json:"has_woocommerce"`
 	HasBridgePlugin bool   `json:"has_bridge_plugin"`
+	Running         bool   `json:"running"`
 	WPVersion       string `json:"wp_version,omitempty"`
 	PHPVersion      string `json:"php_version,omitempty"`
 	Group           string `json:"group,omitempty"`
@@ -78,6 +84,7 @@ func DiscoverLocalPressSites() LocalPressDiscoveryResult {
 	if err != nil {
 		return res
 	}
+	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 	var ptr pressHomePointer
 	if _, err := toml.Decode(string(raw), &ptr); err != nil {
 		return res
@@ -99,6 +106,11 @@ func DiscoverLocalPressSites() LocalPressDiscoveryResult {
 		return res
 	}
 
+	type discoveredSite struct {
+		site      LocalPressSite
+		probePort int
+	}
+	discovered := make([]discoveredSite, 0, len(entries))
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -109,6 +121,7 @@ func DiscoverLocalPressSites() LocalPressDiscoveryResult {
 		if err != nil {
 			continue
 		}
+		mBytes = bytes.TrimPrefix(mBytes, []byte{0xEF, 0xBB, 0xBF})
 		var m pressSiteManifest
 		if _, err := toml.Decode(string(mBytes), &m); err != nil {
 			continue
@@ -129,42 +142,80 @@ func DiscoverLocalPressSites() LocalPressDiscoveryResult {
 			hasBridge = true
 		}
 
-		res.Sites = append(res.Sites, LocalPressSite{
-			Slug:            slug,
-			Name:            humanizeSlug(slug),
-			URL:             siteURL,
-			Domain:          m.Domain,
-			Port:            m.Port,
-			HTTPSEnabled:    m.HTTPSEnabled,
-			HasWooCommerce:  hasWoo,
-			HasBridgePlugin: hasBridge,
-			WPVersion:       m.WPVersion,
-			PHPVersion:      m.PHPVersion,
-			Group:           m.Group,
+		probePort := m.Port
+		if m.HTTPSEnabled {
+			if m.HTTPSPort > 0 {
+				probePort = m.HTTPSPort
+			} else {
+				probePort = 443
+			}
+		}
+
+		discovered = append(discovered, discoveredSite{
+			site: LocalPressSite{
+				Slug:            slug,
+				Name:            humanizeSlug(slug),
+				URL:             siteURL,
+				Domain:          m.Domain,
+				Port:            m.Port,
+				HTTPSEnabled:    m.HTTPSEnabled,
+				HasWooCommerce:  hasWoo,
+				HasBridgePlugin: hasBridge,
+				WPVersion:       m.WPVersion,
+				PHPVersion:      m.PHPVersion,
+				Group:           m.Group,
+			},
+			probePort: probePort,
 		})
 	}
 
-	sort.Slice(res.Sites, func(i, j int) bool {
-		return res.Sites[i].Slug < res.Sites[j].Slug
+	sort.Slice(discovered, func(i, j int) bool {
+		return discovered[i].site.Slug < discovered[j].site.Slug
 	})
+	res.Sites = make([]LocalPressSite, len(discovered))
+	for i, d := range discovered {
+		res.Sites[i] = d.site
+	}
+
+	// Fast concurrent local TCP probe (<=120ms total) so stopped local sites never show false green dots.
+	if len(res.Sites) > 0 {
+		var wg sync.WaitGroup
+		for i := range res.Sites {
+			port := discovered[i].probePort
+			if port <= 0 {
+				continue
+			}
+			wg.Add(1)
+			go func(idx, p int) {
+				defer wg.Done()
+				conn, dErr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", p), 120*time.Millisecond)
+				if dErr == nil && conn != nil {
+					_ = conn.Close()
+					res.Sites[idx].Running = true
+				}
+			}(i, port)
+		}
+		wg.Wait()
+	}
 	return res
 }
 
 func effectivePressURL(m pressSiteManifest) string {
-	if m.HTTPSEnabled && strings.TrimSpace(m.Domain) != "" {
+	domain := strings.TrimSpace(m.Domain)
+	if m.HTTPSEnabled && domain != "" {
 		if m.HTTPSPort > 0 && m.HTTPSPort != 443 {
-			return fmt.Sprintf("https://%s:%d", strings.TrimSpace(m.Domain), m.HTTPSPort)
+			return fmt.Sprintf("https://%s:%d", domain, m.HTTPSPort)
 		}
-		return "https://" + strings.TrimSpace(m.Domain)
+		return "https://" + domain
 	}
-	if strings.TrimSpace(m.Domain) != "" && m.Port == 80 {
-		return "http://" + strings.TrimSpace(m.Domain)
+	if domain != "" && m.Port == 80 {
+		return "http://" + domain
 	}
 	if m.Port > 0 {
 		return fmt.Sprintf("http://127.0.0.1:%d", m.Port)
 	}
-	if strings.TrimSpace(m.Domain) != "" {
-		return "https://" + strings.TrimSpace(m.Domain)
+	if domain != "" {
+		return "http://" + domain
 	}
 	return ""
 }
@@ -174,8 +225,10 @@ func humanizeSlug(slug string) string {
 		return r == '-' || r == '_'
 	})
 	for i, p := range parts {
-		if len(p) > 0 {
-			parts[i] = strings.ToUpper(p[:1]) + p[1:]
+		rs := []rune(p)
+		if len(rs) > 0 {
+			rs[0] = unicode.ToUpper(rs[0])
+			parts[i] = string(rs)
 		}
 	}
 	if len(parts) == 0 {

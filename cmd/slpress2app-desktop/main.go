@@ -23,8 +23,8 @@ var assets embed.FS
 
 func main() {
 	startedAt := time.Now()
-	debug.SetGCPercent(40)
-	debug.SetMemoryLimit(16 << 20)
+	debug.SetGCPercent(20)
+	debug.SetMemoryLimit(10 << 20)
 
 	var (
 		benchReadyFile string

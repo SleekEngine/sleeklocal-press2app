@@ -1,25 +1,21 @@
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import type { Block, Screen } from '../../types';
+import type { Block, ProjectMediaItem, Screen } from '../../types';
 import { StudioSelect } from '../StudioControls';
+import { BlockContentEditorsBusiness } from './BlockContentEditorsBusiness';
+import { PhotoPickerField } from './PhotoPickerPopover';
 
 export interface BlockContentEditorsCardProps {
   block: Block;
   screens: Screen[];
+  projectSlug: string;
+  wpUrl?: string;
+  projectMedia: ProjectMediaItem[];
+  onRefreshProjectMedia: () => Promise<void>;
+  onGoConnect?: () => void;
   onPatchProps: (patch: Record<string, unknown>) => void;
   onPatchBlock: (patch: Partial<Block>) => void;
 }
-
-const PHOTO_OPTIONS = [
-  { value: 'heroDesk', label: 'Studio Desk' },
-  { value: 'keyboard', label: 'Keyboard' },
-  { value: 'headphones', label: 'Headphones' },
-  { value: 'pourover', label: 'Pour-Over Coffee' },
-  { value: 'sling', label: 'Everyday Carry' },
-  { value: 'fashion', label: 'Fashion Lookbook' },
-  { value: 'grocery', label: 'Fresh Market' },
-  { value: 'editorial', label: 'Editorial Feature' }
-];
 
 const TRUST_ICON_OPTIONS = [
   { value: 'truck', label: 'Shipping' },
@@ -42,6 +38,11 @@ const compactCardStyle: React.CSSProperties = {
 export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = ({
   block,
   screens,
+  projectSlug,
+  wpUrl = '',
+  projectMedia,
+  onRefreshProjectMedia,
+  onGoConnect,
   onPatchProps,
   onPatchBlock
 }) => {
@@ -151,17 +152,16 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
               onChange={(e) => patchPrimary({ meta: e.target.value })}
             />
           </div>
-          <StudioSelect
-            ariaLabel="Primary tile photo"
-            value={primaryTile.photo || 'keyboard'}
-            onChange={(v) => patchPrimary({ photo: v })}
-            options={PHOTO_OPTIONS}
-          />
-          <input
-            className="input mono"
-            placeholder="Custom image URL (optional)"
-            value={primaryTile.image_url || ''}
-            onChange={(e) => patchPrimary({ image_url: e.target.value.trim() })}
+          <PhotoPickerField
+            label="Primary Tile Photo"
+            projectSlug={projectSlug}
+            wpUrl={wpUrl}
+            photoKey={primaryTile.photo || 'keyboard'}
+            imageUrl={primaryTile.image_url || ''}
+            projectMedia={projectMedia}
+            onRefreshProjectMedia={onRefreshProjectMedia}
+            onSelectPhoto={(p) => patchPrimary(p as Record<string, string>)}
+            onGoConnect={onGoConnect}
           />
         </div>
         {secondaryTiles.slice(0, 2).map((tile, idx) => (
@@ -187,11 +187,16 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
                 onChange={(e) => patchSecondary(idx, { meta: e.target.value })}
               />
             </div>
-            <StudioSelect
-              ariaLabel={`Tile ${idx + 2} photo`}
-              value={tile.photo || (idx === 0 ? 'headphones' : 'pourover')}
-              onChange={(v) => patchSecondary(idx, { photo: v })}
-              options={PHOTO_OPTIONS}
+            <PhotoPickerField
+              label={`Tile ${idx + 2} Photo`}
+              projectSlug={projectSlug}
+              wpUrl={wpUrl}
+              photoKey={tile.photo || (idx === 0 ? 'headphones' : 'pourover')}
+              imageUrl={tile.image_url || ''}
+              projectMedia={projectMedia}
+              onRefreshProjectMedia={onRefreshProjectMedia}
+              onSelectPhoto={(p) => patchSecondary(idx, p as Record<string, string>)}
+              onGoConnect={onGoConnect}
             />
           </div>
         ))}
@@ -261,11 +266,16 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
               value={st.headline || ''}
               onChange={(e) => updateStory(idx, { headline: e.target.value })}
             />
-            <StudioSelect
-              ariaLabel="Story photo"
-              value={st.photo || 'heroDesk'}
-              onChange={(v) => updateStory(idx, { photo: v })}
-              options={PHOTO_OPTIONS}
+            <PhotoPickerField
+              label="Story Photo"
+              projectSlug={projectSlug}
+              wpUrl={wpUrl}
+              photoKey={st.photo || 'commerceHero'}
+              imageUrl={st.image_url || ''}
+              projectMedia={projectMedia}
+              onRefreshProjectMedia={onRefreshProjectMedia}
+              onSelectPhoto={(p) => updateStory(idx, p as Record<string, string>)}
+              onGoConnect={onGoConnect}
             />
             <StudioSelect
               ariaLabel="Story target screen"
@@ -335,7 +345,7 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
               />
               <input
                 className="input"
-                placeholder="CTA"
+                placeholder="Button Label"
                 value={bn.cta || ''}
                 onChange={(e) => updateBanner(idx, { cta: e.target.value })}
               />
@@ -346,17 +356,16 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
               value={bn.subtitle || ''}
               onChange={(e) => updateBanner(idx, { subtitle: e.target.value })}
             />
-            <StudioSelect
-              ariaLabel="Banner photo"
-              value={bn.photo || 'keyboard'}
-              onChange={(v) => updateBanner(idx, { photo: v })}
-              options={PHOTO_OPTIONS}
-            />
-            <input
-              className="input mono"
-              placeholder="Custom image URL (optional)"
-              value={bn.image_url || ''}
-              onChange={(e) => updateBanner(idx, { image_url: e.target.value.trim() })}
+            <PhotoPickerField
+              label="Banner Photo"
+              projectSlug={projectSlug}
+              wpUrl={wpUrl}
+              photoKey={bn.photo || 'keyboard'}
+              imageUrl={bn.image_url || ''}
+              projectMedia={projectMedia}
+              onRefreshProjectMedia={onRefreshProjectMedia}
+              onSelectPhoto={(p) => updateBanner(idx, p as Record<string, string>)}
+              onGoConnect={onGoConnect}
             />
           </div>
         ))}
@@ -379,7 +388,7 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
             className={!customMode ? 'active' : ''}
             onClick={() => onPatchBlock({ data_binding: 'woo:reviews', props: { ...props, limit: 6 } })}
           >
-            Live Woo Reviews
+            Live WooCommerce Reviews
           </button>
           <button
             type="button"
@@ -507,5 +516,17 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
     );
   }
 
-  return null;
+  return (
+    <BlockContentEditorsBusiness
+      block={block}
+      screens={screens}
+      projectSlug={projectSlug}
+      wpUrl={wpUrl}
+      projectMedia={projectMedia}
+      onRefreshProjectMedia={onRefreshProjectMedia}
+      onGoConnect={onGoConnect}
+      onPatchProps={onPatchProps}
+      onPatchBlock={onPatchBlock}
+    />
+  );
 };

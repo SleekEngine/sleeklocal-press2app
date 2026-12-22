@@ -31,6 +31,30 @@ export interface CheckoutHandoffItem {
 
 let cachedNonce = "";
 let inFlightRefresh: Promise<string | null> | null = null;
+type SessionExpiredListener = () => void;
+const sessionExpiredListeners = new Set<SessionExpiredListener>();
+
+export function onSessionExpired(listener: SessionExpiredListener): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+async function clearStoredAuthTokens(notify = true): Promise<void> {
+  await safeDeleteSecure(JWT_ACCESS_KEY);
+  await safeDeleteSecure(JWT_REFRESH_KEY);
+  await safeDeleteSecure(JWT_USER_ID_KEY);
+  if (notify) {
+    sessionExpiredListeners.forEach((cb) => {
+      try {
+        cb();
+      } catch {
+        // ignore listener errors
+      }
+    });
+  }
+}
 
 export interface PaginatedResult<T> {
   items: T[];
@@ -117,6 +141,9 @@ export interface NormalizedVariation {
   sale_price: string;
   on_sale: boolean;
   currency_symbol: string;
+  currency_minor_unit?: number;
+  currency_prefix?: string;
+  currency_suffix?: string;
   sku: string;
   image: string;
   stock_status: string;
@@ -173,12 +200,16 @@ export interface StoreCartItem {
     regular_price: string;
     currency_symbol: string;
     currency_minor_unit: number;
+    currency_prefix?: string;
+    currency_suffix?: string;
   };
   totals: {
     line_subtotal: string;
     line_total: string;
     currency_symbol: string;
     currency_minor_unit: number;
+    currency_prefix?: string;
+    currency_suffix?: string;
   };
 }
 
@@ -198,6 +229,8 @@ export interface StoreShippingRate {
   price: string;
   currency_symbol: string;
   currency_minor_unit: number;
+  currency_prefix?: string;
+  currency_suffix?: string;
   selected: boolean;
 }
 
@@ -225,6 +258,8 @@ export interface StoreCart {
     total_price: string;
     currency_symbol: string;
     currency_minor_unit: number;
+    currency_prefix?: string;
+    currency_suffix?: string;
     display_cart_prices_including_tax?: boolean;
   };
 }
@@ -260,6 +295,7 @@ export interface AccountProfile {
   roles: string[];
   billing: CustomerAddress;
   shipping: CustomerAddress;
+  completed_orders_count?: number;
 }
 
 export interface OrderSummary {
@@ -271,6 +307,9 @@ export interface OrderSummary {
   total: string;
   currency: string;
   currency_symbol: string;
+  currency_minor_unit?: number;
+  currency_prefix?: string;
+  currency_suffix?: string;
   item_count: number;
   first_item_name: string;
   first_item_image: string;
@@ -324,11 +363,34 @@ export interface WordPressPost {
   title: { rendered: string };
   excerpt: { rendered: string };
   content?: { rendered: string };
+  listing_price?: string;
+  listing_location?: string;
+  listing_specs?: string[];
+  acf?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
   _embedded?: {
-    "wp:featuredmedia"?: Array<{ source_url?: string }>;
+    "wp:featuredmedia"?: Array<{
+      source_url?: string;
+      media_details?: {
+        sizes?: {
+          medium?: { source_url?: string };
+          medium_large?: { source_url?: string };
+          large?: { source_url?: string };
+        };
+      };
+    }>;
     author?: Array<{ name?: string }>;
     "wp:term"?: Array<Array<{ id?: number; name?: string; slug?: string }>>;
   };
+}
+
+export interface WordPressPage {
+  id: number;
+  slug: string;
+  link?: string;
+  modified?: string;
+  title: { rendered: string };
+  content: { rendered: string };
 }
 
 export interface WordPressComment {
@@ -457,6 +519,14 @@ export async function getCartToken(): Promise<string> {
 export async function clearStoreCartSession(): Promise<void> {
   try {
     if (!isOfflineSource()) {
+      if (!cachedNonce) {
+        const prime = await fetch(baseUrl() + "/wp-json/wc/store/v1/cart", {
+          headers: await storeHeaders(),
+        }).catch(() => null);
+        if (prime) {
+          await captureStoreHeaders(prime);
+        }
+      }
       const headers = await storeHeaders();
       await fetch(baseUrl() + "/wp-json/wc/store/v1/cart/items", {
         method: "DELETE",
@@ -530,6 +600,9 @@ async function refreshAccessTokenSilently(): Promise<string | null> {
         body: JSON.stringify({ user_id: userId, refresh_token: refreshToken }),
       });
       if (!res.ok) {
+        if (res.status === 400 || res.status === 401 || res.status === 403) {
+          await clearStoredAuthTokens(true);
+        }
         return null;
       }
       const data = await safeJson<{ access_token?: string; refresh_token?: string }>(res);
@@ -585,9 +658,10 @@ async function storeCartWrite(path: string, bodyObj: Record<string, unknown>): P
   });
   await captureStoreHeaders(res);
 
-  if (res.status === 403) {
-    // Re-prime Store API Nonce once and retry (fixes woocommerce_rest_invalid_nonce)
+  if (res.status === 403 || res.status === 409) {
+    // Re-prime Store API Nonce and fresh Cart-Token once and retry (recovers invalid nonce or expired Cart-Token)
     cachedNonce = "";
+    await safeDeleteSecure(CART_TOKEN_KEY);
     const prime = await fetch(baseUrl() + "/wp-json/wc/store/v1/cart", {
       headers: await storeHeaders(),
     });
@@ -635,10 +709,14 @@ function normalizeCart(cart: StoreCart): StoreCart {
       prices: {
         ...item.prices,
         currency_symbol: decodeHtmlEntities(item.prices?.currency_symbol || "$"),
+        currency_prefix: item.prices?.currency_prefix ? decodeHtmlEntities(item.prices.currency_prefix) : undefined,
+        currency_suffix: item.prices?.currency_suffix ? decodeHtmlEntities(item.prices.currency_suffix) : undefined,
       },
       totals: {
         ...item.totals,
         currency_symbol: decodeHtmlEntities(item.totals?.currency_symbol || "$"),
+        currency_prefix: item.totals?.currency_prefix ? decodeHtmlEntities(item.totals.currency_prefix) : undefined,
+        currency_suffix: item.totals?.currency_suffix ? decodeHtmlEntities(item.totals.currency_suffix) : undefined,
       },
     })),
     coupons: (cart.coupons || []).map((c) => ({
@@ -648,6 +726,17 @@ function normalizeCart(cart: StoreCart): StoreCart {
         ? { ...c.totals, currency_symbol: decodeHtmlEntities(c.totals.currency_symbol || "$") }
         : undefined,
     })),
+    shipping_rates: (cart.shipping_rates || []).map((pkg) => ({
+      ...pkg,
+      name: decodeHtmlEntities(pkg.name || ""),
+      shipping_rates: (pkg.shipping_rates || []).map((rate) => ({
+        ...rate,
+        name: decodeHtmlEntities(rate.name || ""),
+        currency_symbol: decodeHtmlEntities(rate.currency_symbol || "$"),
+        currency_prefix: rate.currency_prefix ? decodeHtmlEntities(rate.currency_prefix) : undefined,
+        currency_suffix: rate.currency_suffix ? decodeHtmlEntities(rate.currency_suffix) : undefined,
+      })),
+    })),
     errors: (cart.errors || []).map((e) => ({
       ...e,
       message: decodeHtmlEntities(stripHtml(e.message || "")),
@@ -655,6 +744,8 @@ function normalizeCart(cart: StoreCart): StoreCart {
     totals: {
       ...cart.totals,
       currency_symbol: decodeHtmlEntities(cart.totals?.currency_symbol || "$"),
+      currency_prefix: cart.totals?.currency_prefix ? decodeHtmlEntities(cart.totals.currency_prefix) : undefined,
+      currency_suffix: cart.totals?.currency_suffix ? decodeHtmlEntities(cart.totals.currency_suffix) : undefined,
     },
   };
 }
@@ -672,8 +763,19 @@ function parsePagination<T>(items: T[], headers: Headers, page: number, perPage:
 `
 
 func buildBootstrapTS(wpURL, siteName string) string {
-	return fmt.Sprintf(`// SleekLocal Press2App — Single-Call ETag Bootstrap & OTA Reconciliation
-import { WORDPRESS_URL } from "./storeApi";
+	return fmt.Sprintf(`// SleekLocal Press2App — Single-Call ETag Bootstrap & Live Layout Sync (ETag + 304 + AsyncStorage)
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { WORDPRESS_URL, safeJson } from "./storeApi";
+
+export interface LiveLayoutScreen {
+  id: string;
+  title?: string;
+  blocks: unknown[];
+}
+
+export interface LiveLayoutPayload {
+  screens?: LiveLayoutScreen[];
+}
 
 export interface BootstrapConfig {
   bridge_version: string;
@@ -684,15 +786,96 @@ export interface BootstrapConfig {
   order_received_endpoint?: string;
   min_app_version: string;
   ios_app_store_url?: string;
-  ota_layout?: Record<string, unknown> | null;
+  ota_layout?: LiveLayoutPayload | null;
   deep_links?: {
     aasa_configured: boolean;
     assetlinks_configured: boolean;
   };
 }
 
+const LIVE_LAYOUT_CACHE_KEY = "@sleek_live_layout_v1";
+
 let cachedETag = "";
 let cachedPayload: BootstrapConfig | null = null;
+let cachedLiveLayout: LiveLayoutPayload | null = null;
+let liveLayoutHydrated = false;
+let liveLayoutHydrationPromise: Promise<void> | null = null;
+const liveLayoutListeners = new Set<() => void>();
+
+function notifyLiveLayoutListeners(): void {
+  liveLayoutListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+function isValidLiveBlock(b: unknown): b is Record<string, unknown> {
+  if (!b || typeof b !== "object" || Array.isArray(b)) return false;
+  const rec = b as { id?: unknown; type?: unknown };
+  return typeof rec.id === "string" && rec.id.trim() !== "" && typeof rec.type === "string" && rec.type.trim() !== "";
+}
+
+function parseLiveLayout(raw: unknown): LiveLayoutPayload | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const candidate = raw as { screens?: unknown };
+  if (!Array.isArray(candidate.screens)) return null;
+  const validScreens: LiveLayoutScreen[] = [];
+  for (const entry of candidate.screens) {
+    if (!entry || typeof entry !== "object") continue;
+    const rec = entry as { id?: unknown; title?: unknown; blocks?: unknown };
+    if (typeof rec.id === "string" && rec.id.trim() && Array.isArray(rec.blocks)) {
+      const safeBlocks = rec.blocks.filter(isValidLiveBlock);
+      validScreens.push({
+        id: rec.id.trim(),
+        title: typeof rec.title === "string" ? rec.title : undefined,
+        blocks: safeBlocks,
+      });
+    }
+  }
+  if (validScreens.length === 0) return null;
+  return { screens: validScreens };
+}
+
+export function subscribeLiveLayout(listener: () => void): () => void {
+  liveLayoutListeners.add(listener);
+  return () => {
+    liveLayoutListeners.delete(listener);
+  };
+}
+
+export function hydrateLiveLayoutCache(): Promise<void> {
+  if (liveLayoutHydrated) return Promise.resolve();
+  if (liveLayoutHydrationPromise) return liveLayoutHydrationPromise;
+  liveLayoutHydrationPromise = (async () => {
+    try {
+      const raw = await AsyncStorage.getItem(LIVE_LAYOUT_CACHE_KEY);
+      if (raw) {
+        const parsed = parseLiveLayout(JSON.parse(raw));
+        if (parsed) {
+          cachedLiveLayout = parsed;
+          notifyLiveLayoutListeners();
+        }
+      }
+    } catch {
+      // ignore corrupt cache
+    } finally {
+      liveLayoutHydrated = true;
+      liveLayoutHydrationPromise = null;
+    }
+  })();
+  return liveLayoutHydrationPromise;
+}
+
+export function getCachedLiveScreenBlocks<T>(screenId: string, fallbackBlocks: T[]): T[] {
+  const match = cachedLiveLayout?.screens?.find((s) => s.id === screenId);
+  if (match && Array.isArray(match.blocks)) {
+    return match.blocks as T[];
+  }
+  return fallbackBlocks;
+}
 
 export function getCachedOrderReceivedEndpoint(): string {
   const ep = cachedPayload?.order_received_endpoint;
@@ -711,6 +894,7 @@ export const FALLBACK_BOOTSTRAP: BootstrapConfig = {
 };
 
 export async function fetchBootstrap(): Promise<{ data: BootstrapConfig; fromCache: boolean; offline: boolean }> {
+  await hydrateLiveLayoutCache();
   if (!WORDPRESS_URL || WORDPRESS_URL.startsWith("offline://")) {
     return { data: cachedPayload || FALLBACK_BOOTSTRAP, fromCache: true, offline: false };
   }
@@ -728,9 +912,27 @@ export async function fetchBootstrap(): Promise<{ data: BootstrapConfig; fromCac
       return { data: cachedPayload || FALLBACK_BOOTSTRAP, fromCache: true, offline: false };
     }
     const nextETag = res.headers.get("ETag") || "";
-    const json = (await res.json()) as BootstrapConfig;
+    let json: BootstrapConfig;
+    try {
+      json = await safeJson<BootstrapConfig>(res);
+    } catch {
+      // WAF HTML challenge or malformed body must not falsely trigger OfflineBanner
+      return { data: cachedPayload || FALLBACK_BOOTSTRAP, fromCache: true, offline: false };
+    }
     cachedETag = nextETag;
     cachedPayload = json;
+
+    const liveLayout = parseLiveLayout(json.ota_layout);
+    if (liveLayout) {
+      cachedLiveLayout = liveLayout;
+      void AsyncStorage.setItem(LIVE_LAYOUT_CACHE_KEY, JSON.stringify(liveLayout)).catch(() => {});
+      notifyLiveLayoutListeners();
+    } else if (json.ota_layout === null && cachedLiveLayout !== null) {
+      cachedLiveLayout = null;
+      void AsyncStorage.removeItem(LIVE_LAYOUT_CACHE_KEY).catch(() => {});
+      notifyLiveLayoutListeners();
+    }
+
     return { data: json, fromCache: false, offline: false };
   } catch {
     return { data: cachedPayload || FALLBACK_BOOTSTRAP, fromCache: true, offline: true };

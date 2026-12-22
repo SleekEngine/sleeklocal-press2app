@@ -156,8 +156,8 @@ func TestCheckComplianceRejectsDummySigningValues(t *testing.T) {
 	}
 
 	rep := CheckCompliance(proj, "")
-	if len(rep.Checks) != 16 {
-		t.Fatalf("expected 16 compliance checks, got %d", len(rep.Checks))
+	if len(rep.Checks) != 22 {
+		t.Fatalf("expected 22 compliance checks, got %d", len(rep.Checks))
 	}
 	for _, chk := range rep.Checks {
 		if chk.ID == "deep_link_integrity" && chk.Status == "pass" {

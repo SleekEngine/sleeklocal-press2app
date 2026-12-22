@@ -6,19 +6,24 @@ import type {
   AppProject,
   AppSummary,
   BlockCatalogItem,
+  CustomTemplateMeta,
   DaemonStatusInfo,
   LocalPressDiscoveryResult,
   LocalPressSite,
   PreviewData,
   PreviewQRState,
+  ProjectMediaItem,
   SecretStatusResult,
   SectionPresetMeta,
   SnapshotMeta,
   StarterKitMeta,
+  SystemScreenId,
   UpdateCheckResult
 } from '../types';
 import type { HomeTab, StudioStep } from '../components/Titlebar';
 import type { PublishTab } from '../components/PublishStep';
+import type { OnboardingWizardResult } from '../components/home/OnboardingWizardModal';
+import type { StarterCategoryFilter } from '../components/home/HomeKitsTab';
 import {
   BUILTIN_DEVICES,
   DEFAULT_DEVICE_ID,
@@ -38,6 +43,8 @@ export function useStudioProject() {
   const [daemon, setDaemon] = useState<DaemonStatusInfo | null>(null);
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [starters, setStarters] = useState<StarterKitMeta[]>([]);
+  const [customTemplates, setCustomTemplates] = useState<CustomTemplateMeta[]>([]);
+  const [initialStarterCategory, setInitialStarterCategory] = useState<StarterCategoryFilter>('all');
   const [blockCatalog, setBlockCatalog] = useState<BlockCatalogItem[]>([]);
   const [sectionPresets, setSectionPresets] = useState<SectionPresetMeta[]>([]);
   const [localPress, setLocalPress] = useState<LocalPressDiscoveryResult>({ installed: false, sites: [] });
@@ -45,15 +52,21 @@ export function useStudioProject() {
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [updateChannel, setUpdateChannel] = useState<'stable' | 'beta'>('stable');
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const [activeProject, setActiveProject] = useState<AppProject | null>(null);
   const [homeTab, setHomeTab] = useState<HomeTab>('workspace');
   const [step, setStep] = useState<StudioStep>('design');
   const [activeScreenId, setActiveScreenId] = useState<string>('home');
+  const [activeSystemScreen, setActiveSystemScreen] = useState<SystemScreenId | null>(null);
+  const [initialDrawerOpen, setInitialDrawerOpen] = useState(false);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
+  const [projectMedia, setProjectMedia] = useState<ProjectMediaItem[]>([]);
   const [previewData, setPreviewData] = useState<PreviewData>(EMPTY_PREVIEW);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
 
   // Canvas dock state (14 built-in 2026 models + locally persisted custom devices)
   const [playMode, setPlayMode] = useState(false);
@@ -65,7 +78,7 @@ export function useStudioProject() {
   const [initialRightTab, setInitialRightTab] = useState<'design' | 'ai'>('design');
   const [initialLeftSection, setInitialLeftSection] = useState<'screens' | 'blocks' | 'tabs' | 'backups'>('screens');
   const [initialAddTab, setInitialAddTab] = useState<'blocks' | 'presets'>('blocks');
-  const [initialPublishTab, setInitialPublishTab] = useState<PublishTab>('launch');
+  const [initialPublishTab, setInitialPublishTab] = useState<PublishTab>('identity');
   const [initialAIPlanPrompt, setInitialAIPlanPrompt] = useState<string>('');
   const [initialDeleteSlug, setInitialDeleteSlug] = useState<string>('');
 
@@ -92,6 +105,8 @@ export function useStudioProject() {
   const savingSnapshotRef = useRef<boolean>(false);
   const lastSnapshotAtRef = useRef<number>(0);
   const snapshotCooldownTimer = useRef<number | null>(null);
+  const previewReqSeqRef = useRef<number>(0);
+  const openAppReqSeqRef = useRef<number>(0);
   const [savingSnapshot, setSavingSnapshot] = useState(false);
   const searchReturnFocusRef = useRef<HTMLElement | null>(null);
 
@@ -111,7 +126,14 @@ export function useStudioProject() {
     const pending = pendingSaveProjectRef.current;
     pendingSaveProjectRef.current = null;
     if (pending && desktopAPI.isDesktop()) {
-      await desktopAPI.saveApp(pending).catch(() => {});
+      try {
+        await desktopAPI.saveApp(pending);
+        setSaveStatus('saved');
+      } catch {
+        setSaveStatus('error');
+      }
+    } else {
+      setSaveStatus('saved');
     }
   }, []);
 
@@ -185,6 +207,16 @@ export function useStudioProject() {
     }
   }, []);
 
+  const refreshCustomTemplates = useCallback(async () => {
+    if (!desktopAPI.isDesktop()) return;
+    try {
+      const list = await desktopAPI.listTemplates();
+      setCustomTemplates(Array.isArray(list) ? list : []);
+    } catch {
+      // ignore during startup
+    }
+  }, []);
+
   const refreshSecrets = useCallback(async () => {
     try {
       const st = await desktopAPI.getSecretStatus();
@@ -195,20 +227,67 @@ export function useStudioProject() {
   }, []);
 
   const loadPreviewForProject = useCallback(async (url: string, starterKit: string, forceDemo = false) => {
+    const seq = ++previewReqSeqRef.current;
+    setPreviewLoading(true);
     try {
-      const target = forceDemo || !url ? `sample:${starterKit}`: url;
+      const target = forceDemo || !url ? `sample:${starterKit}` : url;
       const data = await desktopAPI.fetchPreviewData(target);
-      setPreviewData(data);
+      if (seq === previewReqSeqRef.current) {
+        if (!forceDemo && url && !data.live && starterKit && starterKit !== 'modern-shop') {
+          const kitSample = await desktopAPI.fetchPreviewData(`sample:${starterKit}`).catch(() => data);
+          if (seq === previewReqSeqRef.current) {
+            setPreviewData({ ...kitSample, notice: data.notice || kitSample.notice });
+          }
+        } else {
+          setPreviewData(data);
+        }
+      }
     } catch {
-      setPreviewData(EMPTY_PREVIEW);
+      const kitSample = await desktopAPI.fetchPreviewData(`sample:${starterKit || 'modern-shop'}`).catch(() => EMPTY_PREVIEW);
+      if (seq === previewReqSeqRef.current) {
+        setPreviewData(kitSample);
+      }
+    } finally {
+      if (seq === previewReqSeqRef.current) {
+        setPreviewLoading(false);
+      }
     }
   }, []);
 
+  const projectMediaMap = React.useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const item of projectMedia) {
+      out[item.asset_ref] = item.data_url;
+    }
+    return out;
+  }, [projectMedia]);
+
+  const clearProjectMedia = useCallback(() => {
+    setProjectMedia([]);
+  }, []);
+
+  const refreshProjectMedia = useCallback(async (slugOverride?: string) => {
+    const slug = slugOverride || activeProject?.slug;
+    if (!slug || !desktopAPI.isDesktop()) {
+      setProjectMedia([]);
+      return;
+    }
+    try {
+      const items = await desktopAPI.listProjectMedia(slug);
+      setProjectMedia(Array.isArray(items) ? items : []);
+    } catch {
+      setProjectMedia([]);
+    }
+  }, [activeProject?.slug]);
+
   const openAppBySlug = useCallback(
-    async (slug: string, targetStep: StudioStep = 'design', targetScreenId?: string) => {
-      flushPendingAutosave();
+    async (slug: string, targetStep: StudioStep = 'design', targetScreenId?: string): Promise<boolean> => {
+      const openSeq = ++openAppReqSeqRef.current;
+      await flushPendingAutosave();
+      setProjectMedia([]);
       try {
         const proj = await desktopAPI.getApp(slug);
+        if (openSeq !== openAppReqSeqRef.current) return false;
         setActiveProject(proj);
         setStep(targetStep);
         const chosenScreen =
@@ -222,11 +301,20 @@ export function useStudioProject() {
         setPhoneDark(proj.theme.mode === 'dark' || document.documentElement.dataset.theme === 'dark');
         const isSample = proj.source.mode === 'sample' || !proj.source.wp_url;
         setDemoMode(isSample);
-        void loadPreviewForProject(proj.source.wp_url, proj.starter_kit, isSample);
-        const snaps = await desktopAPI.listSnapshots(slug).catch(() => []);
+        const [snaps, mediaItems] = await Promise.all([
+          desktopAPI.listSnapshots(slug).catch(() => []),
+          desktopAPI.listProjectMedia(slug).catch(() => []),
+          loadPreviewForProject(proj.source.wp_url, proj.starter_kit, isSample)
+        ]);
+        if (openSeq !== openAppReqSeqRef.current) return false;
         setSnapshots(snaps);
+        setProjectMedia(Array.isArray(mediaItems) ? mediaItems : []);
+        return true;
       } catch (err) {
-        notify(err instanceof Error ? err.message: 'Failed to open app');
+        if (openSeq === openAppReqSeqRef.current) {
+          notify(err instanceof Error ? err.message: 'Failed to open app');
+        }
+        return false;
       }
     },
     [flushPendingAutosave, loadPreviewForProject, notify]
@@ -241,26 +329,21 @@ export function useStudioProject() {
       }
       setBootError(null);
       try {
-        const [infoRes, catRes, pressRes, stRes, secRes, devsRes] = await Promise.allSettled([
-          desktopAPI.getAppInfo(),
+        const info = await desktopAPI.getAppInfo();
+        if (!mounted) return;
+        setAppInfo(info);
+        const isDirectStudio = Boolean(info?.initial_view && info.initial_view.startsWith('studio:'));
+        const [catRes, pressRes, stRes, secRes, devsRes, tplRes] = await Promise.allSettled([
           desktopAPI.getCatalog(),
-          desktopAPI.listLocalPressSites(),
+          isDirectStudio ? Promise.resolve({ installed: false, sites: [] }) : desktopAPI.listLocalPressSites(),
           desktopAPI.getDaemonStatus(),
           desktopAPI.getSecretStatus(),
-          desktopAPI.listCustomDevices()
+          desktopAPI.listCustomDevices(),
+          desktopAPI.listTemplates()
         ]);
         if (!mounted) return;
 
         const bootFailures: string[] = [];
-        let info: AppInfo | null = null;
-        if (infoRes.status === 'fulfilled') {
-          info = infoRes.value;
-          setAppInfo(info);
-        } else {
-          bootFailures.push(
-            infoRes.reason instanceof Error ? infoRes.reason.message: 'Could not load app info'
-);
-        }
 
         if (catRes.status === 'fulfilled' && catRes.value) {
           setStarters(catRes.value.starters || []);
@@ -282,6 +365,9 @@ export function useStudioProject() {
         }
         if (secRes.status === 'fulfilled') {
           setSecrets(secRes.value);
+        }
+        if (tplRes.status === 'fulfilled' && Array.isArray(tplRes.value)) {
+          setCustomTemplates(tplRes.value);
         }
         if (devsRes.status === 'fulfilled' && Array.isArray(devsRes.value)) {
           const daemonDevs = devsRes.value;
@@ -325,20 +411,32 @@ export function useStudioProject() {
           })
 .catch(() => {});
 
-        const loadAppsSafely = async () => {
+        const loadAppsSafely = async (): Promise<AppSummary[]> => {
           try {
             const list = await desktopAPI.listApps();
-            if (mounted) setApps(list || []);
+            const safeList = Array.isArray(list) ? list : [];
+            if (mounted) setApps(safeList);
+            return safeList;
           } catch (err) {
             bootFailures.push(
-              err instanceof Error ? err.message: 'Could not connect to slpress2appd daemon'
-);
+              err instanceof Error ? err.message : 'Could not connect to the Press2App background service. Click Retry to reconnect.'
+            );
+            return [];
           }
         };
 
         const initialView = info?.initial_view || '';
-        if (initialView === 'home:starters') {
+        if (initialView === 'home:onboarding') {
+          setHomeTab('workspace');
+          await Promise.all([loadAppsSafely(), updatePromise]);
+          if (mounted) setOnboardingOpen(true);
+        } else if (initialView === 'home:starters') {
           setHomeTab('starters');
+          setInitialStarterCategory('all');
+          await Promise.all([loadAppsSafely(), updatePromise]);
+        } else if (initialView === 'home:my-kits') {
+          setHomeTab('starters');
+          setInitialStarterCategory('My Kits');
           await Promise.all([loadAppsSafely(), updatePromise]);
         } else if (initialView === 'home:mcp') {
           setHomeTab('mcp');
@@ -380,6 +478,11 @@ export function useStudioProject() {
               setInitialAIPlanPrompt('Add a flash sale countdown and product row');
             } else if (modeHint === 'backups') {
               setInitialLeftSection('backups');
+            } else if (modeHint === 'tabs') {
+              setInitialLeftSection('tabs');
+            } else if (modeHint === 'blocks') {
+              setInitialLeftSection('blocks');
+              setInitialAddTab('blocks');
             } else if (modeHint === 'play-android') {
               setPlayMode(true);
               setActiveDeviceId('galaxy-a55');
@@ -413,8 +516,39 @@ export function useStudioProject() {
             } else if (modeHint === 'presets') {
               setInitialLeftSection('blocks');
               setInitialAddTab('presets');
+            } else if (modeHint === 'drawer-open') {
+              setPlayMode(true);
+              setInitialDrawerOpen(true);
+            } else if (modeHint === 'sys-splash') {
+              setActiveSystemScreen('splash');
+            } else if (modeHint === 'sys-welcome') {
+              setActiveSystemScreen('welcome');
+            } else if (modeHint === 'sys-auth') {
+              setActiveSystemScreen('auth');
+            } else if (modeHint === 'sys-empty') {
+              setActiveSystemScreen('empty');
+            } else if (modeHint === 'sys-offline') {
+              setActiveSystemScreen('offline');
+            } else if (modeHint === 'sys-legal') {
+              setActiveSystemScreen('legal');
             }
-            await Promise.all([openAppBySlug(slug, targetStep, targetStep === 'publish' ? undefined: targetScreen), updatePromise]);
+            const [openedOk] = await Promise.all([
+              openAppBySlug(slug, targetStep, targetStep === 'publish' ? undefined : targetScreen),
+              updatePromise
+            ]);
+            if (!openedOk) {
+              await loadAppsSafely();
+            }
+            if (modeHint === 'spacing') {
+              const openedProj = await desktopAPI.getApp(slug).catch(() => null);
+              const firstPick =
+                openedProj?.screens?.[0]?.blocks?.find((b) => b.type === 'category_strip') ||
+                openedProj?.screens?.[0]?.blocks?.find((b) => b.type === 'hero_slider') ||
+                openedProj?.screens?.[0]?.blocks?.[0];
+              if (mounted && firstPick) {
+                setSelectedBlockId(firstPick.id);
+              }
+            }
             if (modeHint === 'qr') {
               setQrOpen(true);
               const qst = await desktopAPI.getPreviewQRStatus().catch(() => null);
@@ -422,7 +556,17 @@ export function useStudioProject() {
             }
           }
         } else {
-          await Promise.all([loadAppsSafely(), updatePromise]);
+          const [listNow] = await Promise.all([loadAppsSafely(), updatePromise]);
+          if (mounted) {
+            try {
+              const seen = window.localStorage.getItem('press2app_onboarding_done') === '1';
+              if (!seen && Array.isArray(listNow) && listNow.length === 0) {
+                setOnboardingOpen(true);
+              }
+            } catch {
+              // ignore storage errors
+            }
+          }
         }
 
         if (mounted && bootFailures.length > 0) {
@@ -456,14 +600,20 @@ export function useStudioProject() {
     setUndoStack((s) => s.slice(0, -1));
     setRedoStack((s) => [...s, current]);
     setActiveProject(prev);
+    setSaveStatus('saving');
+    if (prev.theme.mode === 'dark' || prev.theme.mode === 'light') {
+      setPhoneDark(prev.theme.mode === 'dark');
+    }
     void desktopAPI
 .saveApp(prev)
 .then((saved) => {
+        setSaveStatus('saved');
         setActiveProject((cur) => (cur && cur.slug === saved.slug ? saved: cur));
         return refreshApps();
       })
 .then(() => notify('Reverted last change.'))
 .catch((err) => {
+        setSaveStatus('error');
         setActiveProject(current);
         setUndoStack((s) => [...s, prev]);
         setRedoStack((s) => s.slice(0, -1));
@@ -479,13 +629,19 @@ export function useStudioProject() {
     setRedoStack((s) => s.slice(0, -1));
     setUndoStack((s) => [...s, current]);
     setActiveProject(next);
+    setSaveStatus('saving');
+    if (next.theme.mode === 'dark' || next.theme.mode === 'light') {
+      setPhoneDark(next.theme.mode === 'dark');
+    }
     void desktopAPI
 .saveApp(next)
 .then((saved) => {
+        setSaveStatus('saved');
         setActiveProject((cur) => (cur && cur.slug === saved.slug ? saved: cur));
         return refreshApps();
       })
 .catch((err) => {
+        setSaveStatus('error');
         setActiveProject(current);
         setRedoStack((s) => [...s, next]);
         setUndoStack((s) => s.slice(0, -1));
@@ -517,6 +673,9 @@ export function useStudioProject() {
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (!searchOpen && document.querySelector('[role="dialog"][aria-modal="true"]')) {
+          return;
+        }
         e.preventDefault();
         if (searchOpen) {
           closeCommandSearch();
@@ -567,6 +726,7 @@ export function useStudioProject() {
         setRedoStack([]);
       }
       setActiveProject(updated);
+      setSaveStatus('saving');
       clearPendingAutosave();
       pendingSaveProjectRef.current = updated;
       saveTimer.current = window.setTimeout(() => {
@@ -574,13 +734,75 @@ export function useStudioProject() {
         const toSave = pendingSaveProjectRef.current || updated;
         pendingSaveProjectRef.current = null;
         void desktopAPI
-.saveApp(toSave)
-.then(() => refreshApps())
-.catch((err) => notify(err instanceof Error ? err.message: 'Save failed'));
+          .saveApp(toSave)
+          .then(() => {
+            setSaveStatus('saved');
+            return refreshApps();
+          })
+          .catch((err) => {
+            setSaveStatus('error');
+            notify(err instanceof Error ? err.message : 'Save failed');
+          });
       }, 220);
     },
     [activeProject, clearPendingAutosave, notify, refreshApps]
 );
+
+  const handleSkipOnboarding = useCallback(() => {
+    try {
+      window.localStorage.setItem('press2app_onboarding_done', '1');
+    } catch {
+      // ignore
+    }
+    setOnboardingOpen(false);
+  }, []);
+
+  const handleCompleteOnboarding = async (res: OnboardingWizardResult) => {
+    if (creatingAppRef.current) return;
+    creatingAppRef.current = true;
+    try {
+      const name = pickUniqueAppName(res.name || 'My Mobile App', apps);
+      const created = await desktopAPI.createApp({
+        name,
+        starter_kit: res.starterKit,
+        source_mode: res.sourceMode,
+        wp_url: res.wpUrl || '',
+        press_slug: res.pressSite?.slug || ''
+      });
+      const styled: AppProject = {
+        ...created,
+        theme: {
+          ...created.theme,
+          primary_hex: res.mood.primary_hex,
+          dark_hex: res.mood.dark_hex,
+          color_style: res.mood.color_style,
+          gradient_end_hex: res.mood.gradient_end_hex,
+          gradient_angle: res.mood.gradient_angle,
+          surface_mood: res.mood.surface_mood,
+          mode: res.mood.mode,
+          font_preset: res.mood.font_preset,
+          radius: res.mood.radius,
+          density: res.mood.density
+        },
+        publish: {
+          ...created.publish,
+          icon_accent_hex: res.mood.primary_hex
+        }
+      };
+      await desktopAPI.saveApp(styled);
+      try {
+        window.localStorage.setItem('press2app_onboarding_done', '1');
+      } catch {
+        // ignore
+      }
+      setOnboardingOpen(false);
+      await refreshApps();
+      await openAppBySlug(created.slug, 'design');
+      notify(`Created "${styled.name}" with ${res.mood.label} mood.`);
+    } finally {
+      creatingAppRef.current = false;
+    }
+  };
 
   const handleCreateFromStarter = async (starterId: string, customName?: string) => {
     if (creatingAppRef.current) return;
@@ -680,12 +902,13 @@ export function useStudioProject() {
   };
 
   const handleDeleteApp = async (slug: string) => {
+    const appName = apps.find((a) => a.slug === slug)?.name || slug;
     try {
       await desktopAPI.deleteApp(slug);
       await refreshApps();
-      notify(`Deleted app "${slug}".`);
+      notify(`Deleted "${appName}".`);
     } catch (err) {
-      notify(err instanceof Error ? err.message: 'Delete failed');
+      notify(err instanceof Error ? err.message: 'Could not delete app');
       throw err;
     }
   };
@@ -697,9 +920,9 @@ export function useStudioProject() {
       const uniqueName = pickUniqueAppName(targetName, apps);
       const cloned = await desktopAPI.cloneApp(slug, uniqueName);
       await refreshApps();
-      notify(`Cloned into "${cloned.name}".`);
+      notify(`Duplicated into "${cloned.name}".`);
     } catch (err) {
-      notify(err instanceof Error ? err.message: 'Clone failed');
+      notify(err instanceof Error ? err.message: 'Could not duplicate app');
     } finally {
       creatingAppRef.current = false;
     }
@@ -718,9 +941,9 @@ export function useStudioProject() {
     if (!activeProject) return;
     try {
       const pack = await desktopAPI.exportStoreScreenshots(activeProject.slug, phoneDark ? 'dark': 'light');
-      notify(`Captured ${pack.files.length} store PNGs -> ${pack.output_dir}`);
+      notify(`Saved ${pack.files.length} store preview images.`);
     } catch (err) {
-      notify(err instanceof Error ? err.message: 'Screenshot export failed');
+      notify(err instanceof Error ? err.message: 'Could not save store preview images');
     }
   };
 
@@ -748,10 +971,10 @@ export function useStudioProject() {
         await flushPendingAutosave();
         const snap = await desktopAPI.createSnapshot(activeProject.slug, label);
         setSnapshots((prev) => [snap, ...prev]);
-        notify(toastText || `Saved snapshot "${label}".`);
+        notify(toastText || `Saved backup "${label}".`);
       } catch (err) {
         lastSnapshotAtRef.current = 0;
-        notify(err instanceof Error ? err.message : 'Could not save snapshot');
+        notify(err instanceof Error ? err.message : 'Could not save backup');
       } finally {
         const remaining = Math.max(0, 1500 - (Date.now() - lastSnapshotAtRef.current));
         if (snapshotCooldownTimer.current !== null) {
@@ -773,7 +996,7 @@ export function useStudioProject() {
   );
 
   const handleSaveSnapshot = async () => {
-    await createSnapshotGuarded('Manual save', 'Saved snapshot checkpoint.');
+    await createSnapshotGuarded('Manual save', 'Saved backup point.');
   };
 
   const handleCheckUpdates = async (force = true) => {
@@ -814,6 +1037,56 @@ export function useStudioProject() {
     }
   };
 
+  const handleSaveTemplate = async (params: {
+    app_slug: string;
+    name: string;
+    description: string;
+    category: string;
+    overwrite_slug?: string;
+  }) => {
+    await flushPendingAutosave();
+    const meta = await desktopAPI.saveTemplate(params);
+    await refreshCustomTemplates();
+    notify(params.overwrite_slug ? `Updated "${meta.name}" in My Kits.` : `Saved "${meta.name}" to My Kits.`);
+  };
+
+  const handleDeleteTemplate = async (slug: string) => {
+    try {
+      await desktopAPI.deleteTemplate(slug);
+      setCustomTemplates((prev) => prev.filter((t) => t.slug !== slug));
+      notify('Deleted custom starter kit.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not delete starter kit');
+    }
+  };
+
+  const handleExportTemplate = async (slug: string): Promise<string | null> => {
+    try {
+      const res = await desktopAPI.exportTemplateFile(slug);
+      if (res?.cancelled) return null;
+      const outPath = res.output_path || '';
+      const fileName = outPath.split(/[\\/]/).pop() || `${slug}.p2akit.json`;
+      notify(`Saved starter kit "${res.name || slug}".`);
+      return outPath || fileName;
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not export starter kit');
+      return null;
+    }
+  };
+
+  const handleImportTemplate = async () => {
+    try {
+      const res = await desktopAPI.importTemplateFile();
+      if (res?.cancelled) return;
+      await refreshCustomTemplates();
+      setHomeTab('starters');
+      setInitialStarterCategory('My Kits');
+      notify(`Imported "${res.name}" into My Kits.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not import starter kit');
+    }
+  };
+
   const liveRamMB = Math.round((appInfo?.memory_mb || 0) + (daemon?.memory_mb || 0));
 
 
@@ -825,6 +1098,8 @@ export function useStudioProject() {
     daemon,
     apps,
     starters,
+    customTemplates,
+    initialStarterCategory,
     blockCatalog,
     sectionPresets,
     localPress,
@@ -833,6 +1108,8 @@ export function useStudioProject() {
     updateChannel,
     updateModalOpen,
     setUpdateModalOpen,
+    onboardingOpen,
+    setOnboardingOpen,
     checkingUpdate,
     activeProject,
     setActiveProject,
@@ -842,12 +1119,21 @@ export function useStudioProject() {
     setStep,
     activeScreenId,
     setActiveScreenId,
+    activeSystemScreen,
+    setActiveSystemScreen,
+    initialDrawerOpen,
     selectedBlockId,
     setSelectedBlockId,
     snapshots,
     setSnapshots,
+    projectMedia,
+    projectMediaMap,
+    clearProjectMedia,
+    refreshProjectMedia,
     previewData,
     setPreviewData,
+    previewLoading,
+    saveStatus,
     playMode,
     setPlayMode,
     demoMode,
@@ -862,6 +1148,7 @@ export function useStudioProject() {
     initialLeftSection,
     initialAddTab,
     initialPublishTab,
+    setInitialPublishTab,
     initialAIPlanPrompt,
     initialDeleteSlug,
     undoStack,
@@ -894,9 +1181,15 @@ export function useStudioProject() {
     handleUpdateProject,
     handleCreateFromStarter,
     handleCreateFromURL,
+    handleCompleteOnboarding,
+    handleSkipOnboarding,
     handleDeleteApp,
     handleCloneApp,
     handleTogglePin,
+    handleSaveTemplate,
+    handleDeleteTemplate,
+    handleExportTemplate,
+    handleImportTemplate,
     handleCaptureScreenshot,
     handleOpenQR,
     createSnapshotGuarded,

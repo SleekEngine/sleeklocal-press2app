@@ -17,16 +17,39 @@ function sleek_p2a_admin_menu() {
 }
 add_action( 'admin_menu', 'sleek_p2a_admin_menu' );
 
-function sleek_p2a_validate_optional_json( $raw, $label ) {
+function sleek_p2a_proxy_allowlist_admin_notice() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+	if ( ! $screen || 'settings_page_sleeklocal-press2app' !== $screen->id ) {
+		return;
+	}
+	$proxy_mode      = (string) get_option( 'sleek_p2a_proxy_mode', 'direct' );
+	$trusted_proxies = trim( (string) get_option( 'sleek_p2a_trusted_proxies', '' ) );
+	if ( in_array( $proxy_mode, array( 'cloudflare', 'xff' ), true ) && '' === $trusted_proxies ) {
+		echo '<div class="notice notice-warning"><p><strong>SleekLocal Press2App:</strong> Trusted Reverse Proxy Mode is set to <code>' . esc_html( $proxy_mode ) . '</code> without any Trusted Proxy IP Allowlist entries. Forwarded IP headers are ignored (failing closed to <code>REMOTE_ADDR</code>) until you enter at least one trusted proxy IP or CIDR.</p></div>';
+	}
+}
+add_action( 'admin_notices', 'sleek_p2a_proxy_allowlist_admin_notice' );
+
+function sleek_p2a_validate_optional_json( $raw, $label, $max_bytes = 65536 ) {
 	$trimmed = trim( (string) $raw );
 	if ( '' === $trimmed ) {
 		return array( true, '' );
+	}
+	if ( strlen( $trimmed ) > (int) $max_bytes ) {
+		return array( false, sprintf( '%s exceeds the maximum allowed size (%d KB).', $label, (int) floor( $max_bytes / 1024 ) ) );
 	}
 	$decoded = json_decode( $trimmed, true );
 	if ( JSON_ERROR_NONE !== json_last_error() || ! is_array( $decoded ) ) {
 		return array( false, sprintf( '%s must be valid JSON (object or array).', $label ) );
 	}
-	return array( true, wp_json_encode( $decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+	$encoded = wp_json_encode( $decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );
+	if ( ! is_string( $encoded ) || strlen( $encoded ) > (int) $max_bytes ) {
+		return array( false, sprintf( '%s exceeds the maximum allowed size (%d KB).', $label, (int) floor( $max_bytes / 1024 ) ) );
+	}
+	return array( true, $encoded );
 }
 
 function sleek_p2a_render_settings_page() {
@@ -140,6 +163,9 @@ function sleek_p2a_render_settings_page() {
 	?>
 	<div class="wrap">
 		<h1>SleekLocal Press2App Bridge</h1>
+		<?php if ( in_array( $proxy_mode, array( 'cloudflare', 'xff' ), true ) && '' === trim( $trusted_proxies ) ) : ?>
+			<div class="notice notice-warning inline"><p><strong>Proxy allowlist required:</strong> Forwarded IP headers are disabled in <code><?php echo esc_html( $proxy_mode ); ?></code> mode until you configure at least one trusted proxy IP or CIDR below.</p></div>
+		<?php endif; ?>
 		<p>MIT Companion Bridge v<?php echo esc_html( SLEEK_P2A_VERSION ); ?> &middot; Zero embedded admin keys &middot; Bootstrap endpoint: <code><?php echo esc_html( rest_url( 'sleek/v1/bootstrap' ) ); ?></code></p>
 		<form method="post">
 			<?php wp_nonce_field( 'sleek_p2a_settings_save' ); ?>
@@ -174,10 +200,10 @@ function sleek_p2a_render_settings_page() {
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><label for="sleek_p2a_trusted_proxies">Trusted Proxy IP Allowlist (optional)</label></th>
+					<th scope="row"><label for="sleek_p2a_trusted_proxies">Trusted Proxy IP Allowlist (required for Proxy Mode)</label></th>
 					<td>
 						<textarea id="sleek_p2a_trusted_proxies" name="sleek_p2a_trusted_proxies" rows="3" class="large-text code" placeholder="173.245.48.0/20&#10;10.0.0.1"><?php echo esc_textarea( $trusted_proxies ); ?></textarea>
-						<p class="description">Optional comma- or newline-separated proxy IPs/CIDRs allowed to supply forwarded client IP headers.</p>
+						<p class="description">Comma- or newline-separated proxy IPs/CIDRs allowed to supply forwarded client IP headers. Required when Cloudflare or Reverse Proxy mode is selected (fails closed to <code>REMOTE_ADDR</code> when empty).</p>
 					</td>
 				</tr>
 				<tr>
@@ -207,8 +233,11 @@ function sleek_p2a_render_settings_page() {
 					<td><textarea id="sleek_p2a_assetlinks_json" name="sleek_p2a_assetlinks_json" rows="5" class="large-text code"><?php echo esc_textarea( $al ); ?></textarea></td>
 				</tr>
 				<tr>
-					<th scope="row"><label for="sleek_p2a_ota_layout">Optional OTA Layout Override JSON</label></th>
-					<td><textarea id="sleek_p2a_ota_layout" name="sleek_p2a_ota_layout" rows="4" class="large-text code"><?php echo esc_textarea( $ota ); ?></textarea></td>
+					<th scope="row"><label for="sleek_p2a_ota_layout">Live Layout Sync (Instant App Updates)</label></th>
+					<td>
+						<textarea id="sleek_p2a_ota_layout" name="sleek_p2a_ota_layout" rows="4" class="large-text code"><?php echo esc_textarea( $ota ); ?></textarea>
+						<p class="description">Optional: Paste your exported <code>src/config/app-schema.json</code> here to push banner, promotion, and section changes straight to customers&rsquo; phones on their next app launch &mdash; with no App Store or Google Play resubmission. Leave empty to use the layout built into your app.</p>
+					</td>
 				</tr>
 			</table>
 			<?php submit_button( 'Save Bridge Settings', 'primary', 'sleek_p2a_save' ); ?>

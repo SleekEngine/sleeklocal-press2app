@@ -114,7 +114,7 @@ func TestBuildAndGenerateBridgeZipSecurityInvariants(t *testing.T) {
 	// Verify every required route, security guard, and feature is present
 	mustContain := []string{
 		"class_exists( 'WooCommerce' )",
-		"wp_generate_password( 64, true, true )",
+		"bin2hex( random_bytes( 32 ) )",
 		"sleek_p2a_jwt_secret",
 		"'/bootstrap'",
 		"'/auth/login'",
@@ -418,7 +418,7 @@ func TestBridgeGenerateRefusesOverwriteForeignZip(t *testing.T) {
 	}
 }
 
-// Regression test for Milestone 4.5 Bridge upgrades:
+// Regression test for Bridge security, routes, and anti-cache headers:
 // Verifies anti-cache headers, normalized variations endpoint, full customer account/order routes,
 // strict named permission_callback on every route, IDOR ownership checks, strict profile allowlist,
 // and WAF-safe POST /account/delete alias.
@@ -477,7 +477,7 @@ func TestBridgeMilestone45RoutesSecurityAndHeaders(t *testing.T) {
 	}
 	for _, needle := range required {
 		if !strings.Contains(mainPHP, needle) {
-			t.Fatalf("Milestone 4.5 Bridge missing required route or guard: %q", needle)
+			t.Fatalf("Bridge missing required route or guard: %q", needle)
 		}
 	}
 
@@ -495,8 +495,8 @@ func TestBridgeMilestone45RoutesSecurityAndHeaders(t *testing.T) {
 	}
 }
 
-// Regression test for Fix Pass 4 (Kiro Hard-Truth Audit):
-// Verifies, 002, 010, 011, 012, 013, 014, 015, 017, 020, 026, 032, 034.
+// Regression test for Bridge checkout session, auth, and security invariants:
+// Verifies cross-UA checkout, strict allowlists, and token/nonce guards.
 func TestBridgeKiroSecurityRegressions(t *testing.T) {
 	mainPHP := readBridgeMainPHP(t)
 
@@ -576,5 +576,117 @@ func TestBridgeKiroSecurityRegressions(t *testing.T) {
 	// Registration must NOT leak email existence via 409 sleek_email_exists.
 	if strings.Contains(mainPHP, "sleek_email_exists") {
 		t.Fatal("registration still leaks email existence via sleek_email_exists")
+	}
+}
+
+func TestBridgeProxyCheckoutAuthAndCommentsHardening(t *testing.T) {
+	mainPHP := readBridgeMainPHP(t)
+
+	// 1. Proxy allowlist must fail CLOSED when empty, walk X-Forwarded-For right-to-left, and warn in WP-Admin.
+	allowStart := strings.Index(mainPHP, "function sleek_p2a_ip_in_allowlist(")
+	allowEnd := strings.Index(mainPHP, "function sleek_p2a_get_client_ip(")
+	if allowStart < 0 || allowEnd <= allowStart {
+		t.Fatal("could not locate sleek_p2a_ip_in_allowlist bounds")
+	}
+	allowBody := mainPHP[allowStart:allowEnd]
+	if !strings.Contains(allowBody, "if ( empty( $clean ) ) {\n\t\treturn false;") {
+		t.Fatal("sleek_p2a_ip_in_allowlist must fail CLOSED (return false) when allowlist is empty")
+	}
+	for _, needle := range []string{
+		"array_reverse( $xff_parts )",
+		"function sleek_p2a_proxy_allowlist_admin_notice()",
+		"function sleek_p2a_cleanup_expired_rate_limits()",
+		"sleek_p2a_cleanup_rl_cron",
+		"CAST(option_value AS UNSIGNED) < %d",
+		"sleek_p2a_rate_limit_check( 'auth_refresh_ip', 120, 60 )",
+		"sleek_p2a_rate_limit_check( 'auth_refresh_tok', 60, 60",
+	} {
+		if !strings.Contains(mainPHP, needle) {
+			t.Fatalf("bridge proxy/rate-limit hardening missing %q", needle)
+		}
+	}
+
+	// 2. Checkout handoff: strict POST-only redemption, expire sleek_handoff_token cookie, rate limit,
+	// Origin "null" + configured CORS support, signed-only attribution, and JSON_HEX_TAG | JSON_HEX_AMP.
+	chkStart := strings.Index(mainPHP, "function sleek_p2a_checkout_redeem_handoff(")
+	chkEnd := strings.Index(mainPHP, "add_action( 'template_redirect', 'sleek_p2a_checkout_redeem_handoff'")
+	if chkStart < 0 || chkEnd <= chkStart {
+		t.Fatal("could not locate sleek_p2a_checkout_redeem_handoff bounds")
+	}
+	chkBody := mainPHP[chkStart:chkEnd]
+	if strings.Contains(chkBody, "elseif ( isset( $_COOKIE['sleek_handoff_token'] ) )") {
+		t.Fatal("checkout handoff must not redeem tokens from GET/cookie fallback")
+	}
+	for _, needle := range []string{
+		"if ( 'POST' !== $req_method )",
+		"unset( $_COOKIE['sleek_handoff_token'] )",
+		"sleek_p2a_rate_limit_check( 'checkout_handoff', 30, 60 )",
+		"'null' !== strtolower( $raw_origin )",
+		"sleek_p2a_allowed_checkout_origins",
+	} {
+		if !strings.Contains(chkBody, needle) {
+			t.Fatalf("checkout handoff missing required guard %q", needle)
+		}
+	}
+
+	attrStart := strings.Index(mainPHP, "function sleek_p2a_stamp_order_attribution(")
+	attrEnd := strings.Index(mainPHP, "add_action( 'woocommerce_checkout_create_order'")
+	if attrStart < 0 || attrEnd <= attrStart {
+		t.Fatal("could not locate sleek_p2a_stamp_order_attribution bounds")
+	}
+	attrBody := mainPHP[attrStart:attrEnd]
+	if strings.Contains(attrBody, "$_GET['sleek_app_shell']") || strings.Contains(attrBody, "$_GET['sleek_checkout']") {
+		t.Fatal("order attribution must not trust unsigned $_GET parameters")
+	}
+	if !strings.Contains(mainPHP, "wp_json_encode( $payload, JSON_HEX_TAG | JSON_HEX_AMP )") {
+		t.Fatal("thankyou bridge script must pass JSON_HEX_TAG | JSON_HEX_AMP to wp_json_encode")
+	}
+
+	// 3. Apache auth header fallback, safe register explode + username collision retry, CORS headers,
+	// 8-second refresh rotation grace window, cart_merged flag, currency_minor_unit, and /comments route.
+	if strings.Contains(mainPHP, "current( explode(") {
+		t.Fatal("auth register must not call current( explode(...) )")
+	}
+	for _, needle := range []string{
+		"REDIRECT_HTTP_AUTHORIZATION",
+		"username_exists( $candidate_user )",
+		"'cart_merged'   => $cart_merged",
+		"function sleek_p2a_record_refresh_grace(",
+		"function sleek_p2a_find_refresh_grace(",
+		"rest_allowed_cors_headers",
+		"rest_exposed_cors_headers",
+		"'Cart-Token'",
+		"'If-None-Match'",
+		"'ETag'",
+		"'Nonce'",
+		"'X-WP-Total'",
+		"'currency_minor_unit'",
+		"'/comments'",
+		"function sleek_p2a_perm_comment_post(",
+		"function sleek_p2a_route_comments_create(",
+		"wp_insert_comment(",
+		"function sleek_p2a_etag_matches(",
+		"0 === stripos( $t, 'W/' )",
+		"if ( ! $product || ! $product->is_visible() )",
+		"$allowed_types = array( 'comment', 'post', 'product', 'review', 'user', 'other' )",
+		"$pending_reports = array()",
+		"$max_bytes = 65536",
+		"function sleek_p2a_current_request_path()",
+		"function sleek_p2a_count_completed_orders(",
+		"'completed_orders_count' => sleek_p2a_count_completed_orders(",
+	} {
+		if !strings.Contains(mainPHP, needle) {
+			t.Fatalf("bridge auth/CORS/comments hardening missing %q", needle)
+		}
+	}
+	if strings.Contains(mainPHP, "wp_generate_password(") {
+		t.Fatal("bridge PHP should generate JWT secrets via bin2hex(random_bytes(32)), not filterable wp_generate_password")
+	}
+	if strings.Contains(mainPHP, "strtok(") {
+		t.Fatal("bridge PHP should parse REQUEST_URI path via wp_parse_url(..., PHP_URL_PATH), not strtok")
+	}
+	// Verify 2FA is enforced on /auth/login, /auth/refresh, and web delete-account page.
+	if strings.Count(mainPHP, "sleek_p2a_user_has_2fa_enabled(") < 4 {
+		t.Fatalf("expected sleek_p2a_user_has_2fa_enabled enforced across login, refresh, and web delete account")
 	}
 }

@@ -1,0 +1,1 @@
+var e=new URL(`nonprofit-charity-DY4l804D.jpg`,import.meta.url).href;export{e as default};

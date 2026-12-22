@@ -3,8 +3,12 @@
 package supervisor
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/SleekEngine/sleeklocal-press2app/internal/config"
 )
 
 func TestBuildPreviewEnvOmitsCI(t *testing.T) {
@@ -27,4 +31,23 @@ func TestMemoryFootprintHelpers(t *testing.T) {
 	if totalMB < selfMB {
 		t.Fatalf("DesktopAndWebViewMemoryMB() = %.1f < CurrentProcessMemoryMB() = %.1f", totalMB, selfMB)
 	}
+}
+
+func TestPreviewStartRejectsInvalidAndTraversalSlugs(t *testing.T) {
+	paths := config.NewPaths(t.TempDir())
+	if err := paths.EnsureDirs(); err != nil {
+		t.Fatal(err)
+	}
+	pm := NewPreviewManager(paths, nil)
+	for _, bad := range []string{"", "../escape", `..\Windows`, "CON", "BAD_SLUG"} {
+		st := pm.Start(bad, true)
+		if st.Running || st.Phase != "error" || st.LastError == "" {
+			t.Fatalf("PreviewManager.Start(%q) expected error state, got %+v", bad, st)
+		}
+	}
+	// Verify no preview-cache or metro-cache directories were created for invalid slugs.
+	if entries, err := os.ReadDir(paths.PreviewCacheDir); err == nil && len(entries) > 0 {
+		t.Fatalf("expected 0 preview-cache entries after invalid slug attempts, found %d", len(entries))
+	}
+	_ = filepath.Clean(paths.Home)
 }

@@ -148,3 +148,58 @@ func TestStateOpenRecoversFromCorruptDB(t *testing.T) {
 		t.Fatalf("unexpected apps after recovery: apps=%+v err=%v", apps, err)
 	}
 }
+
+func TestStateOpenEscapesSpecialURICharsAndSupportsAuditAndSnapshotDelete(t *testing.T) {
+	specialDir := filepath.Join(t.TempDir(), "Client#1%20Test")
+	dbPath := filepath.Join(specialDir, "state.db")
+
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open inside %q failed: %v", specialDir, err)
+	}
+	defer st.Close()
+
+	// Verify WAL mode is active on the special-char path.
+	ctx := context.Background()
+	var mode string
+	if err := st.db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&mode); err != nil {
+		t.Fatalf("PRAGMA journal_mode: %v", err)
+	}
+	if !strings.EqualFold(strings.TrimSpace(mode), "wal") {
+		t.Fatalf("expected WAL journal_mode, got %q", mode)
+	}
+
+	if err := st.UpsertApp(ctx, AppRecord{
+		Slug:       "special-shop",
+		Name:       "Special Shop",
+		StarterKit: "modern-shop",
+		SourceMode: "sample",
+		BundleID:   "com.sleeklocal.specialshop",
+	}); err != nil {
+		t.Fatalf("UpsertApp: %v", err)
+	}
+	if err := st.RecordSnapshot(ctx, "snap-del-1", "special-shop", "Before Edit", false, "", "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatalf("RecordSnapshot: %v", err)
+	}
+	if err := st.DeleteSnapshot(ctx, "special-shop", "snap-del-1"); err != nil {
+		t.Fatalf("DeleteSnapshot: %v", err)
+	}
+	var snapCount int
+	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM snapshots WHERE id = ?`, "snap-del-1").Scan(&snapCount); err != nil {
+		t.Fatal(err)
+	}
+	if snapCount != 0 {
+		t.Fatalf("expected snapshot row deleted from SQLite, found %d", snapCount)
+	}
+
+	if err := st.RecordAudit(ctx, "studio", "app.create", "special-shop", "key=sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345"); err != nil {
+		t.Fatalf("RecordAudit: %v", err)
+	}
+	audits, err := st.ListAudit(ctx, "special-shop", 10)
+	if err != nil || len(audits) != 1 {
+		t.Fatalf("expected 1 audit row, got len=%d err=%v", len(audits), err)
+	}
+	if strings.Contains(audits[0].Detail, "sk-proj-") || !strings.Contains(audits[0].Detail, ipc.RedactedPlaceholder) {
+		t.Fatalf("expected redacted audit detail, got %q", audits[0].Detail)
+	}
+}

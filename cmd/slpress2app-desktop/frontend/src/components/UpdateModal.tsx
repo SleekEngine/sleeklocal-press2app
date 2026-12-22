@@ -42,13 +42,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const [launching, setLaunching] = useState(false);
   const [staged, setStaged] = useState<StagedUpdateResult | null>(null);
   const [stageError, setStageError] = useState<string | null>(null);
+  const [verifyDetailsOpen, setVerifyDetailsOpen] = useState(false);
 
   useEffect(() => {
     setStaged(null);
     setStageError(null);
   }, [updateInfo?.tag_name, updateInfo?.release_base_url, channel]);
 
-  // Dismiss on Escape and restore focus to trigger
+  // Dismiss on Escape (unless actively staging/launching an update) and restore focus to trigger
   useEffect(() => {
     if (!open) return;
     const prevFocused = document.activeElement as HTMLElement | null;
@@ -56,7 +57,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        if (!staging && !launching) {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -64,7 +67,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       window.removeEventListener('keydown', onKeyDown, true);
       prevFocused?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open, onClose, staging, launching]);
 
   if (!open) return null;
 
@@ -88,7 +91,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       setStaged(res);
     } catch (err) {
       setStaged(null);
-      setStageError((err as Error).message || 'Minisign signature or SHA-256 verification failed.');
+      setStageError((err as Error).message || 'Could not verify this update safely.');
     } finally {
       setStaging(false);
     }
@@ -117,7 +120,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={() => { if (!staging && !launching) onClose(); }}>
       <div
         className="modal-card"
         role="dialog"
@@ -197,8 +200,8 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               <div style={{ fontWeight: 600, fontSize: 12.5 }}>Release Channel</div>
               <div style={{ fontSize: 11, color: 'var(--text-soft)' }}>
                 {channel === 'beta'
-                  ? 'Includes GitHub pre-releases (alpha / beta).'
-: 'Verified production releases only (recommended).'}
+                  ? 'Includes early preview versions.'
+: 'Verified stable releases only (recommended).'}
               </div>
             </div>
             <div className="seg-control" style={{ width: 176, gridTemplateColumns: '1fr 1fr' }}>
@@ -211,19 +214,19 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             </div>
           </div>
 
-          {/* Minisign + SHA-256 Verification Badge (green ONLY after real cryptographic verification completes!) */}
+          {/* Signed Release Verification Badge */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span className={`badge ${staged ? 'badge-ok': ''}`}>
               <ShieldCheck size={11} />
               {staged
-                ? 'Verified (Minisign Ed25519 + SHA-256)'
+                ? 'Signed & Verified Installer'
 : staging
-                  ? 'Verifying Minisign Signature & SHA-256...'
-: 'Minisign Ed25519 + SHA-256 Verification Required'}
+                  ? 'Verifying Digital Signature...'
+: 'Signed & Verified Release Updates'}
             </span>
             {updateInfo?.from_cache && (
               <span className="badge" style={{ fontSize: 10.5 }}>
-                Cached (6h TTL)
+                Checked recently
               </span>
 )}
           </div>
@@ -243,14 +246,30 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               }}
             >
               <div style={{ fontWeight: 600, color: 'var(--ok)' }}>
-                Verified {staged.asset_name} ({(staged.size_bytes / (1024 * 1024)).toFixed(1)} MB)
+                Official SleekLocal digital signature verified ({(staged.size_bytes / (1024 * 1024)).toFixed(1)} MB)
               </div>
-              <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
-                SHA-256: {staged.sha256}
-              </div>
-              <div style={{ fontSize: 10.5, color: 'var(--text-soft)' }}>
-                Signing key: #{staged.verified_key_index} ({staged.verified_key_label})
-              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ width: 'fit-content', height: 20, padding: '0 2px', fontSize: 10.5, color: 'var(--text-muted)' }}
+                aria-expanded={verifyDetailsOpen}
+                onClick={() => setVerifyDetailsOpen((v) => !v)}
+              >
+                <span>{verifyDetailsOpen ? 'Hide Verification Details' : 'Verification Details'}</span>
+              </button>
+              {verifyDetailsOpen && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3, paddingTop: 2 }}>
+                  <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                    File: {staged.asset_name}
+                  </div>
+                  <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                    SHA-256: {staged.sha256}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-soft)' }}>
+                    Signing key: #{staged.verified_key_index} ({staged.verified_key_label})
+                  </div>
+                </div>
+              )}
             </div>
 )}
 
@@ -337,12 +356,12 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 onClick={() => void handleOpenGitHubRelease()}
               >
                 <ExternalLink size={13} />
-                <span>View Release on GitHub</span>
+                <span>View Release Notes</span>
               </button>
 )}
           </div>
 
-          {/* Secondary GitHub Release Link when Update Available */}
+          {/* Secondary Release Notes Link when Update Available */}
           {available && (
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
@@ -351,7 +370,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 onClick={() => void handleOpenGitHubRelease()}
               >
                 <ExternalLink size={12} />
-                <span>View Release on GitHub</span>
+                <span>View Release Notes</span>
               </button>
             </div>
 )}

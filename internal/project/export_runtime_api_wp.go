@@ -48,6 +48,13 @@ export async function fetchStoreProduct(id: number | string, lang?: string): Pro
   return normalizeProduct(item);
 }
 
+let NON_ALNUM_ATTR_RE: RegExp;
+try {
+  NON_ALNUM_ATTR_RE = new RegExp("[^\\p{L}\\p{N}-]", "gu");
+} catch {
+  NON_ALNUM_ATTR_RE = /[^a-z0-9-]/g;
+}
+
 export function normalizeAttrKey(raw: string): string {
   return decodeHtmlEntities(raw || "")
     .trim()
@@ -55,7 +62,7 @@ export function normalizeAttrKey(raw: string): string {
     .replace(/^attribute_/, "")
     .replace(/^pa_/, "")
     .replace(/[\s_]+/g, "-")
-    .replace(/[^a-z0-9-]/g, "");
+    .replace(NON_ALNUM_ATTR_RE, "");
 }
 
 export async function fetchProductVariations(productId: number): Promise<ProductVariationsMatrix> {
@@ -81,6 +88,8 @@ export async function fetchProductVariations(productId: number): Promise<Product
         variations: (data.variations || []).map((v) => ({
           ...v,
           currency_symbol: decodeHtmlEntities(v.currency_symbol || "$"),
+          currency_prefix: v.currency_prefix ? decodeHtmlEntities(v.currency_prefix) : undefined,
+          currency_suffix: v.currency_suffix ? decodeHtmlEntities(v.currency_suffix) : undefined,
           description: decodeHtmlEntities(v.description || ""),
         })),
       };
@@ -152,6 +161,9 @@ export async function fetchProductVariations(productId: number): Promise<Product
       sale_price: onSale ? curPrice : "",
       on_sale: onSale,
       currency_symbol: priceSrc.currency_symbol || "$",
+      currency_minor_unit: minorUnit,
+      currency_prefix: priceSrc.currency_prefix,
+      currency_suffix: priceSrc.currency_suffix,
       sku: detail?.sku || prod.sku || "",
       image: detail?.images?.[0]?.src || prod.images?.[0]?.src || "",
       stock_status: (detail ? detail.is_in_stock : prod.is_in_stock) ? "instock" : "outofstock",
@@ -332,9 +344,7 @@ export async function createCheckoutHandoff(payload?: {
       });
       return safeJson(retry);
     }
-    await safeDeleteSecure(JWT_ACCESS_KEY);
-    await safeDeleteSecure(JWT_REFRESH_KEY);
-    await safeDeleteSecure(JWT_USER_ID_KEY);
+    await clearStoredAuthTokens(true);
     const err = new Error("Your session expired. Please sign in again to continue checkout.") as Error & { status?: number; code?: string };
     err.status = 401;
     err.code = "sleek_token_expired";
@@ -459,7 +469,7 @@ export async function registerPushToken(
   return safeJson(res);
 }
 
-export async function lookupBarcodeSKU(sku: string): Promise<{ id: number; title: string; slug: string; price: string }> {
+export async function lookupBarcodeSKU(sku: string): Promise<{ id: number; parent_id?: number; title: string; slug: string; price: string }> {
   const res = await fetch(baseUrl() + "/wp-json/sleek/v1/barcode/" + encodeURIComponent(sku.trim()), {
     headers: { Accept: "application/json" },
   });
@@ -471,7 +481,7 @@ export async function loginAccount(
   password: string,
   guestItems: CheckoutHandoffItem[] = [],
   guestCoupons: string[] = []
-): Promise<{ user: AuthUser }> {
+): Promise<{ user: AuthUser; cart_merged?: boolean }> {
   // Preserves Cart-Token header and passes guest items across login so guest cart merges cleanly!
   const headers = await storeHeaders({}, false);
   const res = await fetch(baseUrl() + "/wp-json/sleek/v1/auth/login", {
@@ -484,11 +494,11 @@ export async function loginAccount(
       coupons: guestCoupons,
     }),
   });
-  const data = await safeJson<{ access_token: string; refresh_token: string; user: AuthUser }>(res);
+  const data = await safeJson<{ access_token: string; refresh_token: string; user: AuthUser; cart_merged?: boolean }>(res);
   await safeSetSecure(JWT_ACCESS_KEY, data.access_token);
   await safeSetSecure(JWT_REFRESH_KEY, data.refresh_token);
   await safeSetSecure(JWT_USER_ID_KEY, String(data.user.id));
-  return { user: data.user };
+  return { user: data.user, cart_merged: data.cart_merged };
 }
 
 export async function registerAccount(email: string, password: string, name: string): Promise<{ user: AuthUser }> {
@@ -639,6 +649,65 @@ export async function fetchWordPressPosts(perPage = 10): Promise<WordPressPost[]
   return res.items;
 }
 
+const SAFE_CPT_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+
+function pickListingMetaString(obj: Record<string, unknown> | undefined, keys: string[]): string {
+  if (!obj || typeof obj !== "object") return "";
+  for (const k of keys) {
+    const val = obj[k];
+    if (typeof val === "string" && val.trim() !== "") return decodeHtmlEntities(stripHtml(val)).trim();
+    if (typeof val === "number" && Number.isFinite(val)) return String(val);
+  }
+  return "";
+}
+
+export async function fetchWordPressCPTPage(
+  cptSlug: string,
+  opts: PostQueryOptions = {}
+): Promise<PaginatedResult<WordPressPost>> {
+  const page = opts.page && opts.page > 0 ? opts.page : 1;
+  const perPage = opts.perPage && opts.perPage > 0 ? opts.perPage : 8;
+  const cleanSlug = (cptSlug || "").trim().toLowerCase();
+  if (isOfflineSource() || !SAFE_CPT_SLUG_RE.test(cleanSlug)) {
+    return { items: [], total: 0, totalPages: 1, page, hasMore: false };
+  }
+  const params = new URLSearchParams({
+    page: String(page),
+    per_page: String(perPage),
+    _embed: "wp:featuredmedia,author,wp:term",
+  });
+  if (opts.search && opts.search.trim()) params.set("search", opts.search.trim());
+  appendLangParam(params, opts.lang);
+
+  const res = await fetch(baseUrl() + "/wp-json/wp/v2/" + cleanSlug + "?" + params.toString(), {
+    headers: { Accept: "application/json" },
+    signal: opts.signal,
+  });
+  const raw = await safeJson<WordPressPost[]>(res);
+  const items = (Array.isArray(raw) ? raw : []).map((entry) => {
+    const norm = normalizePost(entry);
+    const metaSource = (entry.acf && typeof entry.acf === "object" ? entry.acf : entry.meta) as
+      | Record<string, unknown>
+      | undefined;
+    const price = pickListingMetaString(metaSource, ["price", "listing_price", "fave_property_price", "property_price", "rate", "cost"]);
+    const location = pickListingMetaString(metaSource, ["location", "address", "city", "fave_property_address", "property_address", "neighborhood"]);
+    const specs: string[] = [];
+    const beds = pickListingMetaString(metaSource, ["bedrooms", "beds", "fave_property_bedrooms"]);
+    if (beds) specs.push(beds + " Beds");
+    const baths = pickListingMetaString(metaSource, ["bathrooms", "baths", "fave_property_bathrooms"]);
+    if (baths) specs.push(baths + " Baths");
+    const area = pickListingMetaString(metaSource, ["area", "sqft", "size", "fave_property_size", "mileage", "duration"]);
+    if (area) specs.push(area);
+    return {
+      ...norm,
+      listing_price: price || undefined,
+      listing_location: location || undefined,
+      listing_specs: specs.length > 0 ? specs.slice(0, 3) : undefined,
+    };
+  });
+  return parsePagination(items, res.headers, page, perPage);
+}
+
 export async function fetchWordPressCategories(lang?: string): Promise<StoreCategory[]> {
   if (isOfflineSource()) return [];
   const params = new URLSearchParams({ per_page: "50", hide_empty: "true" });
@@ -659,6 +728,42 @@ export async function fetchWordPressPost(id: number | string, lang?: string): Pr
   );
   const post = await safeJson<WordPressPost>(res);
   return normalizePost(post);
+}
+
+export async function fetchWordPressPageBySlug(slug: string, pageId?: number): Promise<WordPressPage | null> {
+  if (isOfflineSource()) return null;
+  try {
+    if (pageId && pageId > 0) {
+      const resById = await fetch(baseUrl() + "/wp-json/wp/v2/pages/" + encodeURIComponent(String(pageId)), {
+        headers: { Accept: "application/json" },
+      });
+      if (resById.ok) {
+        const pg = await safeJson<WordPressPage>(resById);
+        return {
+          ...pg,
+          title: { rendered: decodeHtmlEntities(stripHtml(pg.title?.rendered || "")) },
+          content: { rendered: pg.content?.rendered || "" },
+        };
+      }
+    }
+    const cleanSlug = (slug || "").trim().replace(/^\/+|\/+$/g, "");
+    if (!cleanSlug) return null;
+    const params = new URLSearchParams({ slug: cleanSlug, per_page: "1" });
+    const res = await fetch(baseUrl() + "/wp-json/wp/v2/pages?" + params.toString(), {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const list = await safeJson<WordPressPage[]>(res);
+    if (!Array.isArray(list) || list.length === 0) return null;
+    const pg = list[0];
+    return {
+      ...pg,
+      title: { rendered: decodeHtmlEntities(stripHtml(pg.title?.rendered || "")) },
+      content: { rendered: pg.content?.rendered || "" },
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchPostComments(
@@ -696,18 +801,51 @@ export async function submitPostComment(
   authorName?: string,
   authorEmail?: string
 ): Promise<{ status: "approved" | "hold"; comment: WordPressComment }> {
+  const trimmed = content.trim();
+  const loggedIn = await hasStoredSession();
+  if (loggedIn) {
+    try {
+      const { data: created } = await authBridgeFetch<WordPressComment>("/wp-json/sleek/v1/comments", {
+        method: "POST",
+        body: JSON.stringify({
+          post: postId,
+          content: trimmed,
+          parent: parentId,
+        }),
+      });
+      const st = created.status === "hold" ? "hold" : "approved";
+      return {
+        status: st,
+        comment: {
+          ...created,
+          author_name: decodeHtmlEntities(created.author_name || authorName || "You"),
+          content: { rendered: stripHtml(created.content?.rendered || trimmed) },
+        },
+      };
+    } catch (err) {
+      const errObj = err as Error & { status?: number; code?: string };
+      if (errObj?.status === 409) {
+        throw new Error("Duplicate comment detected — it looks like you already posted this.");
+      }
+      // Only fall back to public /wp/v2/comments when connected to an older Bridge without /sleek/v1/comments.
+      if (errObj?.status !== 404 && errObj?.code !== "rest_no_route") {
+        throw err;
+      }
+    }
+  }
+
   const body: Record<string, unknown> = {
     post: postId,
-    content: content.trim(),
+    content: trimmed,
     parent: parentId,
   };
   if (authorName && authorName.trim()) body.author_name = authorName.trim();
   if (authorEmail && authorEmail.trim()) body.author_email = authorEmail.trim();
 
-  const headers = await storeHeaders({}, true);
+  // Never attach Bridge JWT Authorization or WooCommerce Nonce headers to public /wp/v2/comments.
   const res = await fetch(baseUrl() + "/wp-json/wp/v2/comments", {
     method: "POST",
-    headers,
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   if (res.status === 409) {
@@ -720,7 +858,7 @@ export async function submitPostComment(
     comment: {
       ...created,
       author_name: decodeHtmlEntities(created.author_name || authorName || "You"),
-      content: { rendered: stripHtml(created.content?.rendered || content) },
+      content: { rendered: stripHtml(created.content?.rendered || trimmed) },
     },
   };
 }

@@ -12,8 +12,13 @@ import type {
   BlockCatalogItem,
   BridgeGenerateResult,
   BridgeInstallLocalResult,
+  CloudAccountStatus,
+  CloudBuildState,
+  CloudLoginStartResult,
+  CloudSigningSetupResult,
   ComplianceReport,
   CustomIconInfo,
+  CustomTemplateMeta,
   DaemonStatusInfo,
   DiagnosisResult,
   ExportResult,
@@ -24,6 +29,7 @@ import type {
   PressDualStatusResult,
   PreviewData,
   PreviewQRState,
+  ProjectMediaItem,
   ScreenshotResult,
   SecretStatusResult,
   SectionPresetMeta,
@@ -31,8 +37,11 @@ import type {
   StagedUpdateResult,
   StarterKitMeta,
   StoreScreenshotPackResult,
+  TemplateExportResult,
   UIResult,
-  UpdateCheckResult
+  UpdateCheckResult,
+  WPLegalDiscoveryResult,
+  WPMediaItem
 } from '../types';
 
 declare global {
@@ -52,11 +61,11 @@ function wailsApp(): Record<string, (...args: unknown[]) => Promise<unknown>> | 
 async function invoke<T>(method: string, ...args: unknown[]): Promise<T> {
   const api = wailsApp();
   if (!api || typeof api[method] !== 'function') {
-    throw new Error(`Desktop bridge method ${method} is unavailable.`);
+    throw new Error('Press2App is still starting up. Please try again in a moment.');
   }
   const res = (await api[method](...args)) as UIResult<T>;
   if (!res || !res.ok) {
-    const msg = res?.error?.message || `Operation ${method} failed.`;
+    const msg = res?.error?.message || 'Something went wrong completing that action. Please try again.';
     const hint = res?.error?.hint ? ` ${res.error.hint}` : '';
     throw new Error(msg + hint);
   }
@@ -180,6 +189,20 @@ export const desktopAPI = {
   pickAndSetCustomIcon: (slug: string) => invoke<CustomIconInfo>('PickAndSetCustomIcon', slug),
   getCustomIcon: (slug: string) => invoke<CustomIconInfo>('GetCustomIcon', slug),
   clearCustomIcon: (slug: string) => invoke<CustomIconInfo>('ClearCustomIcon', slug),
+  pickAndImportProjectMedia: (slug: string) => invoke<ProjectMediaItem>('PickAndImportProjectMedia', slug),
+  listProjectMedia: (slug: string) => invoke<ProjectMediaItem[]>('ListProjectMedia', slug),
+  deleteProjectMedia: (slug: string, filename: string) =>
+    invoke<{ deleted: string }>('DeleteProjectMedia', slug, filename),
+  fetchWordPressMedia: (wpURL: string) => invoke<WPMediaItem[]>('FetchWordPressMedia', wpURL),
+  discoverWordPressLegalPages: (wpURL: string) =>
+    invoke<WPLegalDiscoveryResult>('DiscoverWordPressLegalPages', wpURL),
+  fetchWordPressLegalPagePreview: (wpURL: string, wpSlug: string, pageId = 0) =>
+    invoke<{ page_id: number; slug: string; title: string; url: string; body_text: string }>(
+      'FetchWordPressLegalPagePreview',
+      wpURL,
+      wpSlug,
+      pageId
+    ),
   captureAppScreenshot: (slug: string, screenId: string, theme: 'light' | 'dark') =>
     invoke<ScreenshotResult>('CaptureAppScreenshot', slug, screenId, theme),
   exportStoreScreenshots: (slug: string, theme: 'light' | 'dark') =>
@@ -198,5 +221,29 @@ export const desktopAPI = {
     invoke<AndroidBuildState>('StartAndroidBuild', slug, format, debug),
   getAndroidBuildStatus: () => invoke<AndroidBuildState>('GetAndroidBuildStatus'),
   cancelAndroidBuild: () => invoke<AndroidBuildState>('CancelAndroidBuild'),
+
+  getCloudAccountStatus: (force = false) => invoke<CloudAccountStatus>('GetCloudAccountStatus', force),
+  startCloudBrowserLogin: () => invoke<CloudLoginStartResult>('StartCloudBrowserLogin'),
+  logoutCloudAccount: () => invoke<CloudAccountStatus>('LogoutCloudAccount'),
+  startCloudBuild: (slug: string, platform: 'android' | 'ios', profile: 'preview' | 'production') =>
+    invoke<CloudBuildState>('StartCloudBuild', slug, platform, profile),
+  getCloudBuildStatus: () => invoke<CloudBuildState>('GetCloudBuildStatus'),
+  refreshCloudBuildStatus: () => invoke<CloudBuildState>('RefreshCloudBuildStatus'),
+  cancelCloudBuild: () => invoke<CloudBuildState>('CancelCloudBuild'),
+  openCloudSigningSetup: (slug: string, platform: 'android' | 'ios', profile: 'preview' | 'production') =>
+    invoke<CloudSigningSetupResult>('OpenCloudSigningSetup', slug, platform, profile),
+
+  saveTemplate: (params: {
+    app_slug: string;
+    name: string;
+    description?: string;
+    category?: string;
+    overwrite_slug?: string;
+  }) => invoke<CustomTemplateMeta>('SaveTemplate', params),
+  listTemplates: () => invoke<CustomTemplateMeta[]>('ListTemplates'),
+  deleteTemplate: (slug: string) => invoke<{ deleted: string }>('DeleteTemplate', slug),
+  exportTemplateFile: (slug: string) => invoke<TemplateExportResult>('ExportTemplateFile', slug),
+  importTemplateFile: () => invoke<CustomTemplateMeta & { cancelled?: boolean }>('ImportTemplateFile'),
+
   signalBenchViewReady: (view: string) => invoke<{ signaled: boolean }>('SignalBenchViewReady', view)
 };

@@ -42,13 +42,15 @@ import {
 } from "../../core/api/storeApi";
 import { parseHtmlToGutenbergNodes } from "../../core/utils/gutenbergParser";
 import { estimateReadingMinutes, stripHtml } from "../../core/utils/html";
+import { resolveDeepLinkTargetAsync } from "../../core/utils/deepLinks";
 import { shareContent } from "../../core/utils/share";
-import { cacheArticleOffline, getCachedArticle } from "../../core/storage/offlineReader";
+import { cacheArticleOffline, getCachedArticle, hydrateOfflineArticles } from "../../core/storage/offlineReader";
 
 export default function PostDetailRoute() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const postId = parseInt(id || "0", 10) || 0;
+  const rawId = String(id || "").trim();
+  const numericId = /^\d+$/.test(rawId) ? parseInt(rawId, 10) : 0;
   const tokens = useThemeTokens();
   const { isLoggedIn, profile, lang } = useStore();
   const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)": "rgba(15,23,42,0.1)";
@@ -71,80 +73,110 @@ export default function PostDetailRoute() {
 
   useEffect(() => {
     let active = true;
-    if (postId <= 0) {
-      setLoading(false);
-      return;
-    }
-    const cached = getCachedArticle(String(postId));
-    if (isOfflineSource()) {
-      if (cached) {
-        setPost({
-          id: postId,
-          date: cached.savedAt,
-          title: { rendered: cached.title },
-          excerpt: { rendered: cached.excerpt },
-          content: { rendered: cached.body },
-        });
-        setSavedOffline(true);
-      }
+    if (!rawId) {
       setLoading(false);
       return;
     }
     setLoading(true);
     setError("");
-    void getBlockedAuthors().then((list) => {
-      if (active) setBlockedAuthors(list);
-    });
-    void fetchWordPressPost(postId, lang)
-.then(async (p) => {
+    void (async () => {
+      try {
+        await hydrateOfflineArticles();
         if (!active) return;
-        setPost(p);
-        setSavedOffline(Boolean(getCachedArticle(String(p.id))));
 
-        const [relRes, cmtRes] = await Promise.all([
-          fetchWordPressPostsPage({
-            perPage: 4,
-            category: p.categories?.[0],
-            exclude: [p.id],
-            lang,
-          }).catch(() => ({ items: [] as WordPressPost[] })),
-          fetchPostComments(p.id, 0, 1, 20).catch(() => ({ items: [] as WordPressComment[] })),
-        ]);
-        if (!active) return;
-        setRelated(relRes.items.filter((r) => r.id !== p.id));
-        setComments(cmtRes.items);
-
-        // Fetch nested replies for top-level comments
-        for (const c of cmtRes.items.slice(0, 10)) {
-          const rep = await fetchPostComments(p.id, c.id, 1, 10).catch(() => ({ items: [] as WordPressComment[] }));
-          if (active && rep.items.length > 0) {
-            setRepliesMap((prev) => ({...prev, [c.id]: rep.items }));
+        let targetId = numericId;
+        if (targetId <= 0 && !isOfflineSource()) {
+          const resolved = await resolveDeepLinkTargetAsync("/post/" + rawId);
+          if (resolved && resolved.kind === "post" && resolved.id > 0) {
+            targetId = resolved.id;
           }
         }
-      })
-.catch((err) => {
         if (!active) return;
-        if (cached) {
-          setPost({
-            id: postId,
-            date: cached.savedAt,
-            title: { rendered: cached.title },
-            excerpt: { rendered: cached.excerpt },
-            content: { rendered: cached.body },
-          });
-          setSavedOffline(true);
-        } else {
-          setError(err instanceof Error ? err.message: "Could not load article.");
+
+        const cached = targetId > 0 ? getCachedArticle(String(targetId)) : getCachedArticle(rawId);
+        if (isOfflineSource()) {
+          if (cached) {
+            setPost({
+              id: targetId || parseInt(cached.id, 10) || 0,
+              date: cached.savedAt,
+              title: { rendered: cached.title },
+              excerpt: { rendered: cached.excerpt },
+              content: { rendered: cached.body },
+            });
+            setSavedOffline(true);
+          }
+          return;
         }
-      })
-.finally(() => {
+        if (targetId <= 0) {
+          if (cached) {
+            setPost({
+              id: parseInt(cached.id, 10) || 0,
+              date: cached.savedAt,
+              title: { rendered: cached.title },
+              excerpt: { rendered: cached.excerpt },
+              content: { rendered: cached.body },
+            });
+            setSavedOffline(true);
+          } else {
+            setError("Could not resolve article link.");
+          }
+          return;
+        }
+
+        void getBlockedAuthors().then((list) => {
+          if (active) setBlockedAuthors(list);
+        });
+
+        try {
+          const p = await fetchWordPressPost(targetId, lang);
+          if (!active) return;
+          setPost(p);
+          setSavedOffline(Boolean(getCachedArticle(String(p.id))));
+
+          const [relRes, cmtRes] = await Promise.all([
+            fetchWordPressPostsPage({
+              perPage: 4,
+              category: p.categories?.[0],
+              exclude: [p.id],
+              lang,
+            }).catch(() => ({ items: [] as WordPressPost[] })),
+            fetchPostComments(p.id, 0, 1, 20).catch(() => ({ items: [] as WordPressComment[] })),
+          ]);
+          if (!active) return;
+          setRelated(relRes.items.filter((r) => r.id !== p.id));
+          setComments(cmtRes.items);
+
+          // Fetch nested replies for top-level comments
+          for (const c of cmtRes.items.slice(0, 10)) {
+            const rep = await fetchPostComments(p.id, c.id, 1, 10).catch(() => ({ items: [] as WordPressComment[] }));
+            if (active && rep.items.length > 0) {
+              setRepliesMap((prev) => ({ ...prev, [c.id]: rep.items }));
+            }
+          }
+        } catch (err) {
+          if (!active) return;
+          if (cached) {
+            setPost({
+              id: targetId,
+              date: cached.savedAt,
+              title: { rendered: cached.title },
+              excerpt: { rendered: cached.excerpt },
+              content: { rendered: cached.body },
+            });
+            setSavedOffline(true);
+          } else {
+            setError(err instanceof Error ? err.message : "Could not load article.");
+          }
+        }
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    })();
 
     return () => {
       active = false;
     };
-  }, [postId, lang, retryTick]);
+  }, [rawId, numericId, lang, retryTick]);
 
   const rawHtml = post?.content?.rendered || post?.excerpt?.rendered || "";
   const nodes = useMemo(() => parseHtmlToGutenbergNodes(rawHtml), [rawHtml]);
@@ -216,7 +248,7 @@ export default function PostDetailRoute() {
               onPress={() => setRetryTick((t) => t + 1)}
               style={{ backgroundColor: tokens.accent, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10 }}
             >
-              <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 13 }}>Retry</Text>
+              <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 13 }}>Retry</Text>
             </Pressable>
             <Pressable
               onPress={() => router.back()}
@@ -237,7 +269,7 @@ export default function PostDetailRoute() {
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: 40 }} style={{ flex: 1, backgroundColor: tokens.bg }}>
       {hero !== "" && (
-        <Image source={{ uri: hero }} recyclingKey={"art-hero-" + post.id} contentFit="cover" style={{ width: "100%%", height: 220 }} />
+        <Image source={{ uri: hero }} recyclingKey={"art-hero-" + post.id} cachePolicy="memory-disk" contentFit="cover" style={{ width: "100%%", height: 220 }} />
 )}
       <View style={{ padding: 20, gap: 14 }}>
         <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.accent }}>
@@ -373,7 +405,7 @@ export default function PostDetailRoute() {
               onPress={() => void handleSubmitComment()}
               style={{ backgroundColor: tokens.accent, paddingVertical: 11, borderRadius: 10, borderCurve: "continuous", alignItems: "center" }}
             >
-              <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 13.5 }}>
+              <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 13.5 }}>
                 {submittingComment ? "Posting...": "Post Comment"}
               </Text>
             </Pressable>
@@ -391,9 +423,10 @@ func buildGutenbergRendererTSX() string {
 // Supports paragraph, heading, image, 2-col gallery, quote, list, stacked columns, buttons,
 // group, details, code, sticky-header table, embeds, A-/A+ font scaling, and 'use dom' escape hatch.
 import React, { useState } from "react";
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
+import { pickContrastInk } from "../../hooks/useThemeTokens";
 
 export type GutenbergBlockKind =
   | "paragraph"
@@ -426,6 +459,7 @@ export interface GutenbergNode {
   rows?: string[][];
   summary?: string;
   label?: string;
+  url?: string;
   accent?: string;
 }
 
@@ -550,9 +584,15 @@ export function GutenbergRenderer({ nodes, accentHex = "#0284C7", dark = false }
             return (
               <Pressable
                 key={node.id}
+                onPress={() => {
+                  const targetUrl = node.url || "";
+                  if (targetUrl && /^https?:\/\//i.test(targetUrl)) {
+                    void Linking.openURL(targetUrl).catch(() => {});
+                  }
+                }}
                 style={{ backgroundColor: accentHex, borderRadius: 12, borderCurve: "continuous", paddingVertical: 11, paddingHorizontal: 16, alignSelf: "flex-start" }}
               >
-                <Text style={{ color: "#FFFFFF", fontWeight: "600", fontSize: 14 * fontScale }}>{node.label || node.text || "Continue"}</Text>
+                <Text style={{ color: pickContrastInk(accentHex), fontWeight: "600", fontSize: 14 * fontScale }}>{node.label || node.text || "Continue"}</Text>
               </Pressable>
             );
           case "separator":
@@ -562,8 +602,8 @@ export function GutenbergRenderer({ nodes, accentHex = "#0284C7", dark = false }
               <Pressable
                 key={node.id}
                 onPress={() => {
-                  if (node.text && node.text.startsWith("http")) {
-                    void WebBrowser.openBrowserAsync(node.text);
+                  if (node.text && /^https?:\/\//i.test(node.text)) {
+                    void WebBrowser.openBrowserAsync(node.text).catch(() => {});
                   }
                 }}
                 style={{ backgroundColor: surface, borderWidth: 1, borderColor: border, borderRadius: 14, borderCurve: "continuous", padding: 14, gap: 4 }}
@@ -617,25 +657,34 @@ export interface CachedArticle {
 
 const memoryCache = new Map<string, CachedArticle>();
 let hydrated = false;
+let hydrationPromise: Promise<CachedArticle[]> | null = null;
 
 export async function hydrateOfflineArticles(): Promise<CachedArticle[]> {
-  if (!hydrated) {
-    hydrated = true;
-    try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const list = JSON.parse(raw) as CachedArticle[];
-        if (Array.isArray(list)) {
-          for (const item of list) {
-            if (item && item.id) memoryCache.set(String(item.id), item);
+  if (hydrated) {
+    return listCachedArticles();
+  }
+  if (!hydrationPromise) {
+    hydrationPromise = (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const list = JSON.parse(raw) as CachedArticle[];
+          if (Array.isArray(list)) {
+            for (const item of list) {
+              if (item && item.id) memoryCache.set(String(item.id), item);
+            }
           }
         }
+      } catch {
+        // Ignore corrupt storage
+      } finally {
+        hydrated = true;
+        hydrationPromise = null;
       }
-    } catch {
-      // Ignore corrupt storage
-    }
+      return listCachedArticles();
+    })();
   }
-  return listCachedArticles();
+  return hydrationPromise;
 }
 
 async function persistCache(): Promise<void> {

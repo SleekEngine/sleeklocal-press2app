@@ -1,0 +1,1 @@
+var e=new URL(`modern-shop-CkDifm_m.jpg`,import.meta.url).href;export{e as default};

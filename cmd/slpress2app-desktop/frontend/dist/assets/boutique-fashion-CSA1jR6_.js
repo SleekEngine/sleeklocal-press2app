@@ -1,0 +1,1 @@
+var e=new URL(`boutique-fashion-BdAYwQ-h.jpg`,import.meta.url).href;export{e as default};

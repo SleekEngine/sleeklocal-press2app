@@ -16,12 +16,13 @@ import (
 )
 
 // AgentInstructions provides concise guidance to connected AI coding editors.
-const AgentInstructions = `You are connected to SleekLocal Press2App — an offline-first WordPress-to-Native-Mobile app studio.
+const AgentInstructions = `You are connected to SleekLocal Press2App — an offline-first WordPress-to-Native-Mobile app studio (Expo SDK 58).
 Rules:
 1. Never embed or request WooCommerce Admin API secrets (ck_/cs_). Press2App uses public WordPress REST (/wp-json/wp/v2) and WooCommerce Store API (/wp-json/wc/store/v1).
 2. Always respect AI Lock: if a tool returns PROTECTED_APP_BLOCKED or PROTECTED_SCREEN_BLOCKED, do not retry around it; ask the user to unlock the screen or app.
-3. Prefer wp_diagnose and wp_discover_apis before creating custom screens so bindings match the real WordPress schema.
-4. Snapshots are created automatically before mutating edits; you can also call snapshot_create or snapshot_restore at any time.`
+3. Call project_status and catalog_list (20 starter kits, 39 visual blocks, 15 presets) before proposing edits; run wp_diagnose, wp_discover_apis, and wp_legal_discover on live WordPress URLs so bindings and legal policies match real site data.
+4. Use theme_update for brand colors, gradients, surface_mood (clean|tinted|warm_paper|midnight), navigation_mode (tabs|tabs_drawer|drawer_only), tab_bar_style (6 styles), and drawer options; use tabs_update for bottom tab actions and system_screens_update for splash/welcome/auth/legal pages.
+5. Snapshots are created automatically before mutating edits; verify visual results with app_screenshot and run app_compliance_check (22 rules) before export_expo.`
 
 // RPCCaller bridges MCP tool calls to slpress2appd over its verified Windows Named Pipe.
 type RPCCaller interface {
@@ -98,6 +99,9 @@ func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) er
 	}
 
 	for scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			continue
@@ -108,6 +112,9 @@ func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) er
 				return err
 			}
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := scanner.Err(); err != nil && !errors.Is(err, io.EOF) {
 		return err
@@ -129,6 +136,9 @@ func (s *Server) HandleRaw(ctx context.Context, raw []byte) *jsonRPCResponse {
 
 	switch req.Method {
 	case "initialize":
+		if isNotification {
+			return nil
+		}
 		var initParams struct {
 			ProtocolVersion string `json:"protocolVersion"`
 		}
@@ -155,6 +165,9 @@ func (s *Server) HandleRaw(ctx context.Context, raw []byte) *jsonRPCResponse {
 		}
 		return &jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}
 	case "tools/list":
+		if isNotification {
+			return nil
+		}
 		return &jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": s.tools}}
 	case "tools/call":
 		var cp struct {
@@ -162,6 +175,9 @@ func (s *Server) HandleRaw(ctx context.Context, raw []byte) *jsonRPCResponse {
 			Arguments json.RawMessage `json:"arguments"`
 		}
 		if err := json.Unmarshal(req.Params, &cp); err != nil || cp.Name == "" {
+			if isNotification {
+				return nil
+			}
 			return &jsonRPCResponse{
 				JSONRPC: "2.0",
 				ID:      req.ID,
@@ -169,6 +185,9 @@ func (s *Server) HandleRaw(ctx context.Context, raw []byte) *jsonRPCResponse {
 			}
 		}
 		data, err := s.dispatchTool(ctx, cp.Name, cp.Arguments)
+		if isNotification {
+			return nil
+		}
 		if err != nil {
 			apiErr := ipc.AsAPIError(err)
 			errEnvelope := map[string]any{

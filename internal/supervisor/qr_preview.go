@@ -75,6 +75,7 @@ type PreviewManager struct {
 
 	sessionSeq   uint64
 	sessionJob   *Job
+	sessionDone  chan struct{}
 	proc         *ManagedProcess
 	cancel       context.CancelFunc
 	logFile      *os.File
@@ -102,7 +103,7 @@ func NewPreviewManager(paths config.Paths, exporter PreviewExporter) *PreviewMan
 			NodeVersion:     nodeVer,
 			NodeDownloadURL: NodeDownloadURL,
 			Logs:            []string{},
-			Note:            "Zero-Node Design Mode active (0 MB Metro RAM). Click Start Live Phone Preview to test on a real iPhone or Android device.",
+			Note:            "Ready when you are. Click Start Live Phone Preview to test your app on a real iPhone or Android phone over Wi-Fi.",
 		},
 	}
 }
@@ -146,8 +147,24 @@ func (pm *PreviewManager) Start(slug string, cleanCache bool) PreviewQRState {
 	defer pm.startMu.Unlock()
 
 	cleanSlug := strings.TrimSpace(slug)
-	if cleanSlug == "" {
-		cleanSlug = "app"
+	if err := config.ValidateSlug(cleanSlug); err != nil {
+		lanIP := DetectLANIP()
+		nodeOK, nodeVer := detectNodeRuntime()
+		return PreviewQRState{
+			Running:         false,
+			Slug:            cleanSlug,
+			Phase:           "error",
+			Mode:            "error",
+			LANIP:           lanIP,
+			Port:            8081,
+			ExpoURL:         fmt.Sprintf("exp://%s:8081", lanIP),
+			NodeAvailable:   nodeOK,
+			NodeVersion:     nodeVer,
+			NodeDownloadURL: NodeDownloadURL,
+			Logs:            []string{ipc.RedactString(err.Error())},
+			LastError:       ipc.RedactString(err.Error()),
+			Note:            "Select a valid app project before starting live phone preview.",
+		}
 	}
 
 	// Stop any prior preview session cleanly before starting a new one.
@@ -202,6 +219,8 @@ func (pm *PreviewManager) Start(slug string, cleanCache bool) PreviewQRState {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	pm.cancel = cancel
+	doneCh := make(chan struct{})
+	pm.sessionDone = doneCh
 
 	pm.state = PreviewQRState{
 		Running:         true,
@@ -224,7 +243,7 @@ func (pm *PreviewManager) Start(slug string, cleanCache bool) PreviewQRState {
 	snap := pm.snapshotLocked()
 	pm.mu.Unlock()
 
-	go pm.runSession(ctx, seq, cleanSlug, previewDir, metroCacheDir, lanIP, port, cleanCache)
+	go pm.runSession(ctx, seq, cleanSlug, previewDir, metroCacheDir, lanIP, port, cleanCache, doneCh)
 	return snap
 }
 
@@ -255,6 +274,8 @@ func (pm *PreviewManager) stopUnlocked() PreviewQRState {
 	pm.proc = nil
 	job := pm.sessionJob
 	pm.sessionJob = nil
+	doneCh := pm.sessionDone
+	pm.sessionDone = nil
 	lf := pm.logFile
 	pm.logFile = nil
 
@@ -263,7 +284,7 @@ func (pm *PreviewManager) stopUnlocked() PreviewQRState {
 	pm.state.Mode = "idle"
 	pm.state.PID = 0
 	pm.state.LastError = ""
-	pm.state.Note = "Stopped live phone preview. Back in Zero-Node Design Mode (0 MB Metro RAM)."
+	pm.state.Note = "Phone preview stopped cleanly."
 	pm.appendLogLocked("[press2app] Stopped live preview session (0 MB Node RAM).")
 	snap := pm.snapshotLocked()
 	pm.mu.Unlock()
@@ -274,6 +295,12 @@ func (pm *PreviewManager) stopUnlocked() PreviewQRState {
 	}
 	if job != nil {
 		_ = job.Close()
+	}
+	if doneCh != nil {
+		select {
+		case <-doneCh:
+		case <-time.After(5 * time.Second):
+		}
 	}
 	if lf != nil {
 		_ = lf.Close()
@@ -319,7 +346,8 @@ func (pm *PreviewManager) ScheduleHotSync(slug string) {
 	})
 }
 
-func (pm *PreviewManager) runSession(ctx context.Context, seq uint64, slug, previewDir, metroCacheDir, lanIP string, port int, cleanCache bool) {
+func (pm *PreviewManager) runSession(ctx context.Context, seq uint64, slug, previewDir, metroCacheDir, lanIP string, port int, cleanCache bool, doneCh chan struct{}) {
+	defer close(doneCh)
 	// 1. Clean Metro caches without deleting node_modules if requested.
 	if cleanCache {
 		for _, p := range []string{
@@ -333,9 +361,7 @@ func (pm *PreviewManager) runSession(ctx context.Context, seq uint64, slug, prev
 		pm.appendLog(seq, "[press2app] Cleared Metro &.expo caches (preserved node_modules).")
 	}
 
-	// 2. Hash existing package.json before incremental export so we skip npm install when deps didn't change!
-	prevPkgHash := hashFileSHA256(filepath.Join(previewDir, "package.json"))
-
+	// 2. Export incremental preview project before computing package.json SHA-256 stamp.
 	if pm.exporter != nil {
 		if err := pm.exporter(slug, previewDir, false); err != nil {
 			pm.failSession(seq, fmt.Sprintf("Failed to export preview workspace: %v", err))
@@ -350,8 +376,11 @@ func (pm *PreviewManager) runSession(ctx context.Context, seq uint64, slug, prev
 
 	newPkgHash := hashFileSHA256(filepath.Join(previewDir, "package.json"))
 	nodeModulesDir := filepath.Join(previewDir, "node_modules")
-	_, nmErr := os.Stat(nodeModulesDir)
-	needInstall := nmErr != nil || (prevPkgHash != "" && prevPkgHash != newPkgHash)
+	stampPath := filepath.Join(nodeModulesDir, ".press2app-pkg.sha256")
+	expoPkgPath := filepath.Join(nodeModulesDir, "expo", "package.json")
+	savedStampBytes, stampErr := os.ReadFile(stampPath)
+	_, expoErr := os.Stat(expoPkgPath)
+	needInstall := stampErr != nil || expoErr != nil || newPkgHash == "" || strings.TrimSpace(string(savedStampBytes)) != newPkgHash
 
 	pm.mu.Lock()
 	skipInstall := pm.skipInstall
@@ -401,6 +430,11 @@ func (pm *PreviewManager) runSession(ctx context.Context, seq uint64, slug, prev
 			}
 			pm.failSession(seq, fmt.Sprintf("npm install failed: %v", err))
 			return
+		}
+		// Write install completion stamp ONLY after npm install exits 0 so partial/cancelled installs always self-heal.
+		if newPkgHash != "" {
+			_ = os.MkdirAll(nodeModulesDir, 0o755)
+			_ = os.WriteFile(stampPath, []byte(newPkgHash+"\n"), 0o600)
 		}
 	} else if !skipInstall {
 		pm.appendLog(seq, "[press2app] Reusing existing node_modules (package.json unchanged).")
@@ -483,13 +517,13 @@ func (pm *PreviewManager) runSession(ctx context.Context, seq uint64, slug, prev
 		errMsg := ipc.RedactString(waitErr.Error())
 		pm.state.Phase = "error"
 		pm.state.Mode = "error"
-		pm.state.LastError = fmt.Sprintf("Metro preview exited unexpectedly: %s", errMsg)
-		pm.state.Note = "Preview stopped with an error. Inspect the log tail below or click Fix Error with AI."
+		pm.state.LastError = fmt.Sprintf("Phone preview stopped unexpectedly: %s", errMsg)
+		pm.state.Note = "Preview stopped with an error. Check the technical logs below or try restarting."
 		pm.appendLogLocked("[press2app] " + pm.state.LastError)
 	} else {
 		pm.state.Phase = "idle"
 		pm.state.Mode = "idle"
-		pm.state.Note = "Preview process exited cleanly. Back in Zero-Node Design Mode (0 MB Metro RAM)."
+		pm.state.Note = "Phone preview ended cleanly."
 	}
 }
 

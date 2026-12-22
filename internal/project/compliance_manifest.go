@@ -14,8 +14,9 @@ import (
 const (
 	// TargetExpoSDK pins Expo SDK 58 stable (matching current App Store/Play Store Expo Go and 16 KB page-size readiness).
 	TargetExpoSDK     = "58.1.4"
+	CompileAndroidAPI = 37
 	TargetAndroidAPI  = 36
-	TargetAndroidNDK  = "28.0.13004108"
+	TargetAndroidNDK  = "28.2.13676358"
 	TargetExpoDocsURL = "https://docs.expo.dev/versions/v58.0.0/"
 	MaxSkillLines     = 500
 	MaxSkillBytes     = 24000
@@ -24,20 +25,27 @@ const (
 
 // FeatureFlags summarizes active optional native modules for selective code generation.
 type FeatureFlags struct {
-	EnableTTS       bool `json:"enable_tts"`
-	EnableBarcode   bool `json:"enable_barcode"`
-	EnableBiometric bool `json:"enable_biometric"`
-	EnableUGCReport bool `json:"enable_ugc_report"`
-	EnableHaptics   bool `json:"enable_haptics"`
-	EnableSharing   bool `json:"enable_sharing"`
-	EnablePush      bool `json:"enable_push"`
-	EnableAudio     bool `json:"enable_audio"`
-	EnableFlashList bool `json:"enable_flash_list"`
-	IsDigitalGoods  bool `json:"is_digital_goods"`
-	HasCommerce     bool `json:"has_commerce"`
-	HasEditorial    bool `json:"has_editorial"`
-	HasWebEmbed     bool `json:"has_web_embed"`
-	HasDeepLinks    bool `json:"has_deep_links"`
+	EnableTTS              bool   `json:"enable_tts"`
+	EnableBarcode          bool   `json:"enable_barcode"`
+	EnableBiometric        bool   `json:"enable_biometric"`
+	EnableUGCReport        bool   `json:"enable_ugc_report"`
+	EnableHaptics          bool   `json:"enable_haptics"`
+	EnableSharing          bool   `json:"enable_sharing"`
+	EnablePush             bool   `json:"enable_push"`
+	EnableAudio            bool   `json:"enable_audio"`
+	EnableFlashList        bool   `json:"enable_flash_list"`
+	EnableGradient         bool   `json:"enable_gradient,omitempty"`
+	EnableGDPRConsent      bool   `json:"enable_gdpr_consent,omitempty"`
+	EnableCCPAOptOut       bool   `json:"enable_ccpa_opt_out,omitempty"`
+	EnableDPDPNotice       bool   `json:"enable_dpdp_notice,omitempty"`
+	EnableCrossAppTracking bool   `json:"enable_cross_app_tracking,omitempty"`
+	EffectiveATTEnabled    bool   `json:"effective_att_enabled,omitempty"`
+	AudienceAgeRating      string `json:"audience_age_rating,omitempty"`
+	IsDigitalGoods         bool   `json:"is_digital_goods"`
+	HasCommerce            bool   `json:"has_commerce"`
+	HasEditorial           bool   `json:"has_editorial"`
+	HasWebEmbed            bool   `json:"has_web_embed"`
+	HasDeepLinks           bool   `json:"has_deep_links"`
 }
 
 // ModuleEntry represents one npm dependency either included or selectively omitted.
@@ -57,12 +65,15 @@ type ModularManifest struct {
 
 // ComplianceCheckItem is a single automated 2026 Apple App Store, Google Play, or Security & Craft check.
 type ComplianceCheckItem struct {
-	ID       string `json:"id"`
-	Category string `json:"category"` // "apple" | "play" | "security"
-	Label    string `json:"label"`
-	Status   string `json:"status"` // "pass" | "warn" | "fail"
-	Detail   string `json:"detail"`
-	FixHint  string `json:"fix_hint,omitempty"`
+	ID              string `json:"id"`
+	Category        string `json:"category"` // "apple" | "play" | "legal" | "security"
+	Label           string `json:"label"`
+	Status          string `json:"status"` // "pass" | "warn" | "fail"
+	Detail          string `json:"detail"`
+	TechnicalDetail string `json:"technical_detail,omitempty"`
+	FixHint         string `json:"fix_hint,omitempty"`
+	ScreenID        string `json:"screen_id,omitempty"`
+	BlockID         string `json:"block_id,omitempty"`
 }
 
 // ComplianceReport is returned by `slpress2app compliance check`, MCP `app_compliance_check`, and 3. Publish.
@@ -81,18 +92,27 @@ type ComplianceReport struct {
 
 // ResolveFeatureFlags derives enabled native features from both PublishConfig and active screen blocks.
 func ResolveFeatureFlags(proj AppProject) FeatureFlags {
+	audience := NormalizeAudienceAgeRating(proj.Publish.AudienceAgeRating)
+	effectiveATT := proj.Publish.EnableCrossAppTracking && audience != "family_kids"
 	f := FeatureFlags{
-		EnableTTS:       proj.Publish.EnableTTS,
-		EnableBarcode:   proj.Publish.EnableBarcode,
-		EnableBiometric: proj.Publish.EnableBiometric,
-		EnableUGCReport: proj.Publish.EnableUGCReport,
-		EnableHaptics:   proj.Publish.EnableHaptics,
-		EnableSharing:   proj.Publish.EnableSharing,
-		EnablePush:      proj.Publish.EnablePush,
-		EnableAudio:     proj.Publish.EnableAudio,
-		EnableFlashList: proj.Publish.EnableFlashList,
-		IsDigitalGoods:  proj.StarterKit == "courses-lms",
-		HasDeepLinks:    strings.TrimSpace(proj.Publish.IOSTeamID) != "" || strings.TrimSpace(proj.Publish.AndroidSHA256Debug) != "" || strings.TrimSpace(proj.Publish.AndroidSHA256Release) != "",
+		EnableTTS:              proj.Publish.EnableTTS,
+		EnableBarcode:          proj.Publish.EnableBarcode,
+		EnableBiometric:        proj.Publish.EnableBiometric,
+		EnableUGCReport:        proj.Publish.EnableUGCReport,
+		EnableHaptics:          proj.Publish.EnableHaptics,
+		EnableSharing:          proj.Publish.EnableSharing,
+		EnablePush:             proj.Publish.EnablePush,
+		EnableAudio:            proj.Publish.EnableAudio,
+		EnableFlashList:        proj.Publish.EnableFlashList,
+		EnableGradient:         strings.EqualFold(strings.TrimSpace(proj.Theme.ColorStyle), "gradient") || (proj.SystemScreens != nil && strings.EqualFold(strings.TrimSpace(proj.SystemScreens.Splash.BgStyle), "gradient")),
+		EnableGDPRConsent:      proj.Publish.EnableGDPRConsent,
+		EnableCCPAOptOut:       proj.Publish.EnableCCPAOptOut,
+		EnableDPDPNotice:       proj.Publish.EnableDPDPNotice,
+		EnableCrossAppTracking: proj.Publish.EnableCrossAppTracking,
+		EffectiveATTEnabled:    effectiveATT,
+		AudienceAgeRating:      audience,
+		IsDigitalGoods:         proj.StarterKit == "courses-lms",
+		HasDeepLinks:           strings.TrimSpace(proj.Publish.IOSTeamID) != "" || strings.TrimSpace(proj.Publish.AndroidSHA256Debug) != "" || strings.TrimSpace(proj.Publish.AndroidSHA256Release) != "",
 	}
 	for _, scr := range proj.Screens {
 		for _, blk := range scr.Blocks {
@@ -220,6 +240,22 @@ func ComputeExportManifest(proj AppProject) ModularManifest {
 		deps = append(deps, ModuleEntry{Name: "@shopify/flash-list", Version: "~2.3.2", Reason: "High-FPS recycled list for large WooCommerce catalogs"})
 	} else {
 		omitted = append(omitted, ModuleEntry{Name: "@shopify/flash-list", Version: "~2.3.2", Reason: "FlashList disabled (0 bytes bundled)"})
+	}
+
+	if flags.EnableGradient {
+		deps = append(deps, ModuleEntry{Name: "expo-linear-gradient", Version: "~58.0.0", Reason: "Static linear gradient brand surfaces (omitted when Solid)"})
+	} else {
+		omitted = append(omitted, ModuleEntry{Name: "expo-linear-gradient", Version: "~58.0.0", Reason: "Solid color style active (0 gradient bytes bundled)"})
+	}
+
+	if flags.EffectiveATTEnabled {
+		deps = append(deps, ModuleEntry{Name: "expo-tracking-transparency", Version: "~58.0.0", Reason: "iOS App Tracking Transparency (ATT) guard enabled by developer"})
+	} else {
+		reason := "Cross-App Tracking OFF by default (0 ATT prompt or bytes bundled)"
+		if flags.AudienceAgeRating == "family_kids" {
+			reason = "Blocked for Family & Kids (COPPA) audience"
+		}
+		omitted = append(omitted, ModuleEntry{Name: "expo-tracking-transparency", Version: "~58.0.0", Reason: reason})
 	}
 
 	// Always omitted deprecated or monolith libraries
@@ -350,6 +386,15 @@ type exportDirComplianceScan struct {
 	reportRouteOK            bool
 	expoLinkingOK            bool
 	noDeprecatedSplashOK     bool
+	legalPrivacyRouteOK      bool
+	legalTermsRefundsOK      bool
+	legalAccessibilityOK     bool
+	gdprConsentGateOK        bool
+	attConsistencyOK         bool
+	attConsistencyDetail     string
+	eaaTouchTargetsOK        bool
+	dataSafetyMatchOK        bool
+	dataSafetyMatchDetail    string
 }
 
 func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureFlags) exportDirComplianceScan {
@@ -363,7 +408,7 @@ func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureF
 	permissionsMinimalOK := false
 	permissionsMinimalDetail := "Export app first to verify minimal permissions in app.json."
 	androidTargetAPI36OK := false
-	androidTargetDetail := "Export app first to verify compileSdkVersion & targetSdkVersion 36 in app.json."
+	androidTargetDetail := fmt.Sprintf("Export app first to verify compileSdkVersion %d & targetSdkVersion %d in app.json.", CompileAndroidAPI, TargetAndroidAPI)
 	page16KBOK := false
 	page16KBDetail := "Export app first to verify NDK r28+ 16 KB ELF alignment in app.json."
 	noBroadStorageOK := false
@@ -375,6 +420,16 @@ func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureF
 	reportRouteOK := false
 	expoLinkingOK := false
 	noDeprecatedSplashOK := false
+	legalPrivacyRouteOK := false
+	legalTermsRefundsOK := false
+	legalAccessibilityOK := false
+	gdprConsentGateOK := false
+	attConsistencyOK := false
+	attConsistencyDetail := "Export app first to verify iOS ATT configuration in app.json and package.json."
+	eaaTouchTargetsOK := false
+	dataSafetyMatchOK := false
+	dataSafetyMatchDetail := "Export app first to verify STORE-SUBMISSION-PACK.md Apple Privacy Nutrition & Play Data Safety sheet."
+	hasATTPackage := false
 
 	if hasExportDir {
 		// 1. .easignore check
@@ -385,7 +440,7 @@ func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureF
 			}
 		}
 
-		// 1b. package.json structured check (expo-linking peer dep)
+		// 1b. package.json structured check (expo-linking peer dep + ATT package presence)
 		if rawPkg, err := os.ReadFile(filepath.Join(exportDir, "package.json")); err == nil {
 			var pkgParsed struct {
 				Dependencies map[string]string `json:"dependencies"`
@@ -394,10 +449,13 @@ func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureF
 				if strings.TrimSpace(pkgParsed.Dependencies["expo-linking"]) != "" {
 					expoLinkingOK = true
 				}
+				if strings.TrimSpace(pkgParsed.Dependencies["expo-tracking-transparency"]) != "" {
+					hasATTPackage = true
+				}
 			}
 		}
 
-		// 1c. Real navigable compliance routes on disk.
+		// 1c. Real navigable compliance & legal routes on disk.
 		if rawDel, err := os.ReadFile(filepath.Join(exportDir, "src", "app", "delete-account.tsx")); err == nil {
 			if strings.Contains(string(rawDel), "DeleteAccountScreen") {
 				deleteRouteOK = true
@@ -406,6 +464,40 @@ func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureF
 		if rawRep, err := os.ReadFile(filepath.Join(exportDir, "src", "app", "report-content.tsx")); err == nil {
 			if strings.Contains(string(rawRep), "ReportCommentSheet") {
 				reportRouteOK = true
+			}
+		}
+		rawLegalDoc, errLegalDoc := os.ReadFile(filepath.Join(exportDir, "src", "core", "compliance", "LegalDocumentScreen.tsx"))
+		rawBlockRen, _ := os.ReadFile(filepath.Join(exportDir, "src", "components", "BlockRenderer.tsx"))
+		if errLegalDoc == nil {
+			if rawPriv, err := os.ReadFile(filepath.Join(exportDir, "src", "app", "legal", "privacy.tsx")); err == nil {
+				if strings.Contains(string(rawPriv), "LegalDocumentScreen") && strings.Contains(string(rawBlockRen), "/legal/privacy") {
+					legalPrivacyRouteOK = true
+				}
+			}
+			rawTerms, errT := os.ReadFile(filepath.Join(exportDir, "src", "app", "legal", "terms.tsx"))
+			rawRef, errR := os.ReadFile(filepath.Join(exportDir, "src", "app", "legal", "refunds.tsx"))
+			if errT == nil && errR == nil && strings.Contains(string(rawTerms), "LegalDocumentScreen") && strings.Contains(string(rawRef), "LegalDocumentScreen") {
+				legalTermsRefundsOK = true
+			}
+			if rawAcc, err := os.ReadFile(filepath.Join(exportDir, "src", "app", "legal", "accessibility.tsx")); err == nil {
+				if strings.Contains(string(rawAcc), "LegalDocumentScreen") {
+					legalAccessibilityOK = true
+				}
+			}
+		}
+		// 1d. GDPR ConsentGate & EAA >= 44pt touch target / accessibility checks on disk.
+		rawConsent, errCon := os.ReadFile(filepath.Join(exportDir, "src", "core", "compliance", "ConsentGate.tsx"))
+		rawLayout, errLay := os.ReadFile(filepath.Join(exportDir, "src", "app", "_layout.tsx"))
+		if errCon == nil && errLay == nil {
+			conTxt := string(rawConsent)
+			layTxt := string(rawLayout)
+			if strings.Contains(conTxt, "Essential Only") && strings.Contains(conTxt, "Accept All") &&
+				strings.Contains(layTxt, "ComplianceProvider") && strings.Contains(layTxt, "<ConsentGate") {
+				gdprConsentGateOK = true
+			}
+			if strings.Contains(conTxt, "minHeight: 46") && strings.Contains(conTxt, "allowFontScaling") &&
+				strings.Contains(string(rawLegalDoc), "minHeight: 44") && strings.Contains(string(rawLegalDoc), "accessibilityLabel") {
+				eaaTouchTargetsOK = true
 			}
 		}
 
@@ -453,7 +545,7 @@ func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureF
 					}
 					if hasUserDefaults && dataTypesOK {
 						privacyManifestOK = true
-						privacyManifestDetail = "Verified ios.privacyManifests in app.json (NSPrivacyTracking=false, required API reasons, and accurate collected data types)."
+						privacyManifestDetail = fmt.Sprintf("Verified ios.privacyManifests in app.json (NSPrivacyTracking=%t, required API reasons, and accurate collected data types).", flags.EffectiveATTEnabled)
 					} else if !hasUserDefaults {
 						privacyManifestDetail = "app.json ios.privacyManifests is missing NSPrivacyAccessedAPICategoryUserDefaults."
 					} else {
@@ -461,6 +553,35 @@ func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureF
 					}
 				} else {
 					privacyManifestDetail = "app.json is missing ios.privacyManifests (risk of Apple ITMS-91053)."
+				}
+
+				// iOS ATT Consistency check (strictly absent when tracking OFF; strictly gated when ON).
+				infoPlistForATT, _ := iosCfg["infoPlist"].(map[string]any)
+				_, hasATTDesc := infoPlistForATT["NSUserTrackingUsageDescription"]
+				rawAttGuard, _ := os.ReadFile(filepath.Join(exportDir, "src", "core", "compliance", "attGuard.ts"))
+				attGuardTxt := string(rawAttGuard)
+				nsTrackingVal := false
+				if pm, ok := iosCfg["privacyManifests"].(map[string]any); ok {
+					if v, ok := pm["NSPrivacyTracking"].(bool); ok {
+						nsTrackingVal = v
+					}
+				}
+				if !flags.EffectiveATTEnabled {
+					if !hasATTDesc && !hasATTPackage && !nsTrackingVal && !strings.Contains(attGuardTxt, "expo-tracking-transparency") {
+						attConsistencyOK = true
+						attConsistencyDetail = "Verified Cross-App Tracking OFF: zero NSUserTrackingUsageDescription, zero expo-tracking-transparency, NSPrivacyTracking=false."
+					} else {
+						attConsistencyOK = false
+						attConsistencyDetail = "Cross-App Tracking is OFF, but ATT usage string, expo-tracking-transparency, or NSPrivacyTracking=true was found."
+					}
+				} else {
+					if hasATTDesc && hasATTPackage && nsTrackingVal && strings.Contains(attGuardTxt, "requestTrackingPermissionsAsync") {
+						attConsistencyOK = true
+						attConsistencyDetail = "Verified Cross-App Tracking ON: NSUserTrackingUsageDescription, expo-tracking-transparency, NSPrivacyTracking=true, and attGuard.ts gating present."
+					} else {
+						attConsistencyOK = false
+						attConsistencyDetail = "Cross-App Tracking is ON, but app.json/package.json/attGuard.ts ATT wiring is incomplete."
+					}
 				}
 
 				// Minimal permissions check
@@ -523,11 +644,11 @@ func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureF
 						}
 					}
 				}
-				if targetSDK >= 36 && compileSDK >= 36 {
+				if targetSDK >= TargetAndroidAPI && compileSDK >= CompileAndroidAPI {
 					androidTargetAPI36OK = true
 					androidTargetDetail = fmt.Sprintf("Verified compileSdkVersion %d & targetSdkVersion %d in expo-build-properties.", compileSDK, targetSDK)
 				} else {
-					androidTargetDetail = "app.json expo-build-properties does not pin compileSdkVersion & targetSdkVersion >= 36."
+					androidTargetDetail = fmt.Sprintf("app.json expo-build-properties does not pin compileSdkVersion >= %d & targetSdkVersion >= %d.", CompileAndroidAPI, TargetAndroidAPI)
 				}
 				if strings.HasPrefix(ndkVer, "28.") || strings.HasPrefix(ndkVer, "29.") {
 					page16KBOK = true
@@ -572,9 +693,23 @@ func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureF
 			}
 		}
 
-		// 4. STORE-SUBMISSION-PACK.md check
-		if _, err := os.Stat(filepath.Join(exportDir, "STORE-SUBMISSION-PACK.md")); err == nil {
+		// 4. STORE-SUBMISSION-PACK.md check + Apple Privacy Nutrition & Google Play Data Safety match
+		if rawPack, err := os.ReadFile(filepath.Join(exportDir, "STORE-SUBMISSION-PACK.md")); err == nil {
 			submissionPackOK = true
+			packTxt := string(rawPack)
+			hasSheets := strings.Contains(packTxt, "Apple Privacy Nutrition Label") && strings.Contains(packTxt, "Google Play Data Safety Cheat-Sheet")
+			commerceOK := !flags.HasCommerce || strings.Contains(packTxt, "Purchase History")
+			pushOK := !flags.EnablePush || strings.Contains(packTxt, "Push Token")
+			cameraOK := !flags.EnableBarcode || strings.Contains(packTxt, "Camera (Barcode Scanner)")
+			bioOK := !flags.EnableBiometric || strings.Contains(packTxt, "Biometrics")
+			attSheetOK := (flags.EffectiveATTEnabled && strings.Contains(packTxt, "Yes (ATT gated)")) || (!flags.EffectiveATTEnabled && strings.Contains(packTxt, "`NSPrivacyTracking`: `false`"))
+			if hasSheets && commerceOK && pushOK && cameraOK && bioOK && attSheetOK {
+				dataSafetyMatchOK = true
+				dataSafetyMatchDetail = "Verified STORE-SUBMISSION-PACK.md Apple Privacy Nutrition Label & Google Play Data Safety answers match enabled modules."
+			} else {
+				dataSafetyMatchOK = false
+				dataSafetyMatchDetail = "STORE-SUBMISSION-PACK.md Privacy Nutrition / Data Safety cheat-sheet is missing or out of sync with enabled modules."
+			}
 		}
 
 		// 5. AGENTS.md & 4 skills strictly <= 500 lines and <= 24,000 bytes
@@ -632,7 +767,7 @@ func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureF
 				return nil
 			}
 			txt := string(b)
-			if ipc.ContainsWooAdminSecret(txt) {
+			if ipc.ContainsAnySecret(txt) {
 				exportedSecretFound = true
 			}
 			if ext == ".ts" || ext == ".tsx" || p == filepath.Join(exportDir, "package.json") {
@@ -672,5 +807,14 @@ func scanExportDirCompliance(exportDir string, hasExportDir bool, flags FeatureF
 		reportRouteOK:            reportRouteOK,
 		expoLinkingOK:            expoLinkingOK,
 		noDeprecatedSplashOK:     noDeprecatedSplashOK,
+		legalPrivacyRouteOK:      legalPrivacyRouteOK,
+		legalTermsRefundsOK:      legalTermsRefundsOK,
+		legalAccessibilityOK:     legalAccessibilityOK,
+		gdprConsentGateOK:        gdprConsentGateOK,
+		attConsistencyOK:         attConsistencyOK,
+		attConsistencyDetail:     attConsistencyDetail,
+		eaaTouchTargetsOK:        eaaTouchTargetsOK,
+		dataSafetyMatchOK:        dataSafetyMatchOK,
+		dataSafetyMatchDetail:    dataSafetyMatchDetail,
 	}
 }

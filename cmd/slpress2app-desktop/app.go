@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -77,6 +78,10 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) domReady(ctx context.Context) {
 	ApplyFramelessWindowPolish("SleekLocal Press2App")
 	SyncWindowThemeChrome("SleekLocal Press2App", a.isDarkTheme())
+	go func() {
+		time.Sleep(1800 * time.Millisecond)
+		debug.FreeOSMemory()
+	}()
 }
 
 func (a *App) shutdown(ctx context.Context) {
@@ -146,7 +151,7 @@ func ensureDaemonRunning(workDir string) error {
 
 	daemonExe := findSiblingBinary("slpress2appd.exe")
 	if daemonExe == "" {
-		return ipc.NewError(ipc.CodeRuntimeMissing, "Background service slpress2appd.exe was not found.", "Keep slpress2app.exe, slpress2appd.exe, and slpress2app-desktop.exe in the same folder.", false)
+		return ipc.NewError(ipc.CodeRuntimeMissing, "A required Press2App background program file is missing.", "Keep all Press2App program files in the same folder or reinstall Press2App.", false)
 	}
 	cmd := exec.Command(daemonExe, "serve", "--tray")
 	cmd.Dir = workDir
@@ -174,7 +179,7 @@ func ensureDaemonRunning(workDir string) error {
 		}
 		time.Sleep(120 * time.Millisecond)
 	}
-	return ipc.NewError(ipc.CodeDaemonUnreachable, "Press2App background service did not start in time.", "Retry launching SleekLocal Press2App.", true)
+	return ipc.NewError(ipc.CodeDaemonUnreachable, "Press2App background helper did not start in time.", "Close and reopen SleekLocal Press2App.", true)
 }
 
 func (a *App) pipeOpts() ipc.ClientOptions {
@@ -592,18 +597,18 @@ func (a *App) validateStagedInstallerPath(stagedPath string) (string, error) {
 	expected := a.lastVerifiedStagePath
 	a.stagedMu.Unlock()
 	if expected == "" || !strings.EqualFold(filepath.Clean(expected), cleanPath) {
-		return "", ipc.NewError(ipc.CodeSignatureInvalid, "Refusing to launch unverified installer path.", "Run Download & Verify Update first so Minisign + SHA-256 verification completes.", false)
+		return "", ipc.NewError(ipc.CodeSignatureInvalid, "Please download and verify this update before installing it.", "Click Download & Verify Update first.", false)
 	}
 	updatesDir := filepath.Join(a.paths.TmpDir, "updates")
 	if !isWithinDir(a.paths.TmpDownloads, cleanPath) && !isWithinDir(updatesDir, cleanPath) {
-		return "", ipc.NewError(ipc.CodeSignatureInvalid, "Staged installer path is outside the trusted staging directory.", "", false)
+		return "", ipc.NewError(ipc.CodeSignatureInvalid, "Update file could not be verified safely.", "", false)
 	}
 	if !strings.HasSuffix(strings.ToLower(cleanPath), ".exe") {
-		return "", ipc.NewError(ipc.CodeInvalidArgument, "Only verified.exe installers can be launched.", "", false)
+		return "", ipc.NewError(ipc.CodeInvalidArgument, "Only verified .exe installers can be launched.", "", false)
 	}
 	resolved, err := filepath.EvalSymlinks(cleanPath)
 	if err != nil {
-		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Verified installer not found: %v", err), "", false)
+		return "", ipc.NewError(ipc.CodeInvalidArgument, "The verified update installer could not be found. Please download it again.", "", false)
 	}
 	resolvedDownloads := a.paths.TmpDownloads
 	if rd, rErr := filepath.EvalSymlinks(a.paths.TmpDownloads); rErr == nil {
@@ -614,11 +619,11 @@ func (a *App) validateStagedInstallerPath(stagedPath string) (string, error) {
 		resolvedUpdates = ru
 	}
 	if !isWithinDir(resolvedDownloads, resolved) && !isWithinDir(resolvedUpdates, resolved) {
-		return "", ipc.NewError(ipc.CodeSignatureInvalid, "Symlink escape detected in staged installer path.", "", false)
+		return "", ipc.NewError(ipc.CodeSignatureInvalid, "Update file could not be verified safely.", "", false)
 	}
 	fi, err := os.Stat(resolved)
 	if err != nil || fi.IsDir() {
-		return "", ipc.NewError(ipc.CodeInvalidArgument, "Verified installer must be a regular executable file.", "", false)
+		return "", ipc.NewError(ipc.CodeInvalidArgument, "The verified update file must be a valid Windows installer.", "", false)
 	}
 	return resolved, nil
 }
@@ -755,10 +760,10 @@ func (a *App) GetPressDualStatus() UIResult {
 
 func (a *App) PickAndSetCustomIcon(slug string) UIResult {
 	if a.ctx == nil {
-		return errResult(ipc.NewError(ipc.CodeInternalError, "Desktop window context is not ready.", "", false))
+		return errResult(ipc.NewError(ipc.CodeInternalError, "App window is still loading. Please try again in a moment.", "", false))
 	}
 	picked, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: "Select App Icon (.png or.jpg — 1024×1024 recommended)",
+		Title: "Select App Icon (.png or .jpg — 1024×1024 recommended)",
 		Filters: []runtime.FileFilter{
 			{DisplayName: "App Icon Images (*.png, *.jpg, *.jpeg)", Pattern: "*.png;*.jpg;*.jpeg"},
 		},
@@ -795,6 +800,79 @@ func (a *App) ClearCustomIcon(slug string) UIResult {
 	return okResult(res)
 }
 
+func (a *App) PickAndImportProjectMedia(slug string) UIResult {
+	if a.ctx == nil {
+		return errResult(ipc.NewError(ipc.CodeInternalError, "App window is still loading. Please try again in a moment.", "", false))
+	}
+	picked, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Choose Photo (.png, .jpg, or .webp — under 4 MB)",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "Images (*.png, *.jpg, *.jpeg, *.webp)", Pattern: "*.png;*.jpg;*.jpeg;*.webp"},
+		},
+	})
+	if err != nil {
+		return errResult(err)
+	}
+	if strings.TrimSpace(picked) == "" {
+		return okResult(map[string]any{"cancelled": true})
+	}
+	var res any
+	if err := a.callRPC(15*time.Second, ipc.OpAppMediaImport, ipc.AppMediaImportParams{
+		Slug:       slug,
+		SourcePath: picked,
+	}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) ListProjectMedia(slug string) UIResult {
+	var res any
+	if err := a.callRPC(10*time.Second, ipc.OpAppMediaList, ipc.AppSlugParams{Slug: slug}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) DeleteProjectMedia(slug, filename string) UIResult {
+	var res any
+	if err := a.callRPC(10*time.Second, ipc.OpAppMediaDelete, ipc.AppMediaDeleteParams{
+		Slug:     slug,
+		Filename: filename,
+	}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) FetchWordPressMedia(wpURL string) UIResult {
+	var res any
+	if err := a.callRPC(15*time.Second, ipc.OpWPMediaList, ipc.WPURLParams{URL: wpURL}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) DiscoverWordPressLegalPages(wpURL string) UIResult {
+	var res any
+	if err := a.callRPC(15*time.Second, ipc.OpWPLegalDiscover, ipc.WPURLParams{URL: wpURL}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) FetchWordPressLegalPagePreview(wpURL, wpSlug string, pageID int) UIResult {
+	var res any
+	if err := a.callRPC(15*time.Second, ipc.OpWPLegalPreview, ipc.WPLegalPreviewParams{
+		URL:    wpURL,
+		Slug:   wpSlug,
+		PageID: pageID,
+	}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
 func (a *App) CaptureAppScreenshot(slug, screenID, theme string) UIResult {
 	var res any
 	if err := a.callRPC(15*time.Second, ipc.OpAppScreenshot, ipc.AppScreenshotParams{
@@ -825,10 +903,10 @@ func validateVSCodeFolder(folderPath string) (string, error) {
 		return "", ipc.NewError(ipc.CodeInvalidArgument, "Export folder path is empty.", "Export the project first.", false)
 	}
 	if strings.ContainsAny(target, "&|<>%^\r\n\x00") {
-		return "", ipc.NewError(ipc.CodeInvalidArgument, "Export folder path contains unsafe shell characters.", "Use a standard folder path without &, |, <, >, %, or ^.", false)
+		return "", ipc.NewError(ipc.CodeInvalidArgument, "Export folder path contains unsupported special characters.", "Use a standard folder path without &, |, <, >, %, or ^.", false)
 	}
 	if strings.HasPrefix(target, `\\`) || strings.HasPrefix(target, `//`) {
-		return "", ipc.NewError(ipc.CodeInvalidArgument, "Refusing UNC path for Open in VS Code.", "Export to a local folder.", false)
+		return "", ipc.NewError(ipc.CodeInvalidArgument, "Network drive paths are not supported for Open in VS Code.", "Export to a local folder on this PC.", false)
 	}
 	absPath, err := filepath.Abs(target)
 	if err != nil {
@@ -932,6 +1010,153 @@ func (a *App) GetAndroidBuildStatus() UIResult {
 func (a *App) CancelAndroidBuild() UIResult {
 	var res any
 	if err := a.callRPC(15*time.Second, ipc.OpAndroidBuildCancel, nil, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+// --- Free Expo EAS Cloud Build (2-Click Browser Sign-In + 1-Click Android/iOS Cloud Builds) ---
+
+func (a *App) GetCloudAccountStatus(force bool) UIResult {
+	var res any
+	if err := a.callRPC(35*time.Second, ipc.OpCloudAccountStatus, ipc.CloudAccountStatusParams{
+		Force: force,
+	}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) StartCloudBrowserLogin() UIResult {
+	var res any
+	if err := a.callRPC(15*time.Second, ipc.OpCloudAccountLogin, nil, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) LogoutCloudAccount() UIResult {
+	var res any
+	if err := a.callRPC(20*time.Second, ipc.OpCloudAccountLogout, nil, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) StartCloudBuild(slug, platform, profile string) UIResult {
+	var res any
+	if err := a.callRPC(20*time.Second, ipc.OpCloudBuildStart, ipc.CloudBuildStartParams{
+		Slug:     slug,
+		Platform: platform,
+		Profile:  profile,
+	}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) GetCloudBuildStatus() UIResult {
+	var res any
+	if err := a.callRPC(10*time.Second, ipc.OpCloudBuildStatus, nil, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) RefreshCloudBuildStatus() UIResult {
+	var res any
+	if err := a.callRPC(30*time.Second, ipc.OpCloudBuildRefresh, nil, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) CancelCloudBuild() UIResult {
+	var res any
+	if err := a.callRPC(10*time.Second, ipc.OpCloudBuildCancel, nil, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) OpenCloudSigningSetup(slug, platform, profile string) UIResult {
+	var res any
+	if err := a.callRPC(20*time.Second, ipc.OpCloudSigningSetup, ipc.CloudSigningSetupParams{
+		Slug:     slug,
+		Platform: platform,
+		Profile:  profile,
+	}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+// --- Custom Starter Kits (My Kits — <HOME>/templates/<slug>.json & .p2akit.json) ---
+
+func (a *App) SaveTemplate(p ipc.TemplateSaveParams) UIResult {
+	var res any
+	if err := a.callRPC(15*time.Second, ipc.OpTemplateSave, p, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) ListTemplates() UIResult {
+	var res any
+	if err := a.callRPC(10*time.Second, ipc.OpTemplateList, nil, &res); err != nil {
+		return errResult(err)
+	}
+	if res == nil {
+		return okResult([]any{})
+	}
+	return okResult(res)
+}
+
+func (a *App) DeleteTemplate(slug string) UIResult {
+	var res any
+	if err := a.callRPC(10*time.Second, ipc.OpTemplateDelete, ipc.TemplateDeleteParams{Slug: slug}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) ExportTemplateFile(slug string) UIResult {
+	cleanSlug := strings.TrimSpace(slug)
+	if cleanSlug == "" {
+		return errResult(ipc.NewError(ipc.CodeInvalidArgument, "Starter kit name is empty.", "", false))
+	}
+	// Write directly to the managed <HOME>/exports/kits/<slug>.p2akit.json folder instead of opening
+	// a modal Win32 COM SaveFileDialog on the WebView2 UI thread, keeping exports deterministic and crash-free.
+	var res any
+	if err := a.callRPC(15*time.Second, ipc.OpTemplateExportFile, ipc.TemplateExportFileParams{
+		Slug:       cleanSlug,
+		OutputPath: "",
+	}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
+func (a *App) ImportTemplateFile() UIResult {
+	if a.ctx == nil {
+		return errResult(ipc.NewError(ipc.CodeInternalError, "App window is still loading. Please try again in a moment.", "", false))
+	}
+	picked, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Import Starter Kit (.p2akit.json)",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "Press2App Starter Kit (*.json)", Pattern: "*.json"},
+		},
+	})
+	if err != nil {
+		return errResult(err)
+	}
+	if strings.TrimSpace(picked) == "" {
+		return okResult(map[string]any{"cancelled": true})
+	}
+	var res any
+	if err := a.callRPC(15*time.Second, ipc.OpTemplateImportFile, ipc.TemplateImportFileParams{
+		SourcePath: picked,
+	}, &res); err != nil {
 		return errResult(err)
 	}
 	return okResult(res)

@@ -3,12 +3,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -61,8 +64,8 @@ func (s *daemonServer) handleSystemRPC(ctx context.Context, callerPID uint32, re
 
 	case ipc.OpConfigThemeSet:
 		var p ipc.ConfigThemeParams
-		if err := json.Unmarshal(req.Params, &p); err != nil {
-			return nil, ipc.NewError(ipc.CodeInvalidArgument, err.Error(), "", false)
+		if err := decodeRPCParams(req.Params, &p); err != nil {
+			return nil, err
 		}
 		norm, ok := config.NormalizeTheme(p.Theme)
 		if !ok {
@@ -88,8 +91,8 @@ func (s *daemonServer) handleSystemRPC(ctx context.Context, callerPID uint32, re
 
 	case ipc.OpConfigCustomDevicesSave:
 		var p ipc.CustomDevicesSaveParams
-		if err := json.Unmarshal(req.Params, &p); err != nil {
-			return nil, ipc.NewError(ipc.CodeInvalidArgument, err.Error(), "", false)
+		if err := decodeRPCParams(req.Params, &p); err != nil {
+			return nil, err
 		}
 		clean := config.SanitizeCustomDevices(p.Devices)
 		s.mu.Lock()
@@ -109,6 +112,9 @@ func (s *daemonServer) handleSystemRPC(ctx context.Context, callerPID uint32, re
 		if err := s.vault.Set(p.Provider, p.Value); err != nil {
 			return nil, err
 		}
+		if strings.EqualFold(strings.TrimSpace(p.Provider), "expo_token") && s.cloud != nil {
+			s.cloud.InvalidateAccountCache()
+		}
 		_ = s.store.RecordAudit(ctx, "user", "secret.set", "", "provider="+p.Provider)
 		return s.vault.Status()
 
@@ -119,6 +125,9 @@ func (s *daemonServer) handleSystemRPC(ctx context.Context, callerPID uint32, re
 		}
 		if err := s.vault.Delete(p.Provider); err != nil {
 			return nil, err
+		}
+		if strings.EqualFold(strings.TrimSpace(p.Provider), "expo_token") && s.cloud != nil {
+			s.cloud.InvalidateAccountCache()
 		}
 		return s.vault.Status()
 
@@ -157,13 +166,47 @@ func (s *daemonServer) handleSystemRPC(ctx context.Context, callerPID uint32, re
 		u := strings.TrimSpace(p.URL)
 		if u == "" || strings.HasPrefix(u, "offline://") || strings.HasPrefix(u, "sample:") {
 			kit := strings.TrimPrefix(u, "sample:")
+			if strings.HasPrefix(kit, "custom:") {
+				tplSlug := strings.TrimPrefix(kit, "custom:")
+				if tpl, tplErr := s.projects.LoadTemplate(tplSlug); tplErr == nil {
+					kit = tpl.ResolvedSampleKit()
+				}
+			}
 			return wpbridge.SamplePreviewData(kit), nil
 		}
-		res, err := wpbridge.FetchPreviewData(ctx, u)
+		fallbackKit := strings.TrimSpace(p.StarterKit)
+		if strings.HasPrefix(fallbackKit, "custom:") {
+			tplSlug := strings.TrimPrefix(fallbackKit, "custom:")
+			if tpl, tplErr := s.projects.LoadTemplate(tplSlug); tplErr == nil {
+				fallbackKit = tpl.ResolvedSampleKit()
+			}
+		}
+		res, err := wpbridge.FetchPreviewData(ctx, u, fallbackKit)
 		if err == nil && res.Live {
 			s.projects.SavePreviewCacheForURL(u, res)
 		}
 		return res, err
+
+	case ipc.OpWPMediaList:
+		var p ipc.WPURLParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		return wpbridge.FetchWordPressMedia(ctx, p.URL)
+
+	case ipc.OpWPLegalDiscover:
+		var p ipc.WPURLParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		return wpbridge.DiscoverWordPressLegalPages(ctx, p.URL)
+
+	case ipc.OpWPLegalPreview:
+		var p ipc.WPLegalPreviewParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		return wpbridge.FetchWordPressLegalPagePreview(ctx, p.URL, p.Slug, p.PageID)
 
 
 	case ipc.OpAppLogs:
@@ -171,7 +214,7 @@ func (s *daemonServer) handleSystemRPC(ctx context.Context, callerPID uint32, re
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, err
 		}
-		return s.collectAppLogs(p), nil
+		return s.collectAppLogs(ctx, p)
 
 	case ipc.OpProjectStatus:
 		return s.buildProjectStatus(ctx), nil
@@ -243,8 +286,8 @@ func (s *daemonServer) handleSystemRPC(ctx context.Context, callerPID uint32, re
 
 	case ipc.OpUpdateChannelSet:
 		var p ipc.UpdateChannelSetParams
-		if err := json.Unmarshal(req.Params, &p); err != nil {
-			return nil, ipc.NewError(ipc.CodeInvalidArgument, err.Error(), "", false)
+		if err := decodeRPCParams(req.Params, &p); err != nil {
+			return nil, err
 		}
 		norm, ok := config.NormalizeUpdateChannel(p.Channel)
 		if !ok {
@@ -293,24 +336,58 @@ func (s *daemonServer) handleSystemRPC(ctx context.Context, callerPID uint32, re
 	}
 }
 
+// allowLocalhostReleaseURLInTest gates http://localhost and http://127.0.0.1 release URLs
+// strictly for unit tests; production builds only accept official GitHub release URLs.
+var allowLocalhostReleaseURLInTest bool
+
 func isAllowedReleaseURL(raw string) bool {
-	u, err := url.Parse(strings.TrimSpace(raw))
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	lowerRaw := strings.ToLower(trimmed)
+	if strings.Contains(lowerRaw, "..") || strings.Contains(lowerRaw, "%2e") || strings.Contains(lowerRaw, `\`) {
+		return false
+	}
+	u, err := url.Parse(trimmed)
 	if err != nil || u == nil || u.User != nil {
 		return false
 	}
 	scheme := strings.ToLower(u.Scheme)
 	host := strings.ToLower(u.Hostname())
 	if scheme == "https" && host == "github.com" {
-		return u.Path == "/SleekEngine/sleeklocal-press2app" ||
-			strings.HasPrefix(u.Path, "/SleekEngine/sleeklocal-press2app/")
+		cleaned := path.Clean(u.Path)
+		return cleaned == "/SleekEngine/sleeklocal-press2app" ||
+			strings.HasPrefix(cleaned, "/SleekEngine/sleeklocal-press2app/")
 	}
-	if scheme == "http" && (host == "127.0.0.1" || host == "localhost") {
+	if allowLocalhostReleaseURLInTest && scheme == "http" && (host == "127.0.0.1" || host == "localhost") {
 		return true
 	}
 	return false
 }
 
-func (s *daemonServer) collectAppLogs(p ipc.AppLogsParams) map[string]any {
+const maxLogTailReadBytes int64 = 256 * 1024
+
+func isPathWithinDir(baseDir, targetPath string) bool {
+	absBase, err1 := filepath.Abs(baseDir)
+	absTarget, err2 := filepath.Abs(targetPath)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	rel, err := filepath.Rel(filepath.Clean(absBase), filepath.Clean(absTarget))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return false
+	}
+	return true
+}
+
+func (s *daemonServer) collectAppLogs(ctx context.Context, p ipc.AppLogsParams) (map[string]any, error) {
+	cleanSlug := strings.TrimSpace(p.Slug)
+	if cleanSlug != "" {
+		if err := config.ValidateSlug(cleanSlug); err != nil {
+			return nil, err
+		}
+	}
 	maxLines := p.Lines
 	if maxLines <= 0 || maxLines > 300 {
 		maxLines = 40
@@ -320,19 +397,38 @@ func (s *daemonServer) collectAppLogs(p ipc.AppLogsParams) map[string]any {
 		src = "all"
 	}
 
+	previewLogPath := ""
+	if cleanSlug != "" {
+		cand := filepath.Clean(filepath.Join(s.paths.LogsDir, fmt.Sprintf("preview-%s.log", cleanSlug)))
+		if !isPathWithinDir(s.paths.LogsDir, cand) {
+			return nil, ipc.NewError(ipc.CodeInvalidArgument, "Invalid log path for app slug.", "", false)
+		}
+		previewLogPath = cand
+	}
+
 	previewLines := []string{}
 	if src == "all" || src == "preview" {
 		st := s.preview.Status()
-		if st.Slug == p.Slug && len(st.Logs) > 0 {
+		if cleanSlug != "" && st.Slug == cleanSlug && len(st.Logs) > 0 {
 			previewLines = st.Logs
-		} else if p.Slug != "" {
-			previewLogPath := filepath.Join(s.paths.LogsDir, fmt.Sprintf("preview-%s.log", p.Slug))
+		} else if previewLogPath != "" {
 			previewLines = readTailRedacted(previewLogPath, maxLines)
 		}
 	}
 	auditLines := []string{}
 	if src == "all" || src == "audit" {
-		auditLines = readTailRedacted(s.paths.AuditLog, maxLines)
+		if entries, err := s.store.ListAudit(ctx, cleanSlug, maxLines); err == nil {
+			for _, e := range entries {
+				line := fmt.Sprintf("[%s] %s %s", e.CreatedAt, e.Actor, e.Action)
+				if e.AppSlug != "" {
+					line += " " + e.AppSlug
+				}
+				if e.Detail != "" {
+					line += " — " + e.Detail
+				}
+				auditLines = append(auditLines, ipc.RedactString(line))
+			}
+		}
 	}
 
 	combined := append([]string{}, previewLines...)
@@ -345,18 +441,45 @@ func (s *daemonServer) collectAppLogs(p ipc.AppLogsParams) map[string]any {
 		combined = combined[len(combined)-maxLines:]
 	}
 	return map[string]any{
-		"slug":          p.Slug,
+		"slug":          cleanSlug,
 		"source":        src,
 		"lines":         combined,
 		"preview_lines": previewLines,
-		"log_file":      filepath.Join(s.paths.LogsDir, fmt.Sprintf("preview-%s.log", p.Slug)),
-	}
+		"audit_lines":   auditLines,
+		"log_file":      previewLogPath,
+	}, nil
 }
 
-func readTailRedacted(path string, maxLines int) []string {
-	b, err := os.ReadFile(path)
+func readTailRedacted(filePath string, maxLines int) []string {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return []string{}
+	}
+	defer f.Close()
+
+	fi, err := f.Stat()
+	if err != nil || fi.IsDir() || fi.Size() <= 0 {
+		return []string{}
+	}
+	size := fi.Size()
+	offset := int64(0)
+	if size > maxLogTailReadBytes {
+		offset = size - maxLogTailReadBytes
+	}
+	if offset > 0 {
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			return []string{}
+		}
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxLogTailReadBytes))
 	if err != nil || len(b) == 0 {
 		return []string{}
+	}
+	if offset > 0 {
+		// Drop the potentially truncated leading partial line.
+		if idx := bytes.IndexByte(b, '\n'); idx >= 0 {
+			b = b[idx+1:]
+		}
 	}
 	rawLines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
 	out := make([]string, 0, len(rawLines))
@@ -458,6 +581,6 @@ func (s *daemonServer) buildPressDualStatus(ctx context.Context) map[string]any 
 		"bridge_installed_count": bridgeInstalledCount,
 		"sites":                  siteMaps,
 		"press2app_apps_count":   len(recs),
-		"workflow_hint":          "Coordinate WordPress plugin/REST edits via `slpress mcp` and native mobile screens via `slpress2app mcp` in the same editor session.",
+		"workflow_hint":          "Coordinate WordPress site updates and mobile app pages together in your connected AI assistant.",
 	}
 }

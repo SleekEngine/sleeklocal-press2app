@@ -23,10 +23,19 @@ func TestSlugValidationAndSlugify(t *testing.T) {
 	if got := Slugify("https://My-Store.test/shop"); got != "my-store" {
 		t.Fatalf("Slugify mismatch: got %q", got)
 	}
+	for raw, want := range map[string]string{
+		"Café Élégant": "cafe-elegant",
+		"Über Shop":    "uber-shop",
+		"Crème Brûlée": "creme-brulee",
+	} {
+		if got := Slugify(raw); got != want {
+			t.Fatalf("Slugify(%q) = %q, want %q", raw, got, want)
+		}
+	}
 }
 
 // Regression test for Slugify MUST always produce a slug that passes ValidateSlug,
-// including 40+ char digit-leading inputs like the exact Phase 3 fuzz reproducer.
+// including 40+ char digit-leading inputs discovered via fuzzing.
 func TestSlugifyAlwaysPassesValidateSlug(t *testing.T) {
 	cases := []string{
 		"0000000000000000000000000000000000000000",
@@ -55,6 +64,7 @@ func TestSlugifyAlwaysPassesValidateSlug(t *testing.T) {
 }
 
 func TestHomePointerAndPaths(t *testing.T) {
+	t.Setenv("SLPRESS2APP_HOME", "")
 	tmp := t.TempDir()
 	ptrPath := filepath.Join(tmp, "home.toml")
 	old := PointerFilePathOverride

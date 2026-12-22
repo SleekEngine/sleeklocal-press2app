@@ -8,7 +8,7 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     sourcemap: false,
-    assetsInlineLimit: 8192,
+    assetsInlineLimit: 0,
     rollupOptions: {
       output: {
         manualChunks: undefined

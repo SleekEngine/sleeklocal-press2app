@@ -26,6 +26,20 @@ coverage.txt
 .env
 .env.*
 *.msi
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.key
+*.pem
+*.minisign
+*.jks
+*.keystore
+*.p12
+*.dpapi
+*.apk
+*.aab
+*.p2akit.json
 
 # OS & editor files
 .DS_Store

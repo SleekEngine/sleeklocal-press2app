@@ -187,8 +187,12 @@ function sleek_p2a_route_contact( WP_REST_Request $request ) {
  * WP-Admin moderation actions never shift onto the wrong report.
  */
 function sleek_p2a_route_ugc_report( WP_REST_Request $request ) {
-	$body        = (array) $request->get_json_params();
-	$target_type = sanitize_key( (string) ( $body['target_type'] ?? 'comment' ) );
+	$body          = (array) $request->get_json_params();
+	$allowed_types = array( 'comment', 'post', 'product', 'review', 'user', 'other' );
+	$target_type   = sanitize_key( (string) ( $body['target_type'] ?? 'comment' ) );
+	if ( ! in_array( $target_type, $allowed_types, true ) ) {
+		$target_type = 'other';
+	}
 	$target_id   = absint( $body['target_id'] ?? 0 );
 	$reason      = sanitize_textarea_field( (string) ( $body['reason'] ?? '' ) );
 	$reporter_id = sleek_p2a_get_auth_user_id();
@@ -214,7 +218,22 @@ function sleek_p2a_route_ugc_report( WP_REST_Request $request ) {
 		'status'        => 'pending',
 	);
 	if ( count( $reports ) > 200 ) {
-		$reports = array_slice( $reports, -200, null, true );
+		$pending_reports = array();
+		$closed_reports  = array();
+		foreach ( $reports as $rk => $rv ) {
+			$st = is_array( $rv ) ? (string) ( $rv['status'] ?? 'pending' ) : 'pending';
+			if ( 'resolved' === $st || 'dismissed' === $st ) {
+				$closed_reports[ $rk ] = $rv;
+			} else {
+				$pending_reports[ $rk ] = $rv;
+			}
+		}
+		if ( count( $pending_reports ) >= 200 ) {
+			$reports = array_slice( $pending_reports, -200, null, true );
+		} else {
+			$keep_closed = 200 - count( $pending_reports );
+			$reports     = array_slice( $closed_reports, -$keep_closed, null, true ) + $pending_reports;
+		}
 	}
 	update_option( 'sleek_p2a_ugc_reports', $reports, false );
 
@@ -222,5 +241,90 @@ function sleek_p2a_route_ugc_report( WP_REST_Request $request ) {
 		'reported'  => true,
 		'report_id' => $report_uuid,
 		'status'    => 'queued_for_moderation',
+	), 201 ) );
+}
+
+/**
+ * POST /wp-json/sleek/v1/comments (authenticated Bearer JWT comment creation).
+ * Avoids forwarding Bridge JWT headers to core /wp/v2/comments (which fails with rest_comment_login_required).
+ */
+function sleek_p2a_route_comments_create( WP_REST_Request $request ) {
+	$uid = sleek_p2a_get_auth_user_id();
+	if ( $uid <= 0 ) {
+		return new WP_Error( 'sleek_unauthorized', 'Unauthorized.', array( 'status' => 401 ) );
+	}
+	$user = get_user_by( 'id', $uid );
+	if ( ! $user ) {
+		return new WP_Error( 'sleek_user_missing', 'Account not found.', array( 'status' => 401 ) );
+	}
+
+	$body      = (array) $request->get_json_params();
+	$post_id   = absint( $body['post'] ?? 0 );
+	$parent_id = absint( $body['parent'] ?? 0 );
+	$content   = trim( sanitize_textarea_field( (string) ( $body['content'] ?? '' ) ) );
+
+	if ( $post_id <= 0 || '' === $content ) {
+		return new WP_Error( 'sleek_invalid_comment', 'Valid post ID and comment content are required.', array( 'status' => 400 ) );
+	}
+	if ( strlen( $content ) > 4000 ) {
+		$content = substr( $content, 0, 4000 );
+	}
+
+	$post = get_post( $post_id );
+	if ( ! $post || 'publish' !== $post->post_status || post_password_required( $post_id ) ) {
+		return new WP_Error( 'sleek_post_not_found', 'Post not found or unavailable.', array( 'status' => 404 ) );
+	}
+	if ( ! comments_open( $post_id ) ) {
+		return new WP_Error( 'sleek_comments_closed', 'Comments are closed for this post.', array( 'status' => 403 ) );
+	}
+
+	if ( $parent_id > 0 ) {
+		$parent_comment = get_comment( $parent_id );
+		if ( ! $parent_comment || (int) $parent_comment->comment_post_ID !== $post_id ) {
+			$parent_id = 0;
+		}
+	}
+
+	$author_name = '' !== trim( (string) $user->display_name ) ? (string) $user->display_name : (string) $user->user_login;
+	$commentdata = array(
+		'comment_post_ID'      => $post_id,
+		'comment_author'       => sanitize_text_field( $author_name ),
+		'comment_author_email' => sanitize_email( (string) $user->user_email ),
+		'comment_author_url'   => esc_url_raw( (string) $user->user_url ),
+		'comment_content'      => $content,
+		'comment_parent'       => $parent_id,
+		'comment_type'         => 'comment',
+		'user_id'              => $uid,
+		'comment_author_IP'    => sleek_p2a_get_client_ip(),
+		'comment_agent'        => 'SleekLocalPress2App/' . SLEEK_P2A_VERSION,
+	);
+
+	$approved = function_exists( 'wp_allow_comment' ) ? wp_allow_comment( $commentdata, true ) : 1;
+	if ( is_wp_error( $approved ) ) {
+		$err_code   = $approved->get_error_code();
+		$err_status = 'comment_duplicate' === $err_code ? 409 : ( 'comment_flood' === $err_code ? 429 : 400 );
+		return new WP_Error( $err_code, $approved->get_error_message(), array( 'status' => $err_status ) );
+	}
+	if ( 'spam' === $approved ) {
+		return new WP_Error( 'sleek_comment_rejected', 'Comment could not be accepted.', array( 'status' => 400 ) );
+	}
+	$commentdata['comment_approved'] = $approved;
+
+	$comment_id = wp_insert_comment( $commentdata );
+	if ( ! $comment_id || (int) $comment_id <= 0 ) {
+		return new WP_Error( 'sleek_comment_failed', 'Could not save comment right now.', array( 'status' => 500 ) );
+	}
+
+	$saved = get_comment( (int) $comment_id );
+	return sleek_p2a_nocache_headers( new WP_REST_Response( array(
+		'id'          => (int) $comment_id,
+		'post'        => $post_id,
+		'parent'      => $parent_id,
+		'author_name' => sleek_p2a_decode_label( $saved ? (string) $saved->comment_author : $commentdata['comment_author'] ),
+		'date'        => $saved ? (string) $saved->comment_date : gmdate( 'Y-m-d H:i:s' ),
+		'status'      => ( '1' === (string) $approved || 1 === $approved ) ? 'approved' : 'hold',
+		'content'     => array(
+			'rendered' => sleek_p2a_decode_label( wp_strip_all_tags( $saved ? (string) $saved->comment_content : $content ) ),
+		),
 	), 201 ) );
 }

@@ -5,8 +5,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/SleekEngine/sleeklocal-press2app/internal/config"
@@ -224,12 +226,16 @@ func TestFixPass5AllowlistLockAndStrictReleaseURL(t *testing.T) {
 		t.Fatalf("expected python.exe spoofed cli_user_confirmed unlock to be blocked, got %v", err)
 	}
 
-	// Strict URL parsing on OpUpdateOpenRelease: reject lookalikes, allow official GitHub releases & exact localhost.
+	// Strict URL parsing on OpUpdateOpenRelease: reject lookalikes, traversal, and localhost by default.
 	badURLs := []string{
 		"http://localhost.attacker.tld/releases",
 		"http://127.0.0.1.evil.com/x",
 		"https://github.com/SleekEngine/sleeklocal-press2app-phish/releases",
+		"https://github.com/SleekEngine/sleeklocal-press2app/../../OtherOrg/evil",
+		"https://github.com/SleekEngine/sleeklocal-press2app/%2e%2e/OtherOrg/evil",
 		"https://attacker@github.com/SleekEngine/sleeklocal-press2app/releases",
+		"http://127.0.0.1:8787/releases",
+		"http://localhost:8787/releases",
 		"javascript:alert(1)",
 	}
 	for _, u := range badURLs {
@@ -238,15 +244,231 @@ func TestFixPass5AllowlistLockAndStrictReleaseURL(t *testing.T) {
 			t.Fatalf("expected untrusted release URL %q to be rejected", u)
 		}
 	}
-	goodURLs := []string{
-		"https://github.com/SleekEngine/sleeklocal-press2app/releases/tag/v0.1.0",
-		"http://127.0.0.1:8787/releases",
-		"http://localhost:8787/releases",
+	goodProdParams, _ := json.Marshal(ipc.UpdateOpenReleaseParams{URL: "https://github.com/SleekEngine/sleeklocal-press2app/releases/tag/v0.1.0"})
+	if _, err := srv.handleRPC(ctx, 200, ipc.RPCRequest{Op: ipc.OpUpdateOpenRelease, Params: goodProdParams}); err != nil {
+		t.Fatalf("expected valid GitHub release URL to be accepted, got %v", err)
 	}
-	for _, u := range goodURLs {
+
+	// Localhost release URLs are accepted ONLY when the explicit test-only flag is enabled.
+	allowLocalhostReleaseURLInTest = true
+	defer func() { allowLocalhostReleaseURLInTest = false }()
+	for _, u := range []string{"http://127.0.0.1:8787/releases", "http://localhost:8787/releases"} {
 		p, _ := json.Marshal(ipc.UpdateOpenReleaseParams{URL: u})
 		if _, err := srv.handleRPC(ctx, 200, ipc.RPCRequest{Op: ipc.OpUpdateOpenRelease, Params: p}); err != nil {
-			t.Fatalf("expected valid release URL %q to be accepted, got %v", u, err)
+			t.Fatalf("expected test-flagged localhost URL %q to be accepted, got %v", u, err)
 		}
+	}
+}
+
+func TestDaemonTemplateRPCRoundTrip(t *testing.T) {
+	home := t.TempDir()
+	paths := config.NewPaths(home)
+	if err := paths.EnsureDirs(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadOrCreateGlobalConfig(paths.ConfigFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := state.Open(paths.StateDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	srv, err := newDaemonServer(config.HomeResolution{Home: home}, paths, cfg, store, false)
+	if err != nil {
+		t.Fatalf("newDaemonServer: %v", err)
+	}
+	defer srv.job.Close()
+
+	ctx := context.Background()
+	createParams, _ := json.Marshal(ipc.AppCreateParams{
+		Slug:       "kit-source",
+		Name:       "Kit Source",
+		StarterKit: "modern-shop",
+		SourceMode: "sample",
+	})
+	if _, err := srv.handleRPC(ctx, 0, ipc.RPCRequest{Op: ipc.OpAppCreate, Params: createParams}); err != nil {
+		t.Fatalf("app.create: %v", err)
+	}
+
+	saveParams, _ := json.Marshal(ipc.TemplateSaveParams{
+		AppSlug:     "kit-source",
+		Name:        "My Studio Kit",
+		Description: "Clean custom template",
+		Category:    "Commerce",
+	})
+	if _, err := srv.handleRPC(ctx, 0, ipc.RPCRequest{Op: ipc.OpTemplateSave, Params: saveParams}); err != nil {
+		t.Fatalf("template.save: %v", err)
+	}
+
+	if _, err := srv.handleRPC(ctx, 0, ipc.RPCRequest{Op: ipc.OpTemplateList}); err != nil {
+		t.Fatalf("template.list: %v", err)
+	}
+
+	exportPath := filepath.Join(home, "exports", "my-studio-kit.p2akit.json")
+	expParams, _ := json.Marshal(ipc.TemplateExportFileParams{Slug: "my-studio-kit", OutputPath: exportPath})
+	if _, err := srv.handleRPC(ctx, 0, ipc.RPCRequest{Op: ipc.OpTemplateExportFile, Params: expParams}); err != nil {
+		t.Fatalf("template.export_file: %v", err)
+	}
+
+	impParams, _ := json.Marshal(ipc.TemplateImportFileParams{SourcePath: exportPath})
+	if _, err := srv.handleRPC(ctx, 0, ipc.RPCRequest{Op: ipc.OpTemplateImportFile, Params: impParams}); err != nil {
+		t.Fatalf("template.import_file: %v", err)
+	}
+
+	delParams, _ := json.Marshal(ipc.TemplateDeleteParams{Slug: "my-studio-kit"})
+	if _, err := srv.handleRPC(ctx, 0, ipc.RPCRequest{Op: ipc.OpTemplateDelete, Params: delParams}); err != nil {
+		t.Fatalf("template.delete: %v", err)
+	}
+}
+
+func TestDaemonFailClosedAuthPreviewLockLogsAndAuditSQLite(t *testing.T) {
+	home := t.TempDir()
+	paths := config.NewPaths(home)
+	if err := paths.EnsureDirs(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadOrCreateGlobalConfig(paths.ConfigFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := state.Open(paths.StateDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	srv, err := newDaemonServer(config.HomeResolution{Home: home}, paths, cfg, store, false)
+	if err != nil {
+		t.Fatalf("newDaemonServer: %v", err)
+	}
+	defer srv.job.Close()
+
+	// 1. Fail-closed caller auth: callerPID == 0 MUST be untrusted; production basename-only path MUST fail when callerExeResolver == nil.
+	if srv.callerIsTrustedStudio(0) {
+		t.Fatal("expected callerPID == 0 to be untrusted")
+	}
+	if !srv.callerIsTrustedStudio(uint32(os.Getpid())) {
+		t.Fatal("expected in-process self PID to be trusted")
+	}
+	if srv.callerInSameInstallDir("slpress2app-desktop.exe") {
+		t.Fatal("expected basename-only exe check to fail closed when callerExeResolver is nil")
+	}
+
+	ctx := context.Background()
+	selfPID := uint32(os.Getpid())
+
+	// Create and AI-Lock an app using trusted selfPID.
+	createParams, _ := json.Marshal(ipc.AppCreateParams{Slug: "vault-app", Name: "Vault App", StarterKit: "modern-shop", SourceMode: "sample"})
+	if _, err := srv.handleRPC(ctx, selfPID, ipc.RPCRequest{Op: ipc.OpAppCreate, Params: createParams}); err != nil {
+		t.Fatal(err)
+	}
+	lockParams, _ := json.Marshal(ipc.AppLockParams{Slug: "vault-app", Locked: true})
+	if _, err := srv.handleRPC(ctx, selfPID, ipc.RPCRequest{Op: ipc.OpAppLock, Params: lockParams}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. callerPID == 0 trying to unlock or start preview on AI-Locked app MUST be rejected!
+	unlockParams, _ := json.Marshal(ipc.AppLockParams{Slug: "vault-app", Locked: false})
+	if _, err := srv.handleRPC(ctx, 0, ipc.RPCRequest{Op: ipc.OpAppLock, Params: unlockParams}); err == nil || ipc.AsAPIError(err).Code != ipc.CodeProtectedAppBlocked {
+		t.Fatalf("expected PROTECTED_APP_BLOCKED for callerPID=0 unlock, got %v", err)
+	}
+	prevStart, _ := json.Marshal(ipc.PreviewQRStartParams{Slug: "vault-app"})
+	if _, err := srv.handleRPC(ctx, 0, ipc.RPCRequest{Op: ipc.OpPreviewQRStart, Params: prevStart}); err == nil || ipc.AsAPIError(err).Code != ipc.CodeProtectedAppBlocked {
+		t.Fatalf("expected PROTECTED_APP_BLOCKED for untrusted preview.qr.start on locked app, got %v", err)
+	}
+	prevRestart, _ := json.Marshal(ipc.AppSlugParams{Slug: "vault-app"})
+	if _, err := srv.handleRPC(ctx, 0, ipc.RPCRequest{Op: ipc.OpPreviewQRRestart, Params: prevRestart}); err == nil || ipc.AsAPIError(err).Code != ipc.CodeProtectedAppBlocked {
+		t.Fatalf("expected PROTECTED_APP_BLOCKED for untrusted preview.qr.restart_clean on locked app, got %v", err)
+	}
+
+	// Traversal slug on OpPreviewQRStart MUST be rejected!
+	badPrev, _ := json.Marshal(ipc.PreviewQRStartParams{Slug: "../escape"})
+	if _, err := srv.handleRPC(ctx, selfPID, ipc.RPCRequest{Op: ipc.OpPreviewQRStart, Params: badPrev}); err == nil {
+		t.Fatal("expected path-traversal slug on OpPreviewQRStart to be rejected")
+	}
+
+	// 3. Corrupt screen file on AI-Locked app: untrusted OpAppDelete MUST fail closed with CodeProtectedAppBlocked!
+	screenPath := filepath.Join(paths.AppsDir, "vault-app", "screens", "home.blocks.json")
+	origScreen, err := os.ReadFile(screenPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(screenPath, []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	delParams, _ := json.Marshal(ipc.AppSlugParams{Slug: "vault-app"})
+	if _, err := srv.handleRPC(ctx, 0, ipc.RPCRequest{Op: ipc.OpAppDelete, Params: delParams}); err == nil || ipc.AsAPIError(err).Code != ipc.CodeProtectedAppBlocked {
+		t.Fatalf("expected fail-closed PROTECTED_APP_BLOCKED when deleting corrupt-screen locked app, got %v", err)
+	}
+	if err := os.WriteFile(screenPath, origScreen, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. OpAppLogs rejects path traversal slug, bounds tail read on large log files, and reads SQLite audit_log for source="audit".
+	badLogParams, _ := json.Marshal(ipc.AppLogsParams{Slug: `\..\..\Windows\WindowsUpdate`, Lines: 20})
+	if _, err := srv.handleRPC(ctx, selfPID, ipc.RPCRequest{Op: ipc.OpAppLogs, Params: badLogParams}); err == nil {
+		t.Fatal("expected traversal slug in OpAppLogs to be rejected")
+	}
+	bigLogPath := filepath.Join(paths.LogsDir, "preview-vault-app.log")
+	var bigBuf strings.Builder
+	for i := 0; i < 6000; i++ {
+		fmt.Fprintf(&bigBuf, "padding-line-%05d %s\n", i, strings.Repeat("x", 60))
+	}
+	bigBuf.WriteString("final-tail-marker token=sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345\n")
+	if err := os.WriteFile(bigLogPath, []byte(bigBuf.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logResAny, err := srv.handleRPC(ctx, selfPID, ipc.RPCRequest{
+		Op:     ipc.OpAppLogs,
+		Params: json.RawMessage(`{"slug":"vault-app","source":"preview","lines":5}`),
+	})
+	if err != nil {
+		t.Fatalf("OpAppLogs preview failed: %v", err)
+	}
+	logMap := logResAny.(map[string]any)
+	lines := logMap["lines"].([]string)
+	if len(lines) != 5 || !strings.Contains(lines[len(lines)-1], "final-tail-marker") || strings.Contains(lines[len(lines)-1], "sk-proj-") {
+		t.Fatalf("unexpected bounded redacted tail lines: %+v", lines)
+	}
+
+	auditResAny, err := srv.handleRPC(ctx, selfPID, ipc.RPCRequest{
+		Op:     ipc.OpAppLogs,
+		Params: json.RawMessage(`{"slug":"vault-app","source":"audit","lines":10}`),
+	})
+	if err != nil {
+		t.Fatalf("OpAppLogs audit failed: %v", err)
+	}
+	auditLines := auditResAny.(map[string]any)["lines"].([]string)
+	if len(auditLines) == 0 || !strings.Contains(strings.Join(auditLines, "\n"), "app.create") {
+		t.Fatalf("expected SQLite audit_log entries from OpAppLogs source=audit, got %+v", auditLines)
+	}
+
+	// 5. syncDiskProjectsToDB ignores mismatched directory names.
+	rogueDir := filepath.Join(paths.AppsDir, "renamed-rogue")
+	if err := os.MkdirAll(filepath.Join(rogueDir, "screens"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifestBytes, _ := os.ReadFile(filepath.Join(paths.AppsDir, "vault-app", "app.json"))
+	_ = os.WriteFile(filepath.Join(rogueDir, "app.json"), manifestBytes, 0o600)
+	_ = os.WriteFile(filepath.Join(rogueDir, "screens", "home.blocks.json"), origScreen, 0o600)
+	srv.syncDiskProjectsToDB(ctx)
+	if _, err := store.GetApp(ctx, "renamed-rogue"); err != state.ErrAppNotFound {
+		t.Fatalf("expected mismatched directory renamed-rogue to be ignored by syncDiskProjectsToDB, got err=%v", err)
+	}
+
+	// 6. OpSnapshotDelete removes snapshot row from SQLite too.
+	if err := store.RecordSnapshot(ctx, "snap-manual-1", "vault-app", "Manual", false, "", "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	snapFile := filepath.Join(paths.AppsDir, "vault-app", "snapshots", "snap-manual-1.json")
+	if err := os.WriteFile(snapFile, []byte(`{"meta":{"id":"snap-manual-1"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapDelParams, _ := json.Marshal(ipc.SnapshotDeleteParams{Slug: "vault-app", SnapshotID: "snap-manual-1"})
+	if _, err := srv.handleRPC(ctx, selfPID, ipc.RPCRequest{Op: ipc.OpSnapshotDelete, Params: snapDelParams}); err != nil {
+		t.Fatalf("OpSnapshotDelete: %v", err)
 	}
 }

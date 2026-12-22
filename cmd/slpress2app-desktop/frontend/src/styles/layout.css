@@ -91,10 +91,33 @@
 }
 
 .home-pill-btn.active {
-  background: var(--nav-active-bg);
-  color: var(--nav-active-fg);
+  background: var(--seg-thumb-bg);
+  color: var(--seg-thumb-fg);
   font-weight: 600;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--seg-thumb-border);
+  box-shadow: var(--seg-thumb-shadow);
+}
+
+.save-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--recessed-bg);
+  border: 1px solid var(--recessed-border);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.save-status-pill.is-saving {
+  color: var(--accent-text);
+  border-color: var(--accent-ring);
+  background: var(--accent-soft);
 }
 
 .ram-pill {
@@ -225,10 +248,11 @@
 }
 
 .step-btn.active {
-  background: var(--nav-active-bg);
-  color: var(--nav-active-fg);
+  background: var(--seg-thumb-bg);
+  color: var(--seg-thumb-fg);
   font-weight: 600;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--seg-thumb-border);
+  box-shadow: var(--seg-thumb-shadow);
 }
 
 .step-num {
@@ -243,13 +267,8 @@
   color: var(--text-muted);
 }
 
-.step-btn.active.step-num {
-  background: var(--accent);
-  color: #07131d;
-}
-
-[data-theme='light'].step-btn.active.step-num {
-  background: #0369a1;
+.step-btn.active .step-num {
+  background: var(--prim-btn-bg);
   color: #ffffff;
 }
 
@@ -483,6 +502,8 @@
   flex-direction: column;
   cursor: pointer;
   text-align: left;
+  content-visibility: auto;
+  contain-intrinsic-size: 278px;
   transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
@@ -493,7 +514,7 @@
 }
 
 .starter-stage {
-  height: 112px;
+  height: 172px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -518,7 +539,7 @@
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
 
-.starter-card:hover.starter-use-cue {
+.starter-card:hover .starter-use-cue {
   opacity: 1;
   transform: translateY(0);
 }
@@ -535,6 +556,20 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+}
+
+.app-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.app-card:hover .app-card-actions,
+.app-card:focus-within .app-card-actions,
+.app-card-actions.has-pinned {
+  opacity: 1;
 }
 
 .app-card {
@@ -568,7 +603,7 @@
   gap: 4px;
 }
 
-.app-card:hover.app-card-open-cue {
+.app-card:hover .app-card-open-cue {
   opacity: 1;
   transform: translateX(0);
 }

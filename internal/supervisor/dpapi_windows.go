@@ -106,6 +106,7 @@ var allowedProviders = map[string]bool{
 	"openai":     true,
 	"anthropic":  true,
 	"ollama_url": true,
+	"expo_token": true,
 }
 
 func normalizeProvider(p string) (string, error) {
@@ -125,7 +126,7 @@ func normalizeProvider(p string) (string, error) {
 	return "", ipc.NewError(
 		ipc.CodeInvalidArgument,
 		fmt.Sprintf("Unsupported secret provider %q.", p),
-		"Supported providers: gemini, openai, anthropic, ollama_url, or android_keystore_*:<slug>.",
+		"Supported providers: gemini, openai, anthropic, ollama_url, expo_token, or android_keystore_*:<slug>.",
 		false,
 	)
 }

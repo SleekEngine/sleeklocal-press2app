@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { desktopAPI } from '../api/bridge';
 import type { UpdateCheckResult } from '../types';
+import { computeMonogram } from '../utils/projectNaming';
 
 export type StudioStep = 'connect' | 'design' | 'publish';
 export type HomeTab = 'workspace' | 'starters' | 'mcp' | 'storage';
@@ -34,6 +35,7 @@ interface TitlebarProps {
   resolvedTheme: 'light' | 'dark';
   canUndo?: boolean;
   canRedo?: boolean;
+  saveStatus?: 'saved' | 'saving' | 'error';
   savingSnapshot?: boolean;
   onBackHome?: () => void;
   onChangeStep?: (step: StudioStep) => void;
@@ -59,6 +61,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
   resolvedTheme,
   canUndo = false,
   canRedo = false,
+  saveStatus = 'saved',
   savingSnapshot = false,
   onBackHome,
   onChangeStep,
@@ -74,7 +77,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
       { id: 'workspace', label: 'Workspace' },
       { id: 'starters', label: 'Starter Kits' },
       { id: 'mcp', label: 'AI Assistants' },
-      { id: 'storage', label: 'Storage' }
+      { id: 'storage', label: 'Settings' }
     ];
 
     return (
@@ -112,7 +115,11 @@ export const Titlebar: React.FC<TitlebarProps> = ({
               <button
                 className="update-pill"
                 onClick={onOpenUpdates}
-                title={`Update available: v${updateInfo.latest_version} (${updateInfo.channel} channel)`}
+                title={
+                  updateInfo.channel === 'beta'
+                    ? `Update available: v${updateInfo.latest_version} (Early Access)`
+                    : `Update available: v${updateInfo.latest_version}`
+                }
               >
                 <span className="update-dot" />
                 <span>Update · v{updateInfo.latest_version}</span>
@@ -120,9 +127,17 @@ export const Titlebar: React.FC<TitlebarProps> = ({
             )}
             <span
               className="ram-pill"
-              title="Total live memory across Studio UI, WebView2, and local daemon (0 MB Node.js in Design Mode)"
+              aria-label={liveRamMB > 0 ? `Memory usage: ${liveRamMB} megabytes` : 'App ready'}
+              title={
+                liveRamMB > 0
+                  ? `Active app memory: ${liveRamMB} MB (Studio + background service)`
+                  : 'Press2App background service ready'
+              }
             >
-              <span className="status-dot" />
+              <span
+                className="status-dot"
+                style={liveRamMB > 110 ? { background: 'var(--warn)', boxShadow: 'none' } : undefined}
+              />
               <span>{liveRamMB > 0 ? `${liveRamMB} MB` : 'Ready'}</span>
             </span>
 
@@ -159,7 +174,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
               <button className="win-btn" onClick={() => void desktopAPI.windowToggleMaximize()} title="Maximize" aria-label="Maximize window">
                 <Square size={11} />
               </button>
-              <button className="win-btn close" onClick={() => desktopAPI.windowClose()} title="Close (0 MB UI RAM)" aria-label="Close window">
+              <button className="win-btn close" onClick={() => desktopAPI.windowClose()} title="Close" aria-label="Close window">
                 <X size={14} />
               </button>
             </div>
@@ -194,7 +209,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
               flexShrink: 0
             }}
           >
-            {(projectName || 'AP').slice(0, 2).toUpperCase()}
+            {computeMonogram(projectName || 'App')}
           </div>
           <span
             style={{
@@ -235,12 +250,30 @@ export const Titlebar: React.FC<TitlebarProps> = ({
             <button
               className="update-pill"
               onClick={onOpenUpdates}
-              title={`Update available: v${updateInfo.latest_version} (${updateInfo.channel} channel)`}
+              title={
+                updateInfo.channel === 'beta'
+                  ? `Update available: v${updateInfo.latest_version} (Early Access)`
+                  : `Update available: v${updateInfo.latest_version}`
+              }
             >
               <span className="update-dot" />
               <span>Update · v{updateInfo.latest_version}</span>
             </button>
           )}
+          <span
+            className={`save-status-pill ${saveStatus === 'saving' ? 'is-saving' : saveStatus === 'error' ? 'is-error' : ''}`}
+            aria-live="polite"
+            title={
+              saveStatus === 'saving'
+                ? 'Saving changes automatically'
+                : saveStatus === 'error'
+                  ? 'Last save failed — click Undo or try editing again'
+                  : 'All changes saved locally'
+            }
+          >
+            <span className={`status-dot ${saveStatus === 'saving' ? 'muted' : ''}`} style={saveStatus === 'error' ? { background: 'var(--danger)' } : undefined} />
+            <span className="save-status-text">{saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Save failed' : 'Saved'}</span>
+          </span>
           <button className="btn btn-ghost btn-icon-sm" onClick={onUndo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
             <Undo2 size={13} />
           </button>
@@ -251,12 +284,12 @@ export const Titlebar: React.FC<TitlebarProps> = ({
             className="btn btn-ghost btn-icon-sm"
             onClick={onSaveSnapshot}
             disabled={savingSnapshot}
-            title="Save Snapshot"
-            aria-label="Save Snapshot"
+            title="Save Backup Point"
+            aria-label="Save Backup Point"
           >
             <Save size={13} />
           </button>
-          <button className="btn btn-sm" onClick={onOpenQR} title="Preview on real phone via Expo Go QR">
+          <button className="btn btn-sm" onClick={onOpenQR} title="Preview on your phone by scanning a QR code">
             <QrCode size={12} />
             <span>QR</span>
           </button>
@@ -288,7 +321,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
             <button className="win-btn" onClick={() => void desktopAPI.windowToggleMaximize()} title="Maximize" aria-label="Maximize window">
               <Square size={11} />
             </button>
-            <button className="win-btn close" onClick={() => desktopAPI.windowClose()} title="Close (0 MB UI RAM)" aria-label="Close window">
+            <button className="win-btn close" onClick={() => desktopAPI.windowClose()} title="Close" aria-label="Close window">
               <X size={14} />
             </button>
           </div>

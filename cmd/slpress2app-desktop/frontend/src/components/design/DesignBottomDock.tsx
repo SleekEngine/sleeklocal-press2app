@@ -2,19 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Camera,
   Check,
-  ChevronUp,
+  ChevronDown,
+  Loader2,
   Moon,
   MousePointerClick,
   Play,
   Plus,
-  QrCode,
   Search,
   Smartphone,
   Sun,
   Tablet,
-  Trash2,
-  Wifi,
-  WifiOff,
   X
 } from 'lucide-react';
 import {
@@ -28,7 +25,13 @@ import {
 export interface DesignBottomDockProps {
   playMode: boolean;
   demoMode: boolean;
+  previewLive: boolean;
+  previewSourceLabel: string;
+  previewLoading: boolean;
   phoneDark: boolean;
+  zoomMode: 'fit' | '100';
+  fitPct: number;
+  onToggleZoom: () => void;
   device: DeviceModel;
   devices: DeviceModel[];
   pickerOpen: boolean;
@@ -40,7 +43,6 @@ export interface DesignBottomDockProps {
   onSelectDevice: (deviceId: string) => void;
   onAddCustomDevice: (device: DeviceModel) => void;
   onDeleteCustomDevice: (deviceId: string) => void;
-  onOpenQRModal: () => void;
   onCaptureScreenshot: () => void;
   notify: (msg: string) => void;
 }
@@ -48,7 +50,13 @@ export interface DesignBottomDockProps {
 export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
   playMode,
   demoMode,
+  previewLive,
+  previewSourceLabel,
+  previewLoading,
   phoneDark,
+  zoomMode,
+  fitPct,
+  onToggleZoom,
   device,
   devices,
   pickerOpen,
@@ -60,7 +68,6 @@ export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
   onSelectDevice,
   onAddCustomDevice,
   onDeleteCustomDevice,
-  onOpenQRModal,
   onCaptureScreenshot,
   notify
 }) => {
@@ -118,7 +125,7 @@ export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
     setCustomName('');
     setCustomFormOpen(false);
     setPickerOpen(false);
-    notify(`Added custom device "${res.device.label}" (${res.device.width}×${res.device.height} ${res.device.unit}).`);
+    notify(`Added custom device "${res.device.label}" (${res.device.width}×${res.device.height}).`);
   };
 
   return (
@@ -218,7 +225,7 @@ export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
 )}
                         </div>
                         <div className="mono" style={{ fontSize: 10, color: 'var(--text-soft)' }}>
-                          {d.width} × {d.height} {d.unit} · {d.dpr}
+                          {d.width} × {d.height}
                         </div>
                       </div>
                     </div>
@@ -328,77 +335,112 @@ export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
         </div>
 )}
 
-      {/* Floating Frosted Bottom Canvas Capsule Dock */}
+      {/* Decluttered Top Canvas Bar: Device Picker + Zoom + Light/Dark Phone + Accurate Live/Sample Status */}
+      <div className="canvas-topbar" onClick={(e) => e.stopPropagation()}>
+        <button
+          ref={deviceTriggerRef}
+          type="button"
+          className={`dock-btn ${pickerOpen ? 'active' : ''}`}
+          style={{ height: 26, padding: '0 9px' }}
+          onClick={() => setPickerOpen((v) => !v)}
+          aria-haspopup="dialog"
+          aria-expanded={pickerOpen}
+          title="Switch phone or tablet preview size"
+        >
+          {device.frameStyle === 'tablet-fold' ? <Tablet size={12} /> : <Smartphone size={12} />}
+          <span style={{ fontWeight: 600, color: 'var(--text)' }}>{device.shortLabel}</span>
+          <span className="mono" style={{ fontSize: 10, color: 'var(--text-soft)' }}>
+            {device.width}×{device.height}
+          </span>
+          <ChevronDown
+            size={11}
+            style={{ opacity: 0.7, transform: pickerOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.14s' }}
+          />
+        </button>
+
+        <button
+          type="button"
+          className="hud-zoom-toggle"
+          onClick={onToggleZoom}
+          title="Switch between Fit to Screen and Actual Size"
+        >
+          {zoomMode === 'fit' ? `Fit ${fitPct}%` : '100%'}
+        </button>
+
+        <div className="dock-divider" />
+
+        <button
+          type="button"
+          className="dock-btn"
+          style={{ height: 26, padding: '0 8px' }}
+          onClick={onTogglePhoneDark}
+          title={phoneDark ? 'Switch phone preview to Light mode' : 'Switch phone preview to Dark mode'}
+          aria-label={phoneDark ? 'Switch phone preview to Light mode' : 'Switch phone preview to Dark mode'}
+        >
+          {phoneDark ? <Sun size={13} /> : <Moon size={13} />}
+        </button>
+
+        <div className="dock-divider" />
+
+        <button
+          type="button"
+          className="dock-btn"
+          style={{ height: 26, padding: '0 9px' }}
+          onClick={() => onToggleDemoMode(!demoMode)}
+          title="Click to switch between Connected Live Site and Sample Preview"
+        >
+          {previewLoading ? (
+            <>
+              <Loader2 size={11} />
+              <span>Syncing…</span>
+            </>
+          ) : !demoMode && previewLive ? (
+            <>
+              <span className="status-dot" />
+              <span style={{ color: 'var(--text)', fontWeight: 600 }}>{previewSourceLabel || 'Live Site'}</span>
+            </>
+          ) : (
+            <>
+              <span className="status-dot muted" />
+              <span>Sample Preview</span>
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className="dock-btn"
+          style={{ height: 26, padding: '0 7px' }}
+          onClick={onCaptureScreenshot}
+          title="Export Store Screenshot Pack (App Store & Google Play)"
+          aria-label="Export store screenshot pack"
+        >
+          <Camera size={12} />
+        </button>
+      </div>
+
+      {/* Calm 2-Button Floating Bottom Pill: [ Edit | Play ] */}
       <div className="canvas-dock" onClick={(e) => e.stopPropagation()}>
-        <div className="dock-seg">
-          <button className={`dock-btn ${!playMode ? 'active': ''}`} onClick={() => onTogglePlayMode(false)}>
+        <div className="dock-seg" role="group" aria-label="Canvas mode">
+          <button
+            type="button"
+            className={`dock-btn ${!playMode ? 'active' : ''}`}
+            aria-pressed={!playMode}
+            onClick={() => onTogglePlayMode(false)}
+          >
             <MousePointerClick size={12} />
             <span>Edit</span>
           </button>
-          <button className={`dock-btn ${playMode ? 'active': ''}`} onClick={() => onTogglePlayMode(true)}>
+          <button
+            type="button"
+            className={`dock-btn ${playMode ? 'active' : ''}`}
+            aria-pressed={playMode}
+            onClick={() => onTogglePlayMode(true)}
+          >
             <Play size={12} />
             <span>Play</span>
           </button>
         </div>
-
-        <div className="dock-divider" />
-
-        <div className="dock-seg">
-          <button
-            className={`dock-btn ${!demoMode ? 'active': ''}`}
-            onClick={() => onToggleDemoMode(false)}
-            title="Live WordPress data"
-          >
-            <span>Live</span>
-          </button>
-          <button
-            className={`dock-btn ${demoMode ? 'active': ''}`}
-            onClick={() => onToggleDemoMode(true)}
-            title="Offline demo data"
-          >
-            <span>Demo</span>
-          </button>
-        </div>
-
-        <div className="dock-divider" />
-
-        <button
-          className="dock-btn"
-          onClick={onTogglePhoneDark}
-          title="Toggle phone preview Light / Dark"
-          aria-label={phoneDark ? 'Switch phone preview to Light mode': 'Switch phone preview to Dark mode'}
-        >
-          {phoneDark ? <Sun size={13} />: <Moon size={13} />}
-        </button>
-
-        <button
-          ref={deviceTriggerRef}
-          className={`dock-btn ${pickerOpen ? 'active': ''}`}
-          onClick={() => setPickerOpen((v) => !v)}
-          aria-haspopup="dialog"
-          aria-expanded={pickerOpen}
-          title="Switch 2026 Android, Apple, Tablet or Custom device viewport"
-        >
-          {device.frameStyle === 'tablet-fold' ? <Tablet size={12} />: <Smartphone size={12} />}
-          <span>{device.shortLabel}</span>
-          <ChevronUp size={11} style={{ opacity: 0.7, transform: pickerOpen ? 'rotate(180deg)': 'none', transition: 'transform 0.14s' }} />
-        </button>
-
-        <div className="dock-divider" />
-
-        <button className="dock-btn" onClick={onOpenQRModal} title="Preview on real iPhone / Android via Expo Go QR">
-          <QrCode size={12} />
-          <span>QR</span>
-        </button>
-
-        <button
-          className="dock-btn"
-          onClick={onCaptureScreenshot}
-          title="Export 2026 Store Asset Pack (1320×2868, 1080×1920, 1024×500)"
-          aria-label="Export store screenshot pack"
-        >
-          <Camera size={13} />
-        </button>
       </div>
     </>
   );

@@ -46,6 +46,11 @@ const (
 	OpAppMetaUpdate      = "app.meta.update"
 	OpAppLock            = "app.lock"
 	OpStarterList        = "starter.list"
+	OpTemplateSave       = "template.save"
+	OpTemplateList       = "template.list"
+	OpTemplateDelete     = "template.delete"
+	OpTemplateExportFile = "template.export_file"
+	OpTemplateImportFile = "template.import_file"
 	OpScreenList         = "screen.list"
 	OpScreenAdd          = "screen.add"
 	OpScreenLock         = "screen.lock"
@@ -54,6 +59,9 @@ const (
 	OpBlockReorder       = "block.reorder"
 	OpBlockDelete        = "block.delete"
 	OpThemeUpdate        = "theme.update"
+	OpPresetApply        = "preset.apply"
+	OpTabsUpdate         = "tabs.update"
+	OpSystemScreensUpdate = "system_screens.update"
 	OpSnapshotList       = "snapshot.list"
 	OpSnapshotCreate     = "snapshot.create"
 	OpSnapshotRestore    = "snapshot.restore"
@@ -62,6 +70,9 @@ const (
 	OpWPDiagnose         = "wp.diagnose"
 	OpWPDiscoverAPIs     = "wp.discover_apis"
 	OpWPFetchPreview     = "wp.fetch_preview"
+	OpWPMediaList        = "wp.media.list"
+	OpWPLegalDiscover    = "wp.legal.discover"
+	OpWPLegalPreview     = "wp.legal.preview"
 	OpLocalPressSites    = "press.local_sites"
 	OpPressDualStatus    = "press.dual_status"
 	OpPreviewQRStatus    = "preview.qr.status"
@@ -74,6 +85,9 @@ const (
 	OpAppIconSet         = "app.icon.set"
 	OpAppIconGet         = "app.icon.get"
 	OpAppIconClear       = "app.icon.clear"
+	OpAppMediaImport     = "app.media.import"
+	OpAppMediaList       = "app.media.list"
+	OpAppMediaDelete     = "app.media.delete"
 	OpAppScreenshot      = "app.screenshot"
 	OpAppScreenshotPack  = "app.screenshot_pack"
 	OpAppLogs            = "app.logs"
@@ -94,6 +108,14 @@ const (
 	OpAndroidBuildStart  = "android.build.start"
 	OpAndroidBuildStatus = "android.build.status"
 	OpAndroidBuildCancel = "android.build.cancel"
+	OpCloudAccountStatus = "cloud.account.status"
+	OpCloudAccountLogin  = "cloud.account.login"
+	OpCloudAccountLogout = "cloud.account.logout"
+	OpCloudBuildStart    = "cloud.build.start"
+	OpCloudBuildStatus   = "cloud.build.status"
+	OpCloudBuildRefresh  = "cloud.build.refresh"
+	OpCloudBuildCancel   = "cloud.build.cancel"
+	OpCloudSigningSetup  = "cloud.signing.setup"
 )
 
 var allowedOps = map[string]struct{}{
@@ -115,15 +137,23 @@ var allowedOps = map[string]struct{}{
 	OpAppMetaUpdate:      {},
 	OpAppLock:            {},
 	OpStarterList:        {},
+	OpTemplateSave:       {},
+	OpTemplateList:       {},
+	OpTemplateDelete:     {},
+	OpTemplateExportFile: {},
+	OpTemplateImportFile: {},
 	OpScreenList:         {},
 	OpScreenAdd:          {},
 	OpScreenLock:         {},
 	OpBlockAdd:           {},
 	OpBlockUpdate:        {},
-	OpBlockReorder:       {},
-	OpBlockDelete:        {},
-	OpThemeUpdate:        {},
-	OpSnapshotList:       {},
+	OpBlockReorder:        {},
+	OpBlockDelete:         {},
+	OpThemeUpdate:         {},
+	OpPresetApply:         {},
+	OpTabsUpdate:          {},
+	OpSystemScreensUpdate: {},
+	OpSnapshotList:        {},
 	OpSnapshotCreate:     {},
 	OpSnapshotRestore:    {},
 	OpSnapshotDelete:     {},
@@ -131,6 +161,9 @@ var allowedOps = map[string]struct{}{
 	OpWPDiagnose:         {},
 	OpWPDiscoverAPIs:     {},
 	OpWPFetchPreview:     {},
+	OpWPMediaList:        {},
+	OpWPLegalDiscover:    {},
+	OpWPLegalPreview:     {},
 	OpLocalPressSites:    {},
 	OpPressDualStatus:    {},
 	OpPreviewQRStatus:    {},
@@ -143,6 +176,9 @@ var allowedOps = map[string]struct{}{
 	OpAppIconSet:         {},
 	OpAppIconGet:         {},
 	OpAppIconClear:       {},
+	OpAppMediaImport:     {},
+	OpAppMediaList:       {},
+	OpAppMediaDelete:     {},
 	OpAppScreenshot:      {},
 	OpAppScreenshotPack:  {},
 	OpAppLogs:            {},
@@ -163,6 +199,14 @@ var allowedOps = map[string]struct{}{
 	OpAndroidBuildStart:  {},
 	OpAndroidBuildStatus: {},
 	OpAndroidBuildCancel: {},
+	OpCloudAccountStatus: {},
+	OpCloudAccountLogin:  {},
+	OpCloudAccountLogout: {},
+	OpCloudBuildStart:    {},
+	OpCloudBuildStatus:   {},
+	OpCloudBuildRefresh:  {},
+	OpCloudBuildCancel:   {},
+	OpCloudSigningSetup:  {},
 }
 
 // IsAllowedOp checks if op is in the fixed typed RPC allowlist.
@@ -373,12 +417,48 @@ type BlockDeleteParams struct {
 }
 
 type ThemeUpdateParams struct {
-	Slug       string `json:"slug"`
-	PrimaryHex string `json:"primary_hex,omitempty"`
-	Mode       string `json:"mode,omitempty"` // "light", "dark", "system"
-	FontPreset string `json:"font_preset,omitempty"`
-	Radius     string `json:"radius,omitempty"`
-	FromAgent  bool   `json:"from_agent,omitempty"`
+	Slug                 string `json:"slug"`
+	PrimaryHex           string `json:"primary_hex,omitempty"`
+	DarkHex              string `json:"dark_hex,omitempty"`
+	Mode                 string `json:"mode,omitempty"` // "light", "dark", "system"
+	FontPreset           string `json:"font_preset,omitempty"`
+	Radius               string `json:"radius,omitempty"`
+	ColorStyle           string `json:"color_style,omitempty"`      // "solid", "gradient"
+	GradientEndHex       string `json:"gradient_end_hex,omitempty"` // "#RRGGBB"
+	GradientAngle        *int   `json:"gradient_angle,omitempty"`   // 90, 135, 180
+	SurfaceMood          string `json:"surface_mood,omitempty"`     // "clean", "tinted", "warm_paper", "midnight"
+	Density              string `json:"density,omitempty"`          // "compact", "balanced", "airy"
+	NavigationMode       string `json:"navigation_mode,omitempty"`  // "tabs", "tabs_drawer", "drawer_only"
+	TabBarStyle          string `json:"tab_bar_style,omitempty"`    // "standard", "floating_pill", "active_pill", "top_line", "dot", "center_action"
+	TabBarSurface        string `json:"tab_bar_surface,omitempty"`  // "auto", "dark", "brand"
+	TabBarLabels         string `json:"tab_bar_labels,omitempty"`   // "always", "active_only", "icons_only"
+	DrawerEnabled        *bool  `json:"drawer_enabled,omitempty"`
+	DrawerHeaderStyle    string  `json:"drawer_header_style,omitempty"` // "brand", "profile"
+	DrawerLogoDisplay    string  `json:"drawer_logo_display,omitempty"` // "logo_text", "logo_only", "text_only"
+	DrawerLogoURL        *string `json:"drawer_logo_url,omitempty"`     // optional logo URL override (empty string inherits header/icon)
+	DrawerSide           string  `json:"drawer_side,omitempty"`         // "left", "right"
+	DrawerStyle          string  `json:"drawer_style,omitempty"`        // "slide_over", "floating_card", "scale_reveal"
+	DrawerShowCategories *bool   `json:"drawer_show_categories,omitempty"`
+	FromAgent            bool   `json:"from_agent,omitempty"`
+}
+
+type PresetApplyParams struct {
+	Slug      string `json:"slug"`
+	ScreenID  string `json:"screen_id"`
+	PresetID  string `json:"preset_id"`
+	FromAgent bool   `json:"from_agent,omitempty"`
+}
+
+type TabsUpdateParams struct {
+	Slug       string          `json:"slug"`
+	BottomTabs json.RawMessage `json:"bottom_tabs"`
+	FromAgent  bool            `json:"from_agent,omitempty"`
+}
+
+type SystemScreensUpdateParams struct {
+	Slug          string          `json:"slug"`
+	SystemScreens json.RawMessage `json:"system_screens"`
+	FromAgent     bool            `json:"from_agent,omitempty"`
 }
 
 type SnapshotCreateParams struct {
@@ -401,7 +481,8 @@ type ExportExpoParams struct {
 }
 
 type WPURLParams struct {
-	URL string `json:"url"`
+	URL        string `json:"url"`
+	StarterKit string `json:"starter_kit,omitempty"`
 }
 
 type PreviewQRStartParams struct {
@@ -417,6 +498,16 @@ type SnapshotDeleteParams struct {
 type AppIconSetParams struct {
 	Slug       string `json:"slug"`
 	SourcePath string `json:"source_path"`
+}
+
+type AppMediaImportParams struct {
+	Slug       string `json:"slug"`
+	SourcePath string `json:"source_path"`
+}
+
+type AppMediaDeleteParams struct {
+	Slug     string `json:"slug"`
+	Filename string `json:"filename"`
 }
 
 type AppScreenshotParams struct {
@@ -485,4 +576,47 @@ type AndroidBuildStartParams struct {
 	Format    string `json:"format,omitempty"` // "apk" | "aab"
 	Debug     bool   `json:"debug,omitempty"`
 	ExportDir string `json:"export_dir,omitempty"`
+}
+
+type CloudAccountStatusParams struct {
+	Force bool `json:"force,omitempty"`
+}
+
+type CloudBuildStartParams struct {
+	Slug     string `json:"slug"`
+	Platform string `json:"platform"`          // "android" | "ios"
+	Profile  string `json:"profile,omitempty"` // "preview" | "production"
+}
+
+type CloudSigningSetupParams struct {
+	Slug     string `json:"slug"`
+	Platform string `json:"platform"`          // "android" | "ios"
+	Profile  string `json:"profile,omitempty"` // "preview" | "production"
+}
+
+type TemplateSaveParams struct {
+	AppSlug       string `json:"app_slug"`
+	Name          string `json:"name"`
+	Description   string `json:"description,omitempty"`
+	Category      string `json:"category,omitempty"`
+	OverwriteSlug string `json:"overwrite_slug,omitempty"`
+}
+
+type WPLegalPreviewParams struct {
+	URL    string `json:"url"`
+	Slug   string `json:"slug,omitempty"`
+	PageID int    `json:"page_id,omitempty"`
+}
+
+type TemplateDeleteParams struct {
+	Slug string `json:"slug"`
+}
+
+type TemplateExportFileParams struct {
+	Slug       string `json:"slug"`
+	OutputPath string `json:"output_path,omitempty"`
+}
+
+type TemplateImportFileParams struct {
+	SourcePath string `json:"source_path"`
 }

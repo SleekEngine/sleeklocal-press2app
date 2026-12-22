@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Copy, Link2, Lock, Plug, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Link2,
+  Lock,
+  Plug,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles
+} from 'lucide-react';
 import type { MCPEditorStatus, PressDualStatusResult } from '../../types';
 import { desktopAPI } from '../../api/bridge';
 
@@ -12,23 +23,34 @@ function toPrivacyPath(raw?: string): string {
 
 const MCP_TOOL_GROUPS: Array<{ group: string; tools: string[] }> = [
   {
-    group: 'Projects (5)',
-    tools: ['project_status', 'app_list', 'app_get', 'app_create', 'app_lock']
+    group: 'Projects & Kits (10)',
+    tools: ['project_status', 'catalog_list', 'app_list', 'app_get', 'app_create', 'app_lock', 'template_list', 'template_save', 'template_export', 'media_list']
   },
   {
-    group: 'WordPress (5)',
-    tools: ['wp_diagnose', 'wp_discover_apis', 'wp_fetch_preview', 'local_press_sites', 'press_dual_status']
+    group: 'WordPress & Legal (6)',
+    tools: ['wp_diagnose', 'wp_discover_apis', 'wp_fetch_preview', 'wp_legal_discover', 'local_press_sites', 'press_dual_status']
   },
   {
-    group: 'Visual Blocks (7)',
-    tools: ['screen_list', 'screen_add', 'block_add', 'block_update', 'block_reorder', 'block_delete', 'theme_update']
+    group: 'Visual Blocks, Menu & System (10)',
+    tools: [
+      'screen_list',
+      'screen_add',
+      'block_add',
+      'block_update',
+      'block_reorder',
+      'block_delete',
+      'preset_apply',
+      'theme_update',
+      'tabs_update',
+      'system_screens_update'
+    ]
   },
   {
     group: 'Preview & Screenshots (5)',
     tools: ['app_screenshot', 'app_logs', 'preview_start', 'preview_stop', 'preview_status']
   },
   {
-    group: 'Bridge, Store & Android (9)',
+    group: 'Store, Cloud & Local Builds (11)',
     tools: [
       'snapshot_list',
       'snapshot_create',
@@ -38,10 +60,13 @@ const MCP_TOOL_GROUPS: Array<{ group: string; tools: string[] }> = [
       'app_compliance_check',
       'secret_status',
       'android_toolchain_status',
-      'android_build_status'
+      'android_build_status',
+      'cloud_account_status',
+      'cloud_build_status'
     ]
   }
 ];
+const MCP_TOTAL_TOOLS = MCP_TOOL_GROUPS.reduce((sum, g) => sum + g.tools.length, 0);
 
 export interface HomeAIAssistantsTabProps {
   notify: (msg: string) => void;
@@ -49,11 +74,16 @@ export interface HomeAIAssistantsTabProps {
 
 export const HomeAIAssistantsTab: React.FC<HomeAIAssistantsTabProps> = ({ notify }) => {
   const [editors, setEditors] = useState<MCPEditorStatus[]>([]);
+  const [loading, setLoading] = useState<boolean>(desktopAPI.isDesktop());
   const [connectingEditor, setConnectingEditor] = useState<string | null>(null);
   const [dualStatus, setDualStatus] = useState<PressDualStatusResult | null>(null);
+  const [customFormat, setCustomFormat] = useState<'json' | 'vscode' | 'toml'>('json');
+  const [devConfigOpen, setDevConfigOpen] = useState(false);
+  const [toolsListOpen, setToolsListOpen] = useState(false);
 
   const loadMCPAndDual = useCallback(async () => {
     if (!desktopAPI.isDesktop()) return;
+    setLoading(true);
     try {
       const [eds, dual] = await Promise.all([
         desktopAPI.listMCPEditors().catch(() => []),
@@ -63,9 +93,10 @@ export const HomeAIAssistantsTab: React.FC<HomeAIAssistantsTabProps> = ({ notify
       if (dual) setDualStatus(dual);
     } catch {
       // ignore transient startup
+    } finally {
+      setLoading(false);
     }
   }, []);
-
 
   useEffect(() => {
     void loadMCPAndDual();
@@ -76,238 +107,294 @@ export const HomeAIAssistantsTab: React.FC<HomeAIAssistantsTabProps> = ({ notify
     try {
       const res = await desktopAPI.connectMCPEditor(editorId);
       await loadMCPAndDual();
-      notify(
-        res.backup_path
-          ? `${res.message} (backup saved to.bak)`
-: res.message
-);
+      notify(res.backup_path ? `${res.message} (saved safety backup)` : res.message);
     } catch (err) {
-      notify(err instanceof Error ? err.message: 'Could not connect editor');
+      notify(err instanceof Error ? err.message : 'Could not connect AI app');
     } finally {
       setConnectingEditor(null);
     }
   };
 
-  const mcpConfigSnippet = JSON.stringify(
-    {
-      mcpServers: {
-        'sleeklocal-press2app': {
-          command: 'slpress2app',
-          args: ['mcp']
-        }
-      }
-    },
-    null,
-    2
-);
+  const resolvedCliCmd = editors.find((e) => e.command_path)?.command_path || 'slpress2app';
+
+  const mcpConfigSnippet =
+    customFormat === 'toml'
+      ? `[mcp_servers.sleeklocal-press2app]\ncommand = ${JSON.stringify(resolvedCliCmd)}\nargs = ["mcp"]`
+      : customFormat === 'vscode'
+        ? JSON.stringify(
+            {
+              servers: {
+                'sleeklocal-press2app': {
+                  type: 'stdio',
+                  command: resolvedCliCmd,
+                  args: ['mcp']
+                }
+              }
+            },
+            null,
+            2
+          )
+        : JSON.stringify(
+            {
+              mcpServers: {
+                'sleeklocal-press2app': {
+                  command: resolvedCliCmd,
+                  args: ['mcp']
+                }
+              }
+            },
+            null,
+            2
+          );
 
   return (
-          <section className="bento-page">
-            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <div>
-                <h1 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.025em' }}>AI Assistants &amp; Editor Tools</h1>
-                <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-                  1-click Connect for 6 AI coding editors (automatic <code>.bak</code> safety backup), local WordPress pairing, and 31 safe app tools.
-                </p>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="badge badge-ok" style={{ fontSize: 11 }}>
-                  <ShieldCheck size={12} /> 31 Safe App Tools · Local Only
-                </span>
-                <button className="btn btn-sm" onClick={() => void loadMCPAndDual()}>
-                  <RefreshCw size={12} />
-                  <span>Rescan Editors</span>
-                </button>
+    <section className="bento-page">
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <h1 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.025em' }}>AI Assistants (Optional)</h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+            Connect AI tools like Antigravity, Claude, Cursor, or VS Code in 1 click so they can help design pages and update your app safely.
+          </p>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span className="badge badge-ok" style={{ fontSize: 11 }}>
+            <ShieldCheck size={12} /> Runs Locally · Private
+          </span>
+          <button className="btn btn-sm" onClick={() => void loadMCPAndDual()}>
+            <RefreshCw size={12} />
+            <span>Rescan Apps</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Main 12-Column Grid */}
+      <div className="bento-grid-12">
+        {/* Left (col-span-8): 1-Click AI App Connect */}
+        <div className="bento-tile bento-col-8">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>Connect Your AI App (1-Click)</div>
+              <div style={{ fontSize: 12, color: 'var(--text-soft)' }}>
+                Automatically saves a backup of your existing settings before connecting Press2App.
               </div>
             </div>
+            <span className="badge badge-accent" style={{ fontSize: 10.5 }}>{editors.length || 9} Supported Apps</span>
+          </div>
 
-            {/* 12-Column Flagship Bento Grid */}
-            <div className="bento-grid-12">
-              {/* Tile 1 (col-span-8): 1-Click AI Editor Auto-Connect (2x3 Bento Sub-Grid with privacy-safe ~\... paths) */}
-              <div className="bento-tile bento-col-8">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 14 }}>1-Click AI Editor Auto-Connect</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-soft)' }}>
-                      Safely registers <code>slpress2app mcp</code> with automatic <code>.bak</code> backup without touching your other MCP servers.
-                    </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10, flex: 1 }}>
+            {loading && editors.length === 0
+              ? Array.from({ length: 9 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="bento-subtile"
+                    style={{ minHeight: 82, justifyContent: 'space-between', opacity: 0.6 }}
+                  >
+                    <div style={{ height: 12, width: '62%', borderRadius: 6, background: 'var(--glass-border-strong)' }} />
+                    <div style={{ height: 9, width: '84%', borderRadius: 6, background: 'var(--glass-border)' }} />
+                    <div style={{ height: 24, width: '100%', borderRadius: 7, background: 'var(--glass-border)' }} />
                   </div>
-                  <span className="badge badge-accent" style={{ fontSize: 10.5 }}>6 Editors Supported</span>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10, flex: 1 }}>
-                  {editors.map((ed) => {
-                    const cleanPath = toPrivacyPath(ed.config_path);
-                    return (
-                      <div key={ed.id} className="bento-subtile" style={{ justifyContent: 'space-between' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                            <span style={{ fontWeight: 600, fontSize: 12.5 }}>{ed.name}</span>
-                            {ed.connected ? (
-                              <span className="badge badge-ok" style={{ fontSize: 9.5, padding: '1px 6px' }}>
-                                <CheckCircle2 size={10} /> Connected
-                              </span>
-): ed.detected ? (
-                              <span className="badge badge-accent" style={{ fontSize: 9.5, padding: '1px 6px' }}>Detected</span>
-): (
-                              <span className="badge" style={{ fontSize: 9.5, padding: '1px 6px' }}>Ready</span>
-)}
-                          </div>
-                          <div
-                            className="mono"
-                            style={{
-                              fontSize: 10,
-                              color: 'var(--text-soft)',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap'
-                            }}
-                            title={cleanPath}
-                          >
-                            {cleanPath}
-                          </div>
+                ))
+              : editors.map((ed) => {
+                  const cleanPath = toPrivacyPath(ed.config_path);
+                  return (
+                    <div key={ed.id} className="bento-subtile" style={{ justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                          <span style={{ fontWeight: 600, fontSize: 12.5 }}>{ed.name}</span>
+                          {ed.connected ? (
+                            <span className="badge badge-ok" style={{ fontSize: 9.5, padding: '1px 6px' }}>
+                              <CheckCircle2 size={10} /> Connected
+                            </span>
+                          ) : ed.detected ? (
+                            <span className="badge badge-accent" style={{ fontSize: 9.5, padding: '1px 6px' }}>Installed</span>
+                          ) : (
+                            <span className="badge" style={{ fontSize: 9.5, padding: '1px 6px' }}>Ready</span>
+                          )}
                         </div>
-                        <button
-                          className={`btn btn-sm btn-editor-connect ${ed.connected ? 'is-connected': ''}`}
-                          style={{ width: '100%', height: 26, fontSize: 11 }}
-                          disabled={connectingEditor === ed.id}
-                          onClick={() => void handleConnectEditor(ed.id)}
+                        <div
+                          style={{
+                            fontSize: 10.5,
+                            color: 'var(--text-soft)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }}
+                          title={`Config file: ${cleanPath}`}
                         >
-                          <Plug size={11} />
-                          <span>
-                            {connectingEditor === ed.id
-                              ? 'Connecting...'
-: ed.connected
-                                ? 'Update Config (.bak)'
-: '1-Click Connect'}
-                          </span>
-                        </button>
+                          {ed.connected
+                            ? 'Connected to Press2App'
+                            : ed.detected
+                              ? 'Installed on this PC — ready to connect'
+                              : 'Ready for 1-click setup'}
+                        </div>
                       </div>
-);
-                  })}
-                </div>
-              </div>
-
-              {/* Tile 2 (col-span-4): Dual-Side Local AI Loop + Active Guardrails */}
-              <div className="bento-tile bento-col-4" style={{ justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                      <Link2 size={15} color="var(--accent)" />
-                      <span style={{ fontWeight: 600, fontSize: 13.5 }}>Dual-Side Local AI Loop</span>
+                      <button
+                        className={`btn btn-sm btn-editor-connect ${ed.connected ? 'is-connected' : ''}`}
+                        style={{ width: '100%', height: 26, fontSize: 11 }}
+                        disabled={connectingEditor === ed.id}
+                        onClick={() => void handleConnectEditor(ed.id)}
+                      >
+                        <Plug size={11} />
+                        <span>
+                          {connectingEditor === ed.id
+                            ? 'Connecting...'
+                            : ed.connected
+                              ? 'Reconnect'
+                              : '1-Click Connect'}
+                        </span>
+                      </button>
                     </div>
-                    <span className={`badge ${dualStatus?.press_installed ? 'badge-ok': 'badge-accent'}`} style={{ fontSize: 10 }}>
-                      {dualStatus?.press_installed
-                        ? `${dualStatus.sites_count} Local Site(s)`
-: 'Standalone'}
+                  );
+                })}
+          </div>
+        </div>
+
+        {/* Right (col-span-4): Local WordPress Sites + Built-In Safety */}
+        <div className="bento-tile bento-col-4" style={{ justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <Link2 size={15} color="var(--accent)" />
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>Local WordPress Sites</span>
+              </div>
+              <span className={`badge ${loading && !dualStatus ? '' : dualStatus?.press_installed ? 'badge-ok' : ''}`} style={{ fontSize: 10 }}>
+                {loading && !dualStatus
+                  ? 'Checking...'
+                  : dualStatus?.press_installed
+                    ? `${dualStatus.sites_count} Detected`
+                    : 'Optional'}
+              </span>
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+              When you use <strong>SleekLocal Press</strong> on this PC, your AI assistant can edit both your local WordPress site and mobile app together.
+            </div>
+
+            {dualStatus?.press_installed && dualStatus.sites.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {dualStatus.sites.slice(0, 4).map((s) => (
+                  <div key={s.press_slug} className="bento-subtile" style={{ padding: '7px 10px', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 11.5 }}>{s.domain || s.press_slug}</div>
+                      <div className="mono" style={{ fontSize: 9.5, color: 'var(--text-soft)' }}>{s.url}</div>
+                    </div>
+                    <span className="badge" style={{ fontSize: 9.5 }}>
+                      {s.has_bridge_plugin ? 'Plugin Ready' : 'Standard WordPress'}
                     </span>
                   </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                    Pair <strong>SleekLocal Press</strong> (<code>slpress mcp</code>) ↔ <strong>Press2App</strong> (<code>slpress2app mcp</code>) so one AI edits WordPress PHP/REST and native mobile screens together.
+                ))}
+                {dualStatus.sites.length > 4 && (
+                  <div style={{ fontSize: 10.5, color: 'var(--text-soft)', paddingLeft: 2 }}>
+                    +{dualStatus.sites.length - 4} more local site(s) detected
                   </div>
-
-                  {dualStatus?.press_installed && dualStatus.sites.length > 0 ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {dualStatus.sites.slice(0, 4).map((s) => (
-                        <div key={s.press_slug} className="bento-subtile" style={{ padding: '7px 10px', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontWeight: 600, fontSize: 11.5 }}>{s.domain || s.press_slug}</div>
-                            <div className="mono" style={{ fontSize: 9.5, color: 'var(--text-soft)' }}>{s.url}</div>
-                          </div>
-                          <span className="badge" style={{ fontSize: 9.5 }}>
-                            {s.has_bridge_plugin ? 'Bridge Files Present' : 'REST'}
-                          </span>
-                        </div>
-                      ))}
-                      {dualStatus.sites.length > 4 && (
-                        <div style={{ fontSize: 10.5, color: 'var(--text-soft)', paddingLeft: 2 }}>
-                          +{dualStatus.sites.length - 4} more local Press site(s) detected
-                        </div>
-                      )}
-                    </div>
-): (
-                    <div className="bento-subtile" style={{ padding: '8px 10px', fontSize: 11, color: 'var(--text-soft)' }}>
-                      {dualStatus?.press_installed
-                        ? 'SleekLocal Press detected — create a local.test site to pair both MCP servers.'
-: 'Run press_dual_status anytime to detect local SleekLocal Press sites.'}
-                    </div>
-)}
-                </div>
-
-                {/* Compact Active Guardrails Checklist */}
-                <div style={{ paddingTop: 10, borderTop: '1px solid var(--glass-border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div className="micro-heading">Active AI Guardrails</div>
-                  {[
-                    { icon: <ShieldCheck size={12} color="var(--ok)" />, label: 'Secret Redaction', detail: 'Masks keys («hidden»)' },
-                    { icon: <Lock size={12} color="var(--warn)" />, label: 'Screen Lock', detail: 'Blocks AI tools from changing locked screens' },
-                    { icon: <Sparkles size={12} color="var(--accent)" />, label: 'Auto-Snapshots', detail: 'Checkpoint before every edit' }
-                  ].map((g) => (
-                    <div key={g.label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5 }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 500 }}>
-                        {g.icon}
-                        <span>{g.label}</span>
-                      </span>
-                      <span style={{ fontSize: 10.5, color: 'var(--text-soft)' }}>{g.detail}</span>
-                    </div>
-))}
-                </div>
+                )}
               </div>
-
-              {/* Tile 3 (col-span-5): Manual Stdio MCP Config */}
-              <div className="bento-tile bento-col-5" style={{ justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 13.5 }}>Manual AI Editor Config</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-soft)' }}>For any custom MCP-compatible AI editor</div>
-                  </div>
-                  <button
-                    className="btn btn-sm"
-                    onClick={() => {
-                      void navigator.clipboard
-.writeText(mcpConfigSnippet)
-.then(() => notify('Copied MCP stdio config to clipboard.'))
-.catch(() => notify('Could not copy MCP config to clipboard.'));
-                    }}
-                  >
-                    <Copy size={12} />
-                    <span>Copy JSON</span>
-                  </button>
-                </div>
-                <pre className="terminal-card mono" style={{ flex: 1, margin: 0 }}>{mcpConfigSnippet}</pre>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <span className="badge badge-ok" style={{ fontSize: 10 }}>
-                    <ShieldCheck size={11} /> Local Only
-                  </span>
-                  <span style={{ fontSize: 10.5, color: 'var(--text-soft)' }}>Local only · No open network ports</span>
-                </div>
+            ) : (
+              <div className="bento-subtile" style={{ padding: '9px 11px', fontSize: 11.5, color: 'var(--text-soft)', lineHeight: 1.45 }}>
+                {dualStatus?.press_installed
+                  ? 'SleekLocal Press is installed — create a local WordPress site there to see it here.'
+                  : 'Install SleekLocal Press (optional) to build WordPress websites locally on this PC.'}
               </div>
+            )}
+          </div>
 
-              {/* Tile 4 (col-span-7): 31 Safe App Tools Bento Directory */}
-              <div className="bento-tile bento-col-7">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 13.5 }}>31 Safe App Tools</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-soft)' }}>
-                      Structured screen editing, visual <code>app_screenshot</code> checks, Android builds &amp; store compliance checks
-                    </div>
-                  </div>
-                  <span className="badge badge-accent mono" style={{ fontSize: 10.5 }}>31 Tools</span>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-                  {MCP_TOOL_GROUPS.map((grp) => (
-                    <div key={grp.group} className="bento-tool-group">
-                      <div className="micro-heading" style={{ fontSize: 9.5 }}>{grp.group}</div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                        {grp.tools.map((t) => (
-                          <span key={t} className="bento-tool-pill mono">{t}</span>
-))}
-                      </div>
-                    </div>
-))}
-                </div>
+          <div style={{ paddingTop: 10, borderTop: '1px solid var(--glass-border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="micro-heading">Built-In Safety Guardrails</div>
+            {[
+              { icon: <ShieldCheck size={12} color="var(--ok)" />, label: 'Hides Passwords & Keys', detail: 'Secrets are never shared' },
+              { icon: <Lock size={12} color="var(--warn)" />, label: 'Page Lock', detail: 'AI cannot edit locked pages' },
+              { icon: <Sparkles size={12} color="var(--accent)" />, label: 'Auto-Backups', detail: 'Saves undo point before edits' }
+            ].map((g) => (
+              <div key={g.label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 500 }}>
+                  {g.icon}
+                  <span>{g.label}</span>
+                </span>
+                <span style={{ fontSize: 10.5, color: 'var(--text-soft)' }}>{g.detail}</span>
               </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Collapsed Developer Accordions — Calm for Beginners, 1-Click for Power Users */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div className="glass-panel" style={{ padding: 0, overflow: 'hidden' }}>
+          <button
+            type="button"
+            className="inspector-accordion-trigger"
+            style={{ width: '100%', padding: '12px 16px', fontSize: 12.5, fontWeight: 600 }}
+            aria-expanded={devConfigOpen}
+            onClick={() => setDevConfigOpen((v) => !v)}
+          >
+            <span>Manual Setup for Other AI Apps (Cline, Zed, Roo Code, Trae)</span>
+            {devConfigOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+          {devConfigOpen && (
+            <div style={{ padding: '0 16px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {(
+                    [
+                      { id: 'json', label: 'Standard JSON' },
+                      { id: 'vscode', label: 'VS Code JSON' },
+                      { id: 'toml', label: 'TOML' }
+                    ] as const
+                  ).map((fmt) => (
+                    <button
+                      key={fmt.id}
+                      className={`btn btn-sm ${customFormat === fmt.id ? 'btn-soft' : 'btn-ghost'}`}
+                      style={{ height: 24, fontSize: 11 }}
+                      onClick={() => setCustomFormat(fmt.id)}
+                    >
+                      {fmt.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    void navigator.clipboard
+                      .writeText(mcpConfigSnippet)
+                      .then(() => notify(`Copied ${customFormat.toUpperCase()} setup config.`))
+                      .catch(() => notify('Could not copy setup config.'));
+                  }}
+                >
+                  <Copy size={12} />
+                  <span>Copy {customFormat === 'toml' ? 'TOML' : 'JSON'}</span>
+                </button>
+              </div>
+              <pre className="terminal-card mono" style={{ margin: 0 }}>{mcpConfigSnippet}</pre>
             </div>
-          </section>
+          )}
+        </div>
+
+        <div className="glass-panel" style={{ padding: 0, overflow: 'hidden' }}>
+          <button
+            type="button"
+            className="inspector-accordion-trigger"
+            style={{ width: '100%', padding: '12px 16px', fontSize: 12.5, fontWeight: 600 }}
+            aria-expanded={toolsListOpen}
+            onClick={() => setToolsListOpen((v) => !v)}
+          >
+            <span>View All {MCP_TOTAL_TOOLS} Available AI Actions (Developer Reference)</span>
+            {toolsListOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+          {toolsListOpen && (
+            <div style={{ padding: '0 16px 16px', display: 'flex', flexDirection: 'column', gap: 9 }}>
+              {MCP_TOOL_GROUPS.map((grp) => (
+                <div key={grp.group} className="bento-tool-group">
+                  <div className="micro-heading" style={{ fontSize: 9.5 }}>{grp.group}</div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                    {grp.tools.map((t) => (
+                      <span key={t} className="bento-tool-pill mono">{t}</span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
   );
 };

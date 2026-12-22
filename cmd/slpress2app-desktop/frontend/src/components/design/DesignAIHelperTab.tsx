@@ -39,6 +39,32 @@ export interface DesignAIHelperTabProps {
   notify: (msg: string) => void;
 }
 
+function friendlyAIProviderName(provider: string): string {
+  switch (provider) {
+    case 'gemini':
+      return 'Google Gemini';
+    case 'openai':
+      return 'OpenAI (ChatGPT)';
+    case 'anthropic':
+      return 'Anthropic (Claude)';
+    case 'ollama':
+    case 'ollama_url':
+      return 'Free Offline AI (Ollama)';
+    default:
+      return provider;
+  }
+}
+
+function friendlyAITargetLabel(target: string): string {
+  if (!target) return '';
+  if (target === 'theme') return 'App Theme';
+  if (target === 'bottom_tabs') return 'Bottom Tabs';
+  if (target === 'system_screens') return 'System Screens';
+  if (target === 'publish') return 'Publish Settings';
+  if (target === 'app') return 'App Settings';
+  return target.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
   project,
   screen,
@@ -67,6 +93,7 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
   const [keyTesting, setKeyTesting] = useState(false);
   const [aiLastResponse, setAiLastResponse] = useState<AIChatResponse | null>(null);
   const [activityExpanded, setActivityExpanded] = useState(true);
+  const [devSetupOpen, setDevSetupOpen] = useState(false);
 
   useEffect(() => {
     if (aiProvider === 'ollama' && desktopAPI.isDesktop()) {
@@ -101,6 +128,20 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
 
   const runBYOKHelper = async () => {
     if (!aiPrompt.trim() || aiBusy) return;
+    if (aiProvider !== 'ollama' && !activeSecretEntry?.configured) {
+      const pName = friendlyAIProviderName(aiProvider);
+      setKeyDrawerOpen(true);
+      setAiLastResponse({
+        provider: aiProvider,
+        model: '',
+        mode: aiExecMode,
+        summary: `Add your ${pName} API Key using the "API Key" button above (or switch to Free Offline AI) before generating edits.`,
+        needs_configuration: true,
+        setup_hint: `Click API Key above to save your ${pName} API Key securely on this PC, or choose Free Offline AI (Ollama).`
+      });
+      notify(`Add your ${pName} API Key above (or switch to Free Offline AI) first.`);
+      return;
+    }
     const reqId = `ai-${Date.now().toString(36)}`;
     activeAIReqId.current = reqId;
     setAiBusy(true);
@@ -161,7 +202,7 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
       if (res.project) {
         await onApplyDaemonProject(res.project);
       }
-      notify(res.summary || 'Applied AI plan with automatic pre-edit snapshot.');
+      notify(res.summary || 'Applied AI plan with automatic backup.');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not apply plan');
     } finally {
@@ -178,7 +219,11 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
       setInlineKeyInput('');
       await onRefreshSecrets();
       setKeyTestRes(null);
-      notify(`Saved ${vaultKey} encrypted locally on Windows.`);
+      notify(
+        aiProvider === 'ollama'
+          ? 'Saved Free Offline AI address securely on this PC.'
+          : `Saved ${friendlyAIProviderName(aiProvider)} API Key securely on this PC.`
+      );
       if (aiProvider === 'ollama') {
         const disc = await desktopAPI.discoverOllamaModels().catch(() => null);
         if (disc) setOllamaInfo(disc);
@@ -223,36 +268,53 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div className="micro-heading">Connect External AI Editors</div>
                   <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    Connect Antigravity, Claude Code, Cursor, VS Code, Windsurf, or Codex to <code>{project.slug}</code>.
+                    Connect Antigravity, Claude Code, Cursor, VS Code, Windsurf, or Codex to <strong>{project.name}</strong> from <strong>Home → AI Assistants</strong> in 1 click.
                   </p>
-                  <pre className="terminal-card mono">{`{
-  "command": "slpress2app",
-  "args": ["mcp"]
-}`}</pre>
-                  <button
-                    className="btn btn-sm"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(
-                        JSON.stringify(
-                          { mcpServers: { 'sleeklocal-press2app': { command: 'slpress2app', args: ['mcp'] } } },
-                          null,
-                          2
-                        )
-                      );
-                      notify('Copied MCP JSON config.');
-                    }}
-                  >
-                    <Copy size={12} />
-                    <span>Copy MCP Config</span>
-                  </button>
                   <div className="glass-card" style={{ padding: 10, borderRadius: 11, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 11.5 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
                       <ShieldCheck size={13} color="var(--ok)" />
-                      <span>Active Guardrails</span>
+                      <span>Active Safety Guardrails</span>
                     </div>
                     <div style={{ color: 'var(--text-muted)' }}>App AI Lock: <strong style={{ color: 'var(--text)' }}>{project.locked ? 'ON' : 'Off'}</strong></div>
-                    <div style={{ color: 'var(--text-muted)' }}>Screen ({screen.title}): <strong style={{ color: 'var(--text)' }}>{screen.locked ? 'Locked' : 'Unlocked'}</strong></div>
-                    <div style={{ color: 'var(--text-muted)' }}>Secrets: <strong style={{ color: 'var(--ok)' }}>Redacted («hidden»)</strong></div>
+                    <div style={{ color: 'var(--text-muted)' }}>Page ({screen.title}): <strong style={{ color: 'var(--text)' }}>{screen.locked ? 'Protected' : 'Unlocked'}</strong></div>
+                    <div style={{ color: 'var(--text-muted)' }}>Private Keys: <strong style={{ color: 'var(--ok)' }}>Hidden for safety</strong></div>
+                  </div>
+                  <div className="inspector-accordion">
+                    <button
+                      type="button"
+                      className="inspector-accordion-trigger"
+                      style={{ padding: '7px 9px', fontSize: 11 }}
+                      aria-expanded={devSetupOpen}
+                      onClick={() => setDevSetupOpen((v) => !v)}
+                    >
+                      <span>Advanced Developer Setup</span>
+                      {devSetupOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                    </button>
+                    {devSetupOpen && (
+                      <div className="inspector-accordion-body" style={{ padding: '8px 9px', gap: 7 }}>
+                        <pre className="terminal-card mono" style={{ margin: 0 }}>{`{
+  "command": "slpress2app",
+  "args": ["mcp"]
+}`}</pre>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(
+                              JSON.stringify(
+                                { mcpServers: { 'sleeklocal-press2app': { command: 'slpress2app', args: ['mcp'] } } },
+                                null,
+                                2
+                              )
+                            );
+                            notify('Copied developer setup snippet.');
+                          }}
+                        >
+                          <Copy size={12} />
+                          <span>Copy Setup Config</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -277,10 +339,10 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                         setKeyTestRes(null);
                       }}
                       options={[
-                        { value: 'gemini', label: 'Google Gemini (gemini-2.5-flash)' },
-                        { value: 'openai', label: 'OpenAI (gpt-4o-mini)' },
-                        { value: 'anthropic', label: 'Anthropic (claude-sonnet-4-5)' },
-                        { value: 'ollama', label: 'Local Ollama (Auto-Discover)' }
+                        { value: 'gemini', label: 'Google Gemini (Fast)' },
+                        { value: 'openai', label: 'OpenAI (ChatGPT)' },
+                        { value: 'anthropic', label: 'Anthropic (Claude)' },
+                        { value: 'ollama', label: 'Free Offline AI (Ollama)' }
                       ]}
                     />
 
@@ -300,8 +362,8 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                         </div>
                         <button
                           className="btn btn-icon-sm"
-                          title="Refresh Ollama /api/tags"
-                          aria-label="Refresh Ollama models"
+                          title="Check Offline AI Models"
+                          aria-label="Check Offline AI Models"
                           onClick={() =>
                             void desktopAPI
                               .discoverOllamaModels()
@@ -320,15 +382,15 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
 
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--text-soft)' }}>
                       <span>
-                        Vault:{' '}
+                        Status:{' '}
                         <strong style={{ color: activeSecretEntry?.configured || aiProvider === 'ollama' ? 'var(--ok)' : 'var(--warn)' }}>
                           {aiProvider === 'ollama'
                             ? ollamaInfo?.reachable
                               ? `Online (${ollamaInfo.models.length} models)`
-                              : 'Local 127.0.0.1:11434'
+                              : 'Offline AI (This PC)'
                             : activeSecretEntry?.configured
-                              ? `Key Saved (Encrypted) (${activeSecretEntry.masked})`
-                              : 'Not configured'}
+                              ? `API Key Saved (${activeSecretEntry.masked})`
+                              : 'Not set up'}
                         </strong>
                       </span>
                       {(project.locked || screen.locked) && (
@@ -352,8 +414,8 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                         style={{ height: 27, fontSize: 11.5 }}
                         placeholder={
                           aiProvider === 'ollama'
-                            ? 'http://127.0.0.1:11434'
-                            : `Paste ${aiProvider} API key (encrypted on this PC)...`
+                            ? 'Leave default for this PC (localhost:11434)'
+                            : `Paste ${friendlyAIProviderName(aiProvider)} API Key...`
                         }
                         value={inlineKeyInput}
                         onChange={(e) => setInlineKeyInput(e.target.value)}
@@ -396,8 +458,8 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                     rows={3}
                     placeholder={
                       aiExecMode === 'plan'
-                        ? 'Plan edits first (0 mutations): e.g. "Add a weekend flash sale section & FAQ"...'
-                        : 'Build with auto-snapshot: e.g. "Add a weekend promo banner" or "Switch to dark mode"...'
+                        ? 'Preview edits before applying: e.g. "Add a weekend flash sale section & FAQ"...'
+                        : 'Edit with automatic backup: e.g. "Add a weekend promo banner" or "Switch to dark mode"...'
                     }
                     value={aiPrompt}
                     onChange={(e) => setAiPrompt(e.target.value)}
@@ -418,7 +480,7 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                             : 'Building...'
                           : aiExecMode === 'plan'
                             ? 'Generate Plan'
-                            : 'Build (Auto-Snapshot)'}
+                            : 'Apply Changes (Auto-Backup)'}
                       </span>
                     </button>
                     {aiBusy && (
@@ -441,7 +503,7 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--accent-text)' }}>
                           <ListChecks size={12} /> Tasks ({aiLastResponse.plan.steps.length})
                         </span>
-                        <span className="badge" style={{ fontSize: 9.5 }}>0 Mutations</span>
+                        <span className="badge" style={{ fontSize: 9.5 }}>Preview Only (No Changes Yet)</span>
                       </div>
                       <div style={{ fontSize: 11.5, fontWeight: 600 }}>{aiLastResponse.plan.summary}</div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -457,7 +519,8 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                             }}
                           >
                             <div style={{ fontWeight: 600 }}>
-                              {idx + 1}. {st.action.replace(/_/g, ' ')} · <span className="mono">{st.target}</span>
+                              {idx + 1}. {st.action.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                              {st.target ? ` · ${friendlyAITargetLabel(st.target)}` : ''}
                             </div>
                             <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>{st.rationale}</div>
                           </div>
@@ -470,7 +533,7 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                           onClick={() => void handleApplyReviewedPlan()}
                         >
                           <CheckCircle2 size={12} />
-                          <span>Apply Plan (Auto-Snapshot)</span>
+                          <span>Apply Plan (Auto-Backup)</span>
                         </button>
                       )}
                     </div>
@@ -506,8 +569,12 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                                 color: 'var(--text-muted)'
                               }}
                             >
-                              <strong style={{ color: 'var(--text)' }}>{ch.detail}</strong>{' '}
-                              <span className="mono" style={{ fontSize: 10 }}>({ch.target})</span>
+                              <strong style={{ color: 'var(--text)' }}>{ch.detail}</strong>
+                              {ch.target && (
+                                <span style={{ fontSize: 10, color: 'var(--text-soft)', marginLeft: 4 }}>
+                                  ({friendlyAITargetLabel(ch.target)})
+                                </span>
+                              )}
                             </div>
                           ))}
                         </div>

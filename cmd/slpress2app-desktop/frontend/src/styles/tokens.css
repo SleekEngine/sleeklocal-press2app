@@ -7,144 +7,168 @@
 }
 
 /* ==========================================================================
-   SleekLocal Press2App — Velvet Studio Design System
-   Full-bleed ambient.studio-mesh canvas + floating frosted-glass islands.
-   Zero rigid full-height edge-to-edge split-pane walls.
+   SleekLocal Press2App — 2026 Neutral-Zinc Studio Design System
+   Crisp Linear/Figma surface ladder, WCAG 2.2 AA contrast, zero GPU bloat.
    ========================================================================== */
 
 :root,
 [data-theme='dark'] {
-  --bg-mesh:
-    radial-gradient(640px 360px at 50% 0%, rgba(56, 189, 248, 0.13), transparent 70%),
-    radial-gradient(500px 320px at 85% 92%, rgba(45, 212, 191, 0.08), transparent 70%),
-    #08090c;
-  --bg-canvas-base: #08090c;
+  --bg-mesh: #0a0c10;
+  --bg-canvas-base: #0a0c10;
 
-  /* Floating Frosted Velvet Surfaces (Zero-GPU-bloat layered translucency) */
-  --glass-bg: rgba(18, 20, 27, 0.9);
-  --glass-bg-strong: rgba(21, 24, 32, 0.95);
-  --glass-border: rgba(255, 255, 255, 0.085);
-  --glass-border-strong: rgba(255, 255, 255, 0.15);
-  --glass-highlight: rgba(255, 255, 255, 0.065);
-  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.065), 0 18px 44px rgba(0, 0, 0, 0.45);
-  --glass-shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.36);
+  /* Crisp Elevated Dark Surfaces (Zero muddy glass haze) */
+  --glass-bg: #12151c;
+  --glass-bg-strong: #161a23;
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-border-strong: rgba(255, 255, 255, 0.17);
+  --glass-highlight: rgba(255, 255, 255, 0.06);
+  --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 14px rgba(0, 0, 0, 0.36);
+  --glass-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 18px rgba(0, 0, 0, 0.34);
 
-  --recessed-bg: rgba(255, 255, 255, 0.04);
-  --recessed-border: rgba(255, 255, 255, 0.075);
-  --hover-bg: rgba(255, 255, 255, 0.065);
-  --active-bg: rgba(255, 255, 255, 0.11);
-  --nav-active-bg: rgba(255, 255, 255, 0.11);
-  --nav-active-fg: #f1f2f6;
+  --recessed-bg: #0e1117;
+  --recessed-border: rgba(255, 255, 255, 0.14);
+  --control-border: #64748b;
+  --hover-bg: rgba(255, 255, 255, 0.06);
+  --active-bg: rgba(96, 165, 250, 0.14);
 
-  --dot-color: rgba(255, 255, 255, 0.055);
-  --spotlight-glow: radial-gradient(circle, rgba(56, 189, 248, 0.14) 0%, rgba(45, 212, 191, 0.05) 42%, transparent 72%);
+  /* Elevated Satin Segmented Control Thumb (Dark) */
+  --seg-thumb-bg: #242a38;
+  --seg-thumb-fg: #f8fafc;
+  --seg-thumb-border: rgba(255, 255, 255, 0.13);
+  --seg-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --nav-active-bg: #242a38;
+  --nav-active-fg: #f8fafc;
 
-  --text: #f1f2f6;
-  --text-muted: #b4bcc8;
-  --text-soft: #9ca3af;
+  --dot-color: rgba(255, 255, 255, 0.05);
+  --spotlight-glow: radial-gradient(circle, rgba(59, 130, 246, 0.11) 0%, transparent 66%);
 
-  /* Mint Cyan Accent */
-  --accent: #38bdf8;
-  --accent-deep: #0284c7;
-  --accent-soft: rgba(56, 189, 248, 0.14);
-  --accent-soft-hover: rgba(56, 189, 248, 0.22);
-  --accent-ring: rgba(56, 189, 248, 0.34);
-  --accent-text: #7dd3fc;
+  /* WCAG 2.2 AA Ink Hierarchy (Dark) */
+  --text: #f8fafc;
+  --text-muted: #b4c0d3;
+  --text-soft: #94a3b8;
 
-  /* 2026 Flat-Matte Primary Button (Dark — WCAG AA >= 5.9:1) */
-  --prim-btn-bg: #0369a1;
-  --prim-btn-bg-hover: #0284c7;
-  --prim-btn-border: rgba(56, 189, 248, 0.42);
-  --prim-btn-border-hover: #38bdf8;
+  /* Modern Cobalt Accent (Dark) */
+  --accent: #60a5fa;
+  --accent-deep: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-soft-hover: rgba(59, 130, 246, 0.24);
+  --accent-ring: rgba(96, 165, 250, 0.42);
+  --accent-text: #93c5fd;
+
+  /* 2026 Flat-Satin Primary Button (Dark — #FFFFFF on #2563EB = 5.17:1 AA) */
+  --prim-btn-bg: #2563eb;
+  --prim-btn-bg-hover: #1d4ed8;
+  --prim-btn-border: rgba(147, 197, 253, 0.34);
+  --prim-btn-border-hover: #60a5fa;
   --prim-btn-fg: #ffffff;
   --prim-btn-fg-hover: #ffffff;
-  --prim-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --prim-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 
-  /* Calm Matte Secondary Button */
-  --sec-btn-bg: #1c1f28;
-  --sec-btn-border: rgba(255, 255, 255, 0.1);
-  --sec-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  /* Calm Matte Secondary Button (Dark) */
+  --sec-btn-bg: #1b1f2a;
+  --sec-btn-border: rgba(255, 255, 255, 0.13);
+  --sec-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 
   --ok: #10b981;
   --ok-text: #34d399;
-  --ok-soft: rgba(16, 185, 129, 0.14);
+  --ok-soft: rgba(16, 185, 129, 0.15);
   --warn: #f59e0b;
   --warn-text: #fbbf24;
   --warn-soft: rgba(245, 158, 11, 0.16);
   --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.15);
+  --danger-soft: rgba(248, 113, 113, 0.16);
 
   --swatch-ring: rgba(255, 255, 255, 0.28);
-  --shadow-phone: 0 38px 80px -20px rgba(0, 0, 0, 0.85), 0 12px 28px -8px rgba(0, 0, 0, 0.55);
-  --terminal-bg: rgba(9, 10, 14, 0.92);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+  --shadow-phone: 0 16px 28px -10px rgba(0, 0, 0, 0.72), 0 4px 12px -4px rgba(0, 0, 0, 0.45);
+  --terminal-bg: #0c0f15;
   --terminal-text: #d7dce4;
-  --command-glow: 0 0 0 1px rgba(56, 189, 248, 0.24), 0 20px 54px -16px rgba(2, 132, 199, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --command-glow: 0 0 0 1px rgba(96, 165, 250, 0.25), 0 16px 40px -14px rgba(37, 99, 235, 0.24);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
 }
 
 [data-theme='light'] {
-  --bg-mesh:
-    radial-gradient(640px 360px at 50% 0%, rgba(2, 132, 199, 0.085), transparent 70%),
-    radial-gradient(500px 320px at 85% 92%, rgba(13, 148, 136, 0.065), transparent 70%),
-    #f2f4f8;
-  --bg-canvas-base: #f2f4f8;
+  --bg-mesh: #f6f7f9;
+  --bg-canvas-base: #f6f7f9;
 
-  /* Airy Swiss Daylight Glass */
-  --glass-bg: rgba(255, 255, 255, 0.91);
-  --glass-bg-strong: rgba(255, 255, 255, 0.96);
-  --glass-border: rgba(15, 23, 42, 0.08);
-  --glass-border-strong: rgba(15, 23, 42, 0.14);
+  /* Crisp Swiss Daylight Surfaces (Zero muddy radial blobs) */
+  --glass-bg: #ffffff;
+  --glass-bg-strong: #ffffff;
+  --glass-border: rgba(15, 23, 42, 0.09);
+  --glass-border-strong: rgba(15, 23, 42, 0.18);
   --glass-highlight: #ffffff;
-  --glass-shadow: inset 0 1px 0 #ffffff, 0 12px 32px rgba(15, 23, 42, 0.075);
-  --glass-shadow-sm: inset 0 1px 0 #ffffff, 0 6px 18px rgba(15, 23, 42, 0.06);
+  --glass-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 14px rgba(15, 23, 42, 0.055);
+  --glass-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.045);
 
-  --recessed-bg: rgba(15, 23, 42, 0.042);
-  --recessed-border: rgba(15, 23, 42, 0.085);
+  --recessed-bg: #ecedf1;
+  --recessed-border: rgba(15, 23, 42, 0.14);
+  --control-border: #8a94a6;
   --hover-bg: rgba(15, 23, 42, 0.05);
-  --active-bg: rgba(15, 23, 42, 0.085);
-  --nav-active-bg: #111318;
-  --nav-active-fg: #ffffff;
+  --active-bg: rgba(37, 99, 235, 0.09);
 
-  --dot-color: rgba(15, 23, 42, 0.085);
-  --spotlight-glow: radial-gradient(circle, rgba(2, 132, 199, 0.11) 0%, rgba(13, 148, 136, 0.04) 45%, transparent 72%);
+  /* Elevated Satin White Segmented Control Thumb (Light — Zero Jet-Black Pills!) */
+  --seg-thumb-bg: #ffffff;
+  --seg-thumb-fg: #0f172a;
+  --seg-thumb-border: rgba(15, 23, 42, 0.11);
+  --seg-thumb-shadow: 0 1px 3px rgba(15, 23, 42, 0.1), 0 1px 1px rgba(15, 23, 42, 0.05);
+  --nav-active-bg: #ffffff;
+  --nav-active-fg: #0f172a;
 
-  --text: #111318;
-  --text-muted: #475060;
-  --text-soft: #525b6c;
+  --dot-color: rgba(15, 23, 42, 0.075);
+  --spotlight-glow: radial-gradient(circle, rgba(37, 99, 235, 0.07) 0%, transparent 66%);
 
-  --accent: #0284c7;
-  --accent-deep: #0369a1;
-  --accent-soft: rgba(2, 132, 199, 0.1);
-  --accent-soft-hover: rgba(2, 132, 199, 0.17);
-  --accent-ring: rgba(2, 132, 199, 0.28);
-  --accent-text: #0369a1;
+  /* WCAG 2.2 AA Ink Hierarchy (Light — all >= 5.8:1) */
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-soft: #526075;
 
-  /* 2026 Flat-Matte Primary Button (Light — WCAG AA 5.93:1) */
-  --prim-btn-bg: #0369a1;
-  --prim-btn-bg-hover: #075985;
-  --prim-btn-border: #0369a1;
-  --prim-btn-border-hover: #075985;
+  /* Modern Cobalt Accent (Light) */
+  --accent: #2563eb;
+  --accent-deep: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.09);
+  --accent-soft-hover: rgba(37, 99, 235, 0.15);
+  --accent-ring: rgba(37, 99, 235, 0.34);
+  --accent-text: #1d4ed8;
+
+  /* 2026 Flat-Satin Primary Button (Light — #FFFFFF on #2563EB = 5.17:1 AA) */
+  --prim-btn-bg: #2563eb;
+  --prim-btn-bg-hover: #1d4ed8;
+  --prim-btn-border: #2563eb;
+  --prim-btn-border-hover: #1d4ed8;
   --prim-btn-fg: #ffffff;
   --prim-btn-fg-hover: #ffffff;
-  --prim-btn-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --prim-btn-shadow: 0 1px 2px rgba(37, 99, 235, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 
   --sec-btn-bg: #ffffff;
-  --sec-btn-border: rgba(15, 23, 42, 0.12);
+  --sec-btn-border: rgba(15, 23, 42, 0.14);
   --sec-btn-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 
   --ok: #047857;
   --ok-text: #065f46;
-  --ok-soft: rgba(16, 185, 129, 0.10);
+  --ok-soft: rgba(16, 185, 129, 0.11);
   --warn: #b45309;
   --warn-text: #92400e;
-  --warn-soft: rgba(245, 158, 11, 0.13);
+  --warn-soft: rgba(245, 158, 11, 0.14);
   --danger: #b91c1c;
-  --danger-soft: rgba(239, 68, 68, 0.10);
+  --danger-soft: rgba(239, 68, 68, 0.11);
 
-  --swatch-ring: rgba(15, 23, 42, 0.18);
-  --shadow-phone: 0 28px 65px -18px rgba(15, 23, 42, 0.24), 0 10px 24px -10px rgba(15, 23, 42, 0.12);
-  --terminal-bg: #111318;
+  --swatch-ring: rgba(15, 23, 42, 0.2);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.14);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.28);
+  --shadow-phone: 0 14px 24px -10px rgba(15, 23, 42, 0.2), 0 4px 10px -4px rgba(15, 23, 42, 0.1);
+  --terminal-bg: #11151d;
   --terminal-text: #e2e8f0;
-  --command-glow: 0 0 0 1px rgba(2, 132, 199, 0.22), 0 18px 44px -16px rgba(2, 132, 199, 0.18), inset 0 1px 0 #ffffff;
+  --command-glow: 0 0 0 1px rgba(37, 99, 235, 0.22), 0 14px 36px -14px rgba(37, 99, 235, 0.16);
 }
 
 * {
@@ -191,9 +215,69 @@ pre,
   background: transparent;
 }
 
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 ::-webkit-scrollbar-thumb {
-  background: var(--glass-border-strong);
+  background: var(--scrollbar-thumb);
   border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+.blocks-scroll-list::-webkit-scrollbar,
+.panel-body::-webkit-scrollbar,
+.pages-list::-webkit-scrollbar,
+.device-list::-webkit-scrollbar,
+.home-scroll::-webkit-scrollbar,
+.onboarding-body::-webkit-scrollbar,
+.studio-select-menu::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.blocks-scroll-list::-webkit-scrollbar-track,
+.panel-body::-webkit-scrollbar-track,
+.pages-list::-webkit-scrollbar-track,
+.device-list::-webkit-scrollbar-track,
+.home-scroll::-webkit-scrollbar-track,
+.onboarding-body::-webkit-scrollbar-track,
+.studio-select-menu::-webkit-scrollbar-track,
+.modal-card::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.blocks-scroll-list::-webkit-scrollbar-thumb,
+.panel-body::-webkit-scrollbar-thumb,
+.pages-list::-webkit-scrollbar-thumb,
+.device-list::-webkit-scrollbar-thumb,
+.home-scroll::-webkit-scrollbar-thumb,
+.onboarding-body::-webkit-scrollbar-thumb,
+.studio-select-menu::-webkit-scrollbar-thumb,
+.modal-card::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.blocks-scroll-list::-webkit-scrollbar-thumb:hover,
+.panel-body::-webkit-scrollbar-thumb:hover,
+.pages-list::-webkit-scrollbar-thumb:hover,
+.device-list::-webkit-scrollbar-thumb:hover,
+.home-scroll::-webkit-scrollbar-thumb:hover,
+.onboarding-body::-webkit-scrollbar-thumb:hover,
+.studio-select-menu::-webkit-scrollbar-thumb:hover,
+.modal-card::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
 }
 
 /* Full-Bleed Ambient Velvet Studio Shell */

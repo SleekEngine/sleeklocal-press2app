@@ -18,10 +18,14 @@ import (
 const (
 	// RequiredJavaMajor is the minimum JDK major version required by Android Gradle Plugin 8+ / Expo SDK 58.
 	RequiredJavaMajor = 17
+	// CompileAndroidAPI is the Android SDK compileSdkVersion pinned by exported Expo SDK 58 projects.
+	CompileAndroidAPI = 37
 	// TargetAndroidAPI is the Google Play 2026 targetSdkVersion requirement (Android 16 / API 36).
 	TargetAndroidAPI = 36
-	// GradleOptsSafe enforces strict low-RAM single-worker caps for 8 GB laptops.
-	GradleOptsSafe = "-Xmx1536m -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1"
+	// TargetAndroidNDK is the Android NDK r28 LTS version pinned for 16 KB ELF page alignment.
+	TargetAndroidNDK = "28.2.13676358"
+	// GradleOptsSafe enforces strict low-RAM single-worker caps for 8 GB laptops and stable TLSv1.2 Maven downloads.
+	GradleOptsSafe = "-Xmx1536m -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1 -Djdk.tls.client.protocols=TLSv1.2"
 	// NodeOptionsSafe caps Node.js heap during expo prebuild.
 	NodeOptionsSafe = "--max-old-space-size=1024"
 	// SafeCapsSummary is the concise badge copy displayed in 3. Publish -> Android.
@@ -56,6 +60,9 @@ type AndroidSDKComponents struct {
 	HasBuildTools    bool     `json:"has_build_tools"`
 	BuildToolsVer    string   `json:"build_tools_version,omitempty"`
 	HasPlatform36    bool     `json:"has_platform_36"`
+	HasPlatform37    bool     `json:"has_platform_37"`
+	HasNDK           bool     `json:"has_ndk"`
+	NDKVer           string   `json:"ndk_version,omitempty"`
 	Missing          []string `json:"missing"`
 }
 
@@ -344,18 +351,24 @@ func detectAndroidSDK(portableSDK string, getenv func(string) string) (Toolchain
 	}
 
 	installHint := fmt.Sprintf(
-		"No 15 GB Android Studio needed: unzip Google's ~150 MB Android Command-Line Tools into %s\\cmdline-tools\\latest and run `sdkmanager \"platform-tools\" \"platforms;android-%d\" \"build-tools;%d.0.0\"`.",
-		portableSDK, TargetAndroidAPI, TargetAndroidAPI,
+		"No 15 GB Android Studio needed: unzip Google's ~150 MB Android Command-Line Tools into %s\\cmdline-tools\\latest and run `sdkmanager \"platform-tools\" \"platforms;android-%d\" \"build-tools;%d.0.0\" \"ndk;%s\"`.",
+		portableSDK, CompileAndroidAPI, CompileAndroidAPI, TargetAndroidNDK,
 	)
 
 	if bestScore < 0 {
 		comp := AndroidSDKComponents{
 			Portable: true,
-			Missing:  []string{"platform-tools", "cmdline-tools", "build-tools", fmt.Sprintf("platforms/android-%d", TargetAndroidAPI)},
+			Missing: []string{
+				"platform-tools",
+				"cmdline-tools",
+				"build-tools",
+				fmt.Sprintf("platforms/android-%d", CompileAndroidAPI),
+				"ndk/" + TargetAndroidNDK,
+			},
 		}
 		return ToolchainItem{
 			ID:          "android_sdk",
-			Label:       fmt.Sprintf("Android SDK API %d", TargetAndroidAPI),
+			Label:       fmt.Sprintf("Android SDK API %d", CompileAndroidAPI),
 			Status:      "missing",
 			Ready:       false,
 			Detail:      fmt.Sprintf("No Android SDK found in %s, ANDROID_HOME, or ANDROID_SDK_ROOT.", portableSDK),
@@ -366,7 +379,7 @@ func detectAndroidSDK(portableSDK string, getenv func(string) string) (Toolchain
 	if len(best.Missing) > 0 {
 		return ToolchainItem{
 			ID:          "android_sdk",
-			Label:       fmt.Sprintf("Android SDK API %d", TargetAndroidAPI),
+			Label:       fmt.Sprintf("Android SDK API %d", CompileAndroidAPI),
 			Status:      "incomplete",
 			Ready:       false,
 			Version:     best.BuildToolsVer,
@@ -376,18 +389,18 @@ func detectAndroidSDK(portableSDK string, getenv func(string) string) (Toolchain
 		}, best
 	}
 
-	verLabel := fmt.Sprintf("API %d", TargetAndroidAPI)
+	verLabel := fmt.Sprintf("API %d", CompileAndroidAPI)
 	if best.BuildToolsVer != "" {
-		verLabel = fmt.Sprintf("API %d · bt %s", TargetAndroidAPI, best.BuildToolsVer)
+		verLabel = fmt.Sprintf("API %d · bt %s", CompileAndroidAPI, best.BuildToolsVer)
 	}
 	return ToolchainItem{
 		ID:      "android_sdk",
-		Label:   fmt.Sprintf("Android SDK API %d", TargetAndroidAPI),
+		Label:   fmt.Sprintf("Android SDK API %d", CompileAndroidAPI),
 		Status:  "ok",
 		Ready:   true,
 		Version: verLabel,
 		Path:    best.Root,
-		Detail:  fmt.Sprintf("Android SDK ready at %s (platform-tools, cmdline-tools, build-tools %s, android-%d).", best.Root, best.BuildToolsVer, TargetAndroidAPI),
+		Detail:  fmt.Sprintf("Android SDK ready at %s (platform-tools, cmdline-tools, build-tools %s, android-%d, ndk %s).", best.Root, best.BuildToolsVer, CompileAndroidAPI, best.NDKVer),
 	}, best
 }
 
@@ -417,11 +430,21 @@ func inspectAndroidSDKDir(root string, portable bool) AndroidSDKComponents {
 		comp.Missing = append(comp.Missing, "build-tools")
 	}
 
-	p36 := fmt.Sprintf("android-%d", TargetAndroidAPI)
-	if dirExists(filepath.Join(root, "platforms", p36)) {
-		comp.HasPlatform36 = true
+	compilePlat := fmt.Sprintf("android-%d", CompileAndroidAPI)
+	targetPlat := fmt.Sprintf("android-%d", TargetAndroidAPI)
+	hasCompilePlat := dirExists(filepath.Join(root, "platforms", compilePlat))
+	hasTargetPlat := dirExists(filepath.Join(root, "platforms", targetPlat))
+	comp.HasPlatform37 = hasCompilePlat
+	comp.HasPlatform36 = hasCompilePlat || hasTargetPlat
+	if !hasCompilePlat {
+		comp.Missing = append(comp.Missing, "platforms/"+compilePlat)
+	}
+
+	if dirExists(filepath.Join(root, "ndk", TargetAndroidNDK)) {
+		comp.HasNDK = true
+		comp.NDKVer = TargetAndroidNDK
 	} else {
-		comp.Missing = append(comp.Missing, "platforms/"+p36)
+		comp.Missing = append(comp.Missing, "ndk/"+TargetAndroidNDK)
 	}
 	return comp
 }
@@ -437,7 +460,12 @@ func sdkComponentScore(c AndroidSDKComponents) int {
 	if c.HasBuildTools {
 		score++
 	}
-	if c.HasPlatform36 {
+	if c.HasPlatform37 {
+		score += 2
+	} else if c.HasPlatform36 {
+		score++
+	}
+	if c.HasNDK {
 		score += 2
 	}
 	return score

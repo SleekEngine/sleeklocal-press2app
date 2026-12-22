@@ -1,0 +1,1 @@
+var e=new URL(`grocery-quick-add-CEn-6d8s.jpg`,import.meta.url).href;export{e as default};

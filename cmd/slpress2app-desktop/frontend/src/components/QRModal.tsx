@@ -48,17 +48,17 @@ function phaseLabel(st: PreviewQRState | null): { label: string; cls: string } {
   const phase = st?.phase || st?.mode || 'idle';
   switch (phase) {
     case 'exporting':
-      return { label: 'Exporting preview...', cls: 'badge-accent' };
+      return { label: 'Preparing preview...', cls: 'badge-accent' };
     case 'installing':
-      return { label: 'Installing deps...', cls: 'badge-warn' };
+      return { label: 'Setting up packages...', cls: 'badge-warn' };
     case 'starting_metro':
-      return { label: 'Starting Metro...', cls: 'badge-accent' };
+      return { label: 'Starting Wi-Fi preview...', cls: 'badge-accent' };
     case 'running':
       return { label: '● Live on Wi-Fi', cls: 'badge-ok' };
     case 'error':
       return { label: 'Preview Error', cls: 'badge-danger' };
     default:
-      return { label: 'Idle · 0 MB Node', cls: '' };
+      return { label: 'Ready to Preview', cls: '' };
   }
 }
 
@@ -75,16 +75,21 @@ export const QRModal: React.FC<QRModalProps> = ({
   onClose
 }) => {
   const [busy, setBusy] = useState(false);
-  const [logsOpen, setLogsOpen] = useState(true);
+  const [logsOpen, setLogsOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [fixAttempt, setFixAttempt] = useState(0);
   const [fixDiagnosis, setFixDiagnosis] = useState<AIFixErrorResponse | null>(null);
 
-  const phase = qrState?.phase || 'idle';
-  const hasLiveQR = Boolean(qrState?.running && phase === 'running' && qrState?.expo_url);
-  const url = hasLiveQR ? (qrState?.expo_url || ''): '';
-  const matrix = useMemo(() => (url ? generateQRMatrix(url): []), [url]);
+  const isSameApp = !qrState?.slug || qrState.slug === slug;
+  const otherAppSlug = qrState?.slug && qrState.slug !== slug ? qrState.slug : '';
+  const rawPhase = qrState?.phase || 'idle';
+  const rawActive = Boolean(qrState?.running) || rawPhase === 'exporting' || rawPhase === 'installing' || rawPhase === 'starting_metro';
+  const isOtherAppActive = Boolean(otherAppSlug && rawActive);
+  const phase = isSameApp ? rawPhase : 'idle';
+  const hasLiveQR = Boolean(isSameApp && qrState?.running && phase === 'running' && qrState?.expo_url);
+  const url = hasLiveQR ? (qrState?.expo_url || '') : '';
+  const matrix = useMemo(() => (url ? generateQRMatrix(url) : []), [url]);
 
   // Poll live status + logs ONLY while modal is open and a preview session is starting or running.
   useEffect(() => {
@@ -122,12 +127,10 @@ export const QRModal: React.FC<QRModalProps> = ({
   if (!open) return null;
 
   const n = matrix.length;
-  const quiet = 3;
-  const vb = n + quiet * 2;
-  const badge = phaseLabel(qrState);
-  const isActive = Boolean(qrState?.running) || phase === 'exporting' || phase === 'installing' || phase === 'starting_metro';
-  const logLines = (qrState?.logs || []).slice(-20);
-  const hasError = phase === 'error' || Boolean(qrState?.last_error) || logLines.some((l) => /error|failed|unable to resolve/i.test(l));
+  const badge = isSameApp ? phaseLabel(qrState) : { label: isOtherAppActive ? 'Busy (Other App)' : 'Ready to Preview', cls: isOtherAppActive ? 'badge-warn' : '' };
+  const isActive = isSameApp && rawActive;
+  const logLines = isSameApp ? (qrState?.logs || []).slice(-20) : [];
+  const hasError = isSameApp && (phase === 'error' || Boolean(qrState?.last_error) || logLines.some((l) => /error|failed|unable to resolve/i.test(l)));
 
   const handleCopyURL = async () => {
     if (!url) return;
@@ -158,7 +161,7 @@ export const QRModal: React.FC<QRModalProps> = ({
     setBusy(true);
     try {
       await onStop();
-      notify('Stopped live preview (0 MB Node RAM).');
+      notify('Stopped live phone preview.');
     } catch (err) {
       notify(err instanceof Error ? err.message: 'Could not stop preview');
     } finally {
@@ -171,7 +174,7 @@ export const QRModal: React.FC<QRModalProps> = ({
     setFixDiagnosis(null);
     try {
       await onRestartClean();
-      notify('Restarting Expo preview with clean Metro cache (node_modules preserved).');
+      notify('Restarting live phone preview cleanly.');
     } catch (err) {
       notify(err instanceof Error ? err.message: 'Restart Clean failed');
     } finally {
@@ -220,7 +223,7 @@ export const QRModal: React.FC<QRModalProps> = ({
         >
           <div id="qr-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13.5 }}>
             <QrCode size={16} color="var(--accent)" />
-            <span>Live Phone Preview (Expo Go Wi-Fi)</span>
+            <span>Preview on Your Phone (Wi-Fi)</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className={`badge ${badge.cls}`} style={{ fontSize: 10.5 }}>
@@ -250,7 +253,7 @@ export const QRModal: React.FC<QRModalProps> = ({
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
                 <AlertTriangle size={15} color="var(--warn)" style={{ flexShrink: 0, marginTop: 1 }} />
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                  <strong style={{ color: 'var(--text)' }}>Node.js LTS not detected.</strong> Design Mode stays 100% Node-free; install Node.js LTS only for live Wi-Fi phone preview.
+                  <strong style={{ color: 'var(--text)' }}>One-time free helper needed (Node.js).</strong> Designing your app needs no extra software; install Node.js once only when previewing live on your phone over Wi-Fi.
                 </div>
               </div>
               <button
@@ -262,7 +265,7 @@ export const QRModal: React.FC<QRModalProps> = ({
                 }
               >
                 <Download size={12} />
-                <span>Download Official Node.js LTS</span>
+                <span>Download Free Node.js Helper</span>
               </button>
             </div>
 )}
@@ -284,13 +287,40 @@ export const QRModal: React.FC<QRModalProps> = ({
             >
               <Smartphone size={15} color="var(--accent)" style={{ flexShrink: 0, marginTop: 2 }} />
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                <strong style={{ color: 'var(--text)' }}>Testing on a real phone?</strong> Local <code className="mono">.test</code> /{' '}
-                <code className="mono">127.0.0.1</code> sites aren&apos;t reachable over Wi-Fi directly — turn on{' '}
-                <strong style={{ color: 'var(--text)' }}>Live Preview</strong> in SleekLocal Press (or connect a live HTTPS site) to browse
+                <strong style={{ color: 'var(--text)' }}>Testing on a real phone?</strong> Local sites on this computer aren&apos;t reachable over Wi-Fi directly — turn on{' '}
+                <strong style={{ color: 'var(--text)' }}>Live Preview</strong> in SleekLocal Press (or connect a live HTTPS website) to browse
                 real WordPress data on your phone.
               </div>
             </div>
 )}
+
+          {/* Cross-app active preview notice */}
+          {isOtherAppActive && (
+            <div
+              className="glass-card"
+              role="status"
+              style={{
+                padding: '11px 13px',
+                borderRadius: 12,
+                borderColor: 'var(--warn)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                <AlertTriangle size={15} color="var(--warn)" style={{ flexShrink: 0, marginTop: 1 }} />
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  <strong style={{ color: 'var(--text)' }}>Currently running for another app.</strong> Stop that preview or start preview here to switch.
+                </div>
+              </div>
+              <button className="btn btn-sm" disabled={busy} onClick={() => void handleStop()}>
+                <Square size={11} />
+                <span>Stop Other</span>
+              </button>
+            </div>
+          )}
 
           {/* QR Code + Live Session Info Row (never renders a fake scannable placeholder QR before live session runs) */}
           <div style={{ display: 'grid', gridTemplateColumns: '176px 1fr', gap: 16, alignItems: 'center' }}>
@@ -300,9 +330,9 @@ export const QRModal: React.FC<QRModalProps> = ({
                 height: 176,
                 padding: 10,
                 borderRadius: 15,
-                background: hasLiveQR ? '#ffffff': 'var(--recessed-bg)',
-                border: hasLiveQR ? '1px solid #e2e8f0': '1px dashed var(--glass-border-strong)',
-                boxShadow: hasLiveQR ? '0 8px 24px rgba(15, 23, 42, 0.08)': 'none',
+                background: hasLiveQR && n > 0 ? '#ffffff' : 'var(--recessed-bg)',
+                border: hasLiveQR && n > 0 ? '1px solid #e2e8f0' : '1px dashed var(--glass-border-strong)',
+                boxShadow: hasLiveQR && n > 0 ? '0 8px 24px rgba(15, 23, 42, 0.08)' : 'none',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -311,30 +341,34 @@ export const QRModal: React.FC<QRModalProps> = ({
                 gap: 8
               }}
             >
-              {hasLiveQR ? (
+              {hasLiveQR && n > 0 ? (
                 <svg
                   width="154"
                   height="154"
-                  viewBox={`0 0 ${vb} ${vb}`}
+                  viewBox={`-4 -4 ${n + 8} ${n + 8}`}
                   shapeRendering="crispEdges"
                   role="img"
                   aria-label={`Scannable QR code for ${url}`}
                 >
-                  <rect width={vb} height={vb} fill="#ffffff" />
+                  <rect x={-4} y={-4} width={n + 8} height={n + 8} fill="#ffffff" />
                   {matrix.map((row, r) =>
                     row.map((on, c) =>
-                      on ? <rect key={`${r}-${c}`} x={c + quiet} y={r + quiet} width={1} height={1} fill="#090E17" />: null
-)
-)}
+                      on ? <rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#090E17" /> : null
+                    )
+                  )}
                 </svg>
-): (
+              ) : hasLiveQR && n === 0 ? (
+                <span style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4, padding: '0 6px' }}>
+                  Link is too long for a QR code — copy or open the preview link on the right.
+                </span>
+              ) : (
                 <>
                   <QrCode size={34} color="var(--text-soft)" style={{ opacity: 0.7 }} />
                   <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', lineHeight: 1.35 }}>
-                    {isActive ? 'Starting Metro bundler...': 'Start Live Preview to generate QR'}
+                    {isActive ? 'Starting phone preview...' : 'Start Live Preview to generate QR'}
                   </span>
                 </>
-)}
+              )}
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 9, minWidth: 0 }}>
@@ -351,22 +385,21 @@ export const QRModal: React.FC<QRModalProps> = ({
                   </>
 ): (
                   <span className="badge" style={{ fontSize: 11, padding: '3px 9px' }}>
-                    {isActive ? 'Preparing live LAN URL...': 'No active Expo session'}
+                    {isActive ? 'Creating Wi-Fi preview link...': 'Ready to preview on your phone'}
                   </span>
 )}
               </div>
 
               <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                 {qrState?.note ||
-                  'Zero-Node Design Mode keeps RAM under 95 MB. Start on-demand Expo Go preview only when testing on your real iPhone or Android device over Wi-Fi.'}
+                  'Start a live Wi-Fi preview whenever you want to test your app on a real iPhone or Android phone using the free Expo Go app.'}
               </p>
 
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 10.5, color: 'var(--text-soft)' }}>
-                {hasLiveQR && <span className="badge" style={{ fontSize: 10 }}>ISO-18004 ({n}×{n})</span>}
-                {qrState?.node_version && <span className="badge mono" style={{ fontSize: 10 }}>Node {qrState.node_version}</span>}
-                {qrState?.pid ? <span className="badge mono" style={{ fontSize: 10 }}>PID {qrState.pid} · Job Guarded</span>: null}
-                {qrState?.hot_synced_at && <span className="badge badge-ok" style={{ fontSize: 10 }}>Hot-Synced</span>}
-              </div>
+              {qrState?.hot_synced_at && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 10.5, color: 'var(--text-soft)' }}>
+                  <span className="badge badge-ok" style={{ fontSize: 10 }}>Live Updates Active</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -376,9 +409,9 @@ export const QRModal: React.FC<QRModalProps> = ({
               <>
                 <button className="btn" style={{ flex: 1 }} disabled={busy} onClick={() => void handleStop()}>
                   <Square size={12} />
-                  <span>Stop Preview (Return to 0 MB Node)</span>
+                  <span>Stop Phone Preview</span>
                 </button>
-                <button className="btn btn-sm" style={{ height: 31 }} disabled={busy} onClick={() => void handleRestartClean()} title="Clears.metro-cache without wiping node_modules">
+                <button className="btn btn-sm" style={{ height: 31 }} disabled={busy} onClick={() => void handleRestartClean()} title="Refresh and restart preview cleanly">
                   <RotateCcw size={12} />
                   <span>Restart Clean</span>
                 </button>
@@ -389,7 +422,7 @@ export const QRModal: React.FC<QRModalProps> = ({
                   <Smartphone size={14} />
                   <span>{busy ? 'Starting...': 'Start Live Phone Preview'}</span>
                 </button>
-                <button className="btn btn-sm" style={{ height: 31 }} disabled={busy} onClick={() => void handleRestartClean()} title="Start with fresh Metro cache (preserves node_modules)">
+                <button className="btn btn-sm" style={{ height: 31 }} disabled={busy} onClick={() => void handleRestartClean()} title="Refresh and restart preview cleanly">
                   <RefreshCw size={12} />
                   <span>Restart Clean</span>
                 </button>
@@ -460,7 +493,7 @@ export const QRModal: React.FC<QRModalProps> = ({
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 600 }}>
                 <Terminal size={12} />
-                <span>Live Preview Log Tail ({logLines.length} lines · Secrets Redacted)</span>
+                <span>Technical Preview Logs ({logLines.length} lines)</span>
               </span>
               {logsOpen ? <ChevronDown size={13} />: <ChevronRight size={13} />}
             </button>
@@ -479,7 +512,7 @@ export const QRModal: React.FC<QRModalProps> = ({
               >
                 {logLines.length > 0
                   ? logLines.join('\n')
-: '[press2app] Idle · 0 MB Node/Metro RAM.\nClick "Start Live Phone Preview" to incrementally export into preview-cache and launch Expo Go on your local Wi-Fi.'}
+: 'Click "Start Live Phone Preview" to launch a live preview on your local Wi-Fi.'}
               </pre>
 )}
           </div>

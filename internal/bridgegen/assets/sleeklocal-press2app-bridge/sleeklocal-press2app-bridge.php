@@ -27,7 +27,7 @@ define( 'SLEEK_P2A_CHECKOUT_TTL', 60 );   // 60 seconds single-use checkout hand
  */
 function sleek_p2a_activate() {
 	if ( ! get_option( 'sleek_p2a_jwt_secret' ) ) {
-		add_option( 'sleek_p2a_jwt_secret', wp_generate_password( 64, true, true ), '', 'no' );
+		add_option( 'sleek_p2a_jwt_secret', bin2hex( random_bytes( 32 ) ), '', 'no' );
 	}
 	if ( ! get_option( 'sleek_p2a_api_config_version' ) ) {
 		add_option( 'sleek_p2a_api_config_version', '1', '', 'no' );
@@ -178,6 +178,12 @@ function sleek_p2a_register_routes() {
 		'permission_callback' => 'sleek_p2a_perm_ugc_report',
 	) );
 
+	register_rest_route( $ns, '/comments', array(
+		'methods'             => WP_REST_Server::CREATABLE,
+		'callback'            => 'sleek_p2a_route_comments_create',
+		'permission_callback' => 'sleek_p2a_perm_comment_post',
+	) );
+
 	register_rest_route( $ns, '/push/register', array(
 		'methods'             => WP_REST_Server::CREATABLE,
 		'callback'            => 'sleek_p2a_route_push_register',
@@ -188,3 +194,32 @@ function sleek_p2a_register_routes() {
 	do_action( 'sleek_register_routes', $ns );
 }
 add_action( 'rest_api_init', 'sleek_p2a_register_routes' );
+
+/**
+ * Expose required Store API & Bridge CORS headers for Expo Web and cross-origin REST clients.
+ */
+function sleek_p2a_rest_allowed_cors_headers( $allow_headers ) {
+	if ( ! is_array( $allow_headers ) ) {
+		$allow_headers = array();
+	}
+	foreach ( array( 'Cart-Token', 'If-None-Match', 'Nonce', 'Authorization' ) as $header ) {
+		if ( ! in_array( $header, $allow_headers, true ) ) {
+			$allow_headers[] = $header;
+		}
+	}
+	return $allow_headers;
+}
+add_filter( 'rest_allowed_cors_headers', 'sleek_p2a_rest_allowed_cors_headers', 20 );
+
+function sleek_p2a_rest_exposed_cors_headers( $expose_headers ) {
+	if ( ! is_array( $expose_headers ) ) {
+		$expose_headers = array();
+	}
+	foreach ( array( 'Cart-Token', 'ETag', 'Nonce', 'X-WP-Total', 'X-WP-TotalPages' ) as $header ) {
+		if ( ! in_array( $header, $expose_headers, true ) ) {
+			$expose_headers[] = $header;
+		}
+	}
+	return $expose_headers;
+}
+add_filter( 'rest_exposed_cors_headers', 'sleek_p2a_rest_exposed_cors_headers', 20 );

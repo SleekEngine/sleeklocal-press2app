@@ -1,6 +1,14 @@
 import type React from 'react';
-import type { AppProject, Block, PreviewData, Screen } from '../../types';
+import type { AppProject, Block, LegalPolicyKey, PreviewData, Screen, SystemScreenId } from '../../types';
 import type { DeviceModel } from '../../data/devices';
+
+export interface SystemScreenSubState {
+  welcomeSlideIdx: number;
+  authTab: 'login' | 'register' | 'forgot';
+  emptyTab: 'cart' | 'search' | 'orders' | 'wishlist';
+  offlineTab: 'offline' | 'not_found';
+  legalTab: 'hub' | LegalPolicyKey | 'gdpr' | 'age';
+}
 
 export const BLOCK_TYPE_NAMES: Record<string, string> = {
   header: 'App Header',
@@ -31,14 +39,33 @@ export const BLOCK_TYPE_NAMES: Record<string, string> = {
   reviews_carousel: 'Reviews Carousel',
   video_spotlight: 'Video Spotlight',
   trust_strip: 'Trust Strip',
-  spacer_divider: 'Spacer / Divider'
+  spacer_divider: 'Spacer / Divider',
+  pricing_tiers: 'Pricing Tiers',
+  booking_slots: 'Booking Slots',
+  team_grid: 'Team Grid',
+  location_hours: 'Location & Hours',
+  stats_counter: 'Stats Counter',
+  loyalty_card: 'Loyalty Pass',
+  schedule_timeline: 'Schedule Timeline',
+  legal_links: 'Legal & Privacy',
+  quick_action_grid: 'Quick Action Grid',
+  listing_cards: 'Listing Cards'
 };
 
 export interface PhoneCanvasProps {
   project: AppProject;
   screen: Screen;
+  activeSystemScreen?: SystemScreenId | null;
+  systemSubState?: SystemScreenSubState;
+  onChangeSystemSubState?: (patch: Partial<SystemScreenSubState>) => void;
+  onCloseSystemScreen?: () => void;
+  drawerOpen?: boolean;
+  onSetDrawerOpen?: (open: boolean) => void;
+  customIconDataUrl?: string;
   selectedBlockId: string | null;
   previewData: PreviewData;
+  projectMediaMap?: Record<string, string>;
+  previewLoading?: boolean;
   demoMode: boolean;
   playMode: boolean;
   phoneDark: boolean;
@@ -58,6 +85,8 @@ export interface PhoneCanvasProps {
   onMoveBlock: (blockId: string, delta: -1 | 1) => void;
   onDuplicateBlock: (blockId: string) => void;
   onDeleteBlock: (blockId: string) => void;
+  nextStepGuide?: { label: string; onClick: () => void } | null;
+  onDismissNextStepGuide?: () => void;
   notify: (msg: string) => void;
 }
 
@@ -65,6 +94,8 @@ export interface PhoneBlockRenderContext {
   project: AppProject;
   screen: Screen;
   previewData: PreviewData;
+  projectMediaMap: Record<string, string>;
+  customIconDataUrl?: string;
   demoMode: boolean;
   playMode: boolean;
   phoneDark: boolean;
@@ -72,15 +103,28 @@ export interface PhoneBlockRenderContext {
   isWideViewport: boolean;
   isCompact360: boolean;
   primary: string;
+  accentBg: string;
+  accentInk: string;
+  accentNeedsScrim: boolean;
+  accentScrimBg: string;
   radiusPx: number;
   cardBg: string;
   subtleBg: string;
   borderCol: string;
   mutedText: string;
+  cardPad: number;
+  cardGap: number;
+  heroPad: number;
   headingFont: string;
   headingTracking: string;
   cart: Record<string, number>;
   setCart: React.Dispatch<React.SetStateAction<Record<string, number>>>;
+  cartTouched: boolean;
+  setCartTouched: React.Dispatch<React.SetStateAction<boolean>>;
+  cartCoupon: string;
+  setCartCoupon: React.Dispatch<React.SetStateAction<string>>;
+  cartCouponApplied: boolean;
+  setCartCouponApplied: React.Dispatch<React.SetStateAction<boolean>>;
   cartCount: number;
   activeCategory: string;
   setActiveCategory: React.Dispatch<React.SetStateAction<string>>;
@@ -109,6 +153,7 @@ export interface PhoneBlockRenderContext {
   setTabbedFeedTab: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   addToCart: (productId: string, name: string) => void;
   triggerAction: (block: Block) => void;
+  onOpenDrawer?: () => void;
   onSelectScreen: (screenId: string) => void;
   notify: (msg: string) => void;
 }

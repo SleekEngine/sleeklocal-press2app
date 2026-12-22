@@ -14,14 +14,20 @@ import (
 	"github.com/SleekEngine/sleeklocal-press2app/internal/project"
 )
 
+type activeCancel struct {
+	token  uint64
+	cancel context.CancelFunc
+}
+
 type Engine struct {
 	projects   *project.Manager
 	secrets    SecretReader
 	httpClient *http.Client
 	endpoints  ProviderEndpoints
 
-	cancelMu sync.Mutex
-	cancels  map[string]context.CancelFunc
+	cancelMu  sync.Mutex
+	cancelSeq uint64
+	cancels   map[string]activeCancel
 }
 
 // NewEngine creates a BYOK AI Engine wired to project.Manager and DPAPI SecretVault.
@@ -33,7 +39,7 @@ func NewEngine(projects *project.Manager, secrets SecretReader) *Engine {
 			Timeout: 45 * time.Second,
 		},
 		endpoints: defaultEndpoints(),
-		cancels:   map[string]context.CancelFunc{},
+		cancels:   map[string]activeCancel{},
 	}
 }
 
@@ -56,13 +62,13 @@ func (e *Engine) SetEndpointsForTest(ep ProviderEndpoints) {
 // Cancel terminates an in-flight AI request cleanly without racing against state mutations.
 func (e *Engine) Cancel(requestID string) bool {
 	e.cancelMu.Lock()
-	cancel, ok := e.cancels[requestID]
+	entry, ok := e.cancels[requestID]
 	if ok {
 		delete(e.cancels, requestID)
 	}
 	e.cancelMu.Unlock()
-	if ok && cancel != nil {
-		cancel()
+	if ok && entry.cancel != nil {
+		entry.cancel()
 		return true
 	}
 	return false
@@ -74,14 +80,18 @@ func (e *Engine) trackRequest(parent context.Context, reqID string) (string, con
 	}
 	ctx, cancel := context.WithCancel(parent)
 	e.cancelMu.Lock()
-	if prev, exists := e.cancels[reqID]; exists && prev != nil {
-		prev()
+	e.cancelSeq++
+	myToken := e.cancelSeq
+	if prev, exists := e.cancels[reqID]; exists && prev.cancel != nil {
+		prev.cancel()
 	}
-	e.cancels[reqID] = cancel
+	e.cancels[reqID] = activeCancel{token: myToken, cancel: cancel}
 	e.cancelMu.Unlock()
 	cleanup := func() {
 		e.cancelMu.Lock()
-		delete(e.cancels, reqID)
+		if cur, exists := e.cancels[reqID]; exists && cur.token == myToken {
+			delete(e.cancels, reqID)
+		}
 		e.cancelMu.Unlock()
 		cancel()
 	}
@@ -95,7 +105,7 @@ func (e *Engine) Run(parentCtx context.Context, req ChatRequest) (ChatResponse, 
 		return ChatResponse{}, ipc.NewError(ipc.CodeInvalidArgument, "AI prompt cannot be empty.", "Describe the screen, block, or style change you want.", false)
 	}
 	if ipc.ContainsWooAdminSecret(prompt) {
-		return ChatResponse{}, ipc.NewError(ipc.CodeSecretRejected, "WooCommerce ck_/cs_ admin keys are strictly prohibited in Press2App.", "Remove admin credentials from your prompt; Press2App uses public Store API.", false)
+		return ChatResponse{}, ipc.NewError(ipc.CodeSecretRejected, "WooCommerce admin API keys cannot be used in AI prompts.", "Remove admin credentials from your prompt — Press2App uses your safe public store feed.", false)
 	}
 
 	proj, err := e.projects.Load(req.Slug)
@@ -128,6 +138,9 @@ func (e *Engine) Run(parentCtx context.Context, req ChatRequest) (ChatResponse, 
 
 	rawText, usedModel, callErr := e.callProvider(ctx, provider, req.Model, sysPrompt, userPrompt)
 	if callErr != nil {
+		if errors.Is(callErr, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return ChatResponse{}, ipc.NewError(ipc.CodeNetworkError, "AI provider request timed out.", "Retry the request or choose a faster model.", true)
+		}
 		if errors.Is(callErr, context.Canceled) {
 			return ChatResponse{
 				RequestID: reqID,
@@ -139,12 +152,15 @@ func (e *Engine) Run(parentCtx context.Context, req ChatRequest) (ChatResponse, 
 			}, nil
 		}
 		if errors.Is(callErr, errProviderNotConfigured) {
-			return e.handleUnconfiguredFallback(proj, reqID, provider, usedModel, mode, screenID, prompt)
+			return e.handleUnconfiguredFallback(ctx, proj, reqID, provider, usedModel, mode, screenID, prompt)
 		}
 		return ChatResponse{}, callErr
 	}
 
-	if ctx.Err() != nil {
+	if err := ctx.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return ChatResponse{}, ipc.NewError(ipc.CodeNetworkError, "AI provider request timed out.", "Retry the request or choose a faster model.", true)
+		}
 		return ChatResponse{
 			RequestID: reqID,
 			Provider:  provider,
@@ -159,10 +175,10 @@ func (e *Engine) Run(parentCtx context.Context, req ChatRequest) (ChatResponse, 
 	if mode == "plan" {
 		var plan AIPlan
 		if err := json.Unmarshal([]byte(cleanJSON), &plan); err != nil {
-			return ChatResponse{}, ipc.NewError(ipc.CodeInternalError, "AI returned invalid plan JSON: "+ipc.RedactString(err.Error()), "Retry or switch model.", true)
+			return ChatResponse{}, ipc.NewError(ipc.CodeInternalError, "The AI assistant returned an unreadable plan. Please try again.", "Try rephrasing your request or switching AI models.", true)
 		}
 		if len(plan.Ops) > 0 {
-			if err := validatePatchOps(proj, plan.Ops, false); err != nil {
+			if _, err := validatePatchOps(proj, plan.Ops, false); err != nil {
 				return ChatResponse{}, err
 			}
 		}
@@ -185,7 +201,7 @@ func (e *Engine) Run(parentCtx context.Context, req ChatRequest) (ChatResponse, 
 		Ops     []PatchOp `json:"ops"`
 	}
 	if err := json.Unmarshal([]byte(cleanJSON), &buildOut); err != nil {
-		return ChatResponse{}, ipc.NewError(ipc.CodeInternalError, "AI returned invalid patch JSON: "+ipc.RedactString(err.Error()), "Retry with a clearer prompt or try Plan mode first.", true)
+		return ChatResponse{}, ipc.NewError(ipc.CodeInternalError, "The AI assistant returned an unreadable set of changes. Please try again.", "Try a clearer prompt or use Preview Plan first.", true)
 	}
 	if len(buildOut.Ops) == 0 {
 		return ChatResponse{
@@ -198,20 +214,21 @@ func (e *Engine) Run(parentCtx context.Context, req ChatRequest) (ChatResponse, 
 		}, nil
 	}
 
-	// Ensure cancellation hasn't occurred before mutating disk state!
-	if ctx.Err() != nil {
-		return ChatResponse{
-			RequestID: reqID,
-			Provider:  provider,
-			Model:     usedModel,
-			Mode:      "build",
-			Summary:   "Stopped AI request before modifying project.",
-			Cancelled: true,
-		}, nil
-	}
-
-	updated, snapID, changes, err := e.ApplyOps(proj.Slug, prompt, buildOut.Ops)
+	updated, snapID, changes, err := e.applyOpsWithContext(ctx, proj.Slug, prompt, buildOut.Ops)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return ChatResponse{}, ipc.NewError(ipc.CodeNetworkError, "AI provider request timed out before applying changes.", "Retry the request.", true)
+		}
+		if errors.Is(err, context.Canceled) {
+			return ChatResponse{
+				RequestID: reqID,
+				Provider:  provider,
+				Model:     usedModel,
+				Mode:      "build",
+				Summary:   "Stopped AI request before modifying project.",
+				Cancelled: true,
+			}, nil
+		}
 		return ChatResponse{}, err
 	}
 	return ChatResponse{
@@ -228,6 +245,10 @@ func (e *Engine) Run(parentCtx context.Context, req ChatRequest) (ChatResponse, 
 
 // ApplyOps enforces Go-side AI Lock + Anti-Slop validation, creates a `before-ai:` snapshot, and applies all ops atomically under the per-slug mutex.
 func (e *Engine) ApplyOps(slug, promptLabel string, ops []PatchOp) (project.AppProject, string, []AppliedChange, error) {
+	return e.applyOpsWithContext(context.Background(), slug, promptLabel, ops)
+}
+
+func (e *Engine) applyOpsWithContext(ctx context.Context, slug, promptLabel string, ops []PatchOp) (project.AppProject, string, []AppliedChange, error) {
 	if len(ops) == 0 {
 		proj, err := e.projects.Load(slug)
 		if err != nil {
@@ -242,14 +263,25 @@ func (e *Engine) ApplyOps(slug, promptLabel string, ops []PatchOp) (project.AppP
 		changes []AppliedChange
 	)
 	err := e.projects.ApplyWithLock(slug, func(tx *project.LockedProjectTx) error {
+		if ctx != nil {
+			if cErr := ctx.Err(); cErr != nil {
+				return cErr
+			}
+		}
 		proj, err := tx.Load()
 		if err != nil {
 			return err
 		}
 
 		// 1. Validate EVERY operation (including hard Go-side AI Lock on app, resolved screen, AND block!) BEFORE touching disk.
-		if err := validatePatchOps(proj, ops, true); err != nil {
+		resolvedScreenIDs, err := validatePatchOps(proj, ops, true)
+		if err != nil {
 			return err
+		}
+		if ctx != nil {
+			if cErr := ctx.Err(); cErr != nil {
+				return cErr
+			}
 		}
 
 		// 2. Create automatic restorable snapshot BEFORE mutating.
@@ -266,14 +298,19 @@ func (e *Engine) ApplyOps(slug, promptLabel string, ops []PatchOp) (project.AppP
 		}
 		snapID = snapMeta.ID
 
-		// 3. Apply all validated ops cleanly in-memory, then save once atomically.
+		// 3. Apply all validated ops cleanly in-memory using the exact resolved screen IDs, then save once atomically.
 		changes = make([]AppliedChange, 0, len(ops))
-		for _, op := range ops {
-			change, applyErr := applySingleOp(&proj, op)
+		for i, op := range ops {
+			change, applyErr := applySingleOp(&proj, op, resolvedScreenIDs[i])
 			if applyErr != nil {
 				return applyErr
 			}
 			changes = append(changes, change)
+		}
+		if ctx != nil {
+			if cErr := ctx.Err(); cErr != nil {
+				return cErr
+			}
 		}
 
 		if err := tx.Save(proj); err != nil {
@@ -290,6 +327,11 @@ func (e *Engine) ApplyOps(slug, promptLabel string, ops []PatchOp) (project.AppP
 
 // FixError diagnoses redacted Metro preview logs or Connection Doctor errors (hard-capped at 2 auto-retries).
 func (e *Engine) FixError(ctx context.Context, req FixErrorRequest) (FixErrorResponse, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return FixErrorResponse{}, err
+		}
+	}
 	const maxRetries = 2
 	attempt := req.Attempt
 	if attempt <= 0 {
@@ -299,7 +341,7 @@ func (e *Engine) FixError(ctx context.Context, req FixErrorRequest) (FixErrorRes
 		return FixErrorResponse{
 			Diagnosis:    "Auto-fix retry limit reached (2 of 2 attempts).",
 			PlainCause:   "Automatic error fixing is capped at 2 retries to prevent infinite loops.",
-			SuggestedFix: "Inspect the log tail manually, run Restart Clean, or check your WordPress URL in 1. Connect.",
+			SuggestedFix: "Check the error details, click Refresh Preview, or check your WordPress URL in 1. Connect.",
 			SafeAction:   "manual",
 			RetryCount:   attempt,
 			MaxRetries:   maxRetries,
@@ -321,6 +363,9 @@ Return ONLY valid JSON:
 	userPrompt := fmt.Sprintf("Source: %s\nApp: %s\nRedacted logs:\n%s", req.Source, req.Slug, redactedLogs)
 
 	raw, _, err := e.callProvider(ctx, provider, req.Model, sysPrompt, userPrompt)
+	if err != nil && errors.Is(err, context.Canceled) {
+		return FixErrorResponse{}, context.Canceled
+	}
 	if err == nil {
 		var parsed struct {
 			Diagnosis    string `json:"diagnosis"`
@@ -349,10 +394,10 @@ Return ONLY valid JSON:
 	return resp, nil
 }
 
-func (e *Engine) handleUnconfiguredFallback(proj project.AppProject, reqID, provider, model, mode, screenID, prompt string) (ChatResponse, error) {
-	setupHint := fmt.Sprintf("No %s key configured yet. Click Configure Key (DPAPI) above to add a free Gemini API key or start local Ollama.", provider)
+func (e *Engine) handleUnconfiguredFallback(ctx context.Context, proj project.AppProject, reqID, provider, model, mode, screenID, prompt string) (ChatResponse, error) {
+	setupHint := fmt.Sprintf("No %s API key saved yet. Click API Key above to add one or switch to Free Offline AI (Ollama).", provider)
 	if provider == "ollama" {
-		setupHint = fmt.Sprintf("Local Ollama was not reachable at %s. Start Ollama (`ollama serve`) or switch to Gemini with a free API key.", e.resolveOllamaURL())
+		setupHint = "Free Offline AI (Ollama) is not running right now. Start Ollama on your PC or add a Gemini API key."
 	}
 
 	ops, summary, matched := buildOfflineDeterministicOps(screenID, prompt)
@@ -362,7 +407,7 @@ func (e *Engine) handleUnconfiguredFallback(proj project.AppProject, reqID, prov
 			Provider:           provider,
 			Model:              model,
 			Mode:               mode,
-			Summary:            "Configure a BYOK provider key (or local Ollama) for open-ended AI prompts.",
+			Summary:            "Add an AI API key (or start Free Offline AI) to run custom AI prompts.",
 			UsedFallback:       true,
 			NeedsConfiguration: true,
 			SetupHint:          setupHint,
@@ -390,8 +435,18 @@ func (e *Engine) handleUnconfiguredFallback(proj project.AppProject, reqID, prov
 		}, nil
 	}
 
-	updated, snapID, changes, err := e.ApplyOps(proj.Slug, prompt, ops)
+	updated, snapID, changes, err := e.applyOpsWithContext(ctx, proj.Slug, prompt, ops)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return ChatResponse{
+				RequestID: reqID,
+				Provider:  provider,
+				Model:     "offline-deterministic",
+				Mode:      "build",
+				Summary:   "Stopped AI request before modifying project.",
+				Cancelled: true,
+			}, nil
+		}
 		return ChatResponse{}, err
 	}
 	return ChatResponse{
@@ -435,6 +490,15 @@ func buildOfflineDeterministicOps(screenID, prompt string) ([]PatchOp, string, b
 		return []PatchOp{{Op: "update_theme", ThemeMode: "light"}}, "Switched app default theme to Light mode.", true
 	case strings.Contains(lower, "pill") && strings.Contains(lower, "radius"):
 		return []PatchOp{{Op: "update_theme", Radius: "pill"}}, "Updated card corners to Pill radius.", true
+	case strings.Contains(lower, "floating pill"):
+		return []PatchOp{{Op: "update_theme", TabBarStyle: "floating_pill"}}, "Switched bottom navigation bar to Floating Pill style.", true
+	case strings.Contains(lower, "drawer") && (strings.Contains(lower, "enable") || strings.Contains(lower, "add") || strings.Contains(lower, "turn on")):
+		en := true
+		return []PatchOp{{Op: "update_theme", NavigationMode: "tabs_drawer", DrawerEnabled: &en}}, "Enabled slide-out navigation drawer alongside bottom tabs.", true
+	case strings.Contains(lower, "quick action"):
+		return []PatchOp{{Op: "add_block", ScreenID: screenID, BlockType: "quick_action_grid", Title: "Quick Actions"}}, "Added 4-column Quick Action Grid to " + screenID + ".", true
+	case strings.Contains(lower, "listing"):
+		return []PatchOp{{Op: "add_block", ScreenID: screenID, BlockType: "listing_cards", Title: "Featured Listings"}}, "Added Featured Listing Cards to " + screenID + ".", true
 	default:
 		return nil, "", false
 	}

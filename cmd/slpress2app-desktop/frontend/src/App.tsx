@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect, useRef } from 'react';
 import { Camera, X } from 'lucide-react';
 import { desktopAPI } from './api/bridge';
 import { Titlebar } from './components/Titlebar';
@@ -20,6 +20,8 @@ export const App: React.FC = () => {
     daemon,
     apps,
     starters,
+    customTemplates,
+    initialStarterCategory,
     blockCatalog,
     sectionPresets,
     localPress,
@@ -28,6 +30,8 @@ export const App: React.FC = () => {
     updateChannel,
     updateModalOpen,
     setUpdateModalOpen,
+    onboardingOpen,
+    setOnboardingOpen,
     checkingUpdate,
     activeProject,
     setActiveProject,
@@ -37,12 +41,21 @@ export const App: React.FC = () => {
     setStep,
     activeScreenId,
     setActiveScreenId,
+    activeSystemScreen,
+    setActiveSystemScreen,
+    initialDrawerOpen,
     selectedBlockId,
     setSelectedBlockId,
     snapshots,
     setSnapshots,
+    projectMedia,
+    projectMediaMap,
+    clearProjectMedia,
+    refreshProjectMedia,
     previewData,
     setPreviewData,
+    previewLoading,
+    saveStatus,
     playMode,
     setPlayMode,
     demoMode,
@@ -57,6 +70,7 @@ export const App: React.FC = () => {
     initialLeftSection,
     initialAddTab,
     initialPublishTab,
+    setInitialPublishTab,
     initialAIPlanPrompt,
     initialDeleteSlug,
     undoStack,
@@ -89,9 +103,15 @@ export const App: React.FC = () => {
     handleUpdateProject,
     handleCreateFromStarter,
     handleCreateFromURL,
+    handleCompleteOnboarding,
+    handleSkipOnboarding,
     handleDeleteApp,
     handleCloneApp,
     handleTogglePin,
+    handleSaveTemplate,
+    handleDeleteTemplate,
+    handleExportTemplate,
+    handleImportTemplate,
     handleCaptureScreenshot,
     handleOpenQR,
     createSnapshotGuarded,
@@ -100,8 +120,26 @@ export const App: React.FC = () => {
     handleChangeUpdateChannel
   } = useStudioProject();
 
+  const mainShellRef = useRef<HTMLDivElement | null>(null);
+  const anyGlobalModalOpen = Boolean(qrOpen || updateModalOpen || searchOpen);
+
+  useEffect(() => {
+    const el = mainShellRef.current as (HTMLDivElement & { inert?: boolean }) | null;
+    if (!el) return;
+    if (anyGlobalModalOpen) {
+      el.setAttribute('inert', '');
+    } else {
+      el.removeAttribute('inert');
+    }
+  }, [anyGlobalModalOpen]);
+
   return (
     <div className="studio-mesh">
+      <div
+        ref={mainShellRef}
+        aria-hidden={anyGlobalModalOpen || undefined}
+        style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}
+      >
       {/* Floating Top Studio Bar (Direction C Velvet Studio) */}
       <Titlebar
         mode={activeProject ? 'studio': 'home'}
@@ -117,13 +155,18 @@ export const App: React.FC = () => {
         resolvedTheme={resolvedTheme}
         canUndo={undoStack.length > 0}
         canRedo={redoStack.length > 0}
+        saveStatus={saveStatus}
         savingSnapshot={savingSnapshot}
         onBackHome={() => {
-          void flushPendingAutosave();
-          setActiveProject(null);
-          setPreviewData(EMPTY_PREVIEW);
-          setSnapshots([]);
-          void refreshApps();
+          void (async () => {
+            await flushPendingAutosave();
+            setActiveProject(null);
+            setActiveSystemScreen(null);
+            setPreviewData(EMPTY_PREVIEW);
+            setSnapshots([]);
+            clearProjectMedia();
+            void refreshApps();
+          })();
         }}
         onChangeStep={setStep}
         onUndo={handleUndo}
@@ -146,6 +189,8 @@ export const App: React.FC = () => {
           daemon={daemon}
           apps={apps}
           starters={starters}
+          customTemplates={customTemplates}
+          initialStarterCategory={initialStarterCategory}
           localPress={localPress}
           secrets={secrets}
           updateInfo={updateInfo}
@@ -157,9 +202,17 @@ export const App: React.FC = () => {
           onOpenApp={(slug, targetStep) => void openAppBySlug(slug, targetStep)}
           onCreateFromURL={handleCreateFromURL}
           onCreateFromStarter={handleCreateFromStarter}
+          onboardingOpen={onboardingOpen}
+          onOpenOnboarding={() => setOnboardingOpen(true)}
+          onCompleteOnboarding={handleCompleteOnboarding}
+          onSkipOnboarding={handleSkipOnboarding}
           onDeleteApp={handleDeleteApp}
           onCloneApp={handleCloneApp}
           onTogglePin={handleTogglePin}
+          onSaveAsTemplate={handleSaveTemplate}
+          onDeleteTemplate={handleDeleteTemplate}
+          onExportTemplate={handleExportTemplate}
+          onImportTemplate={handleImportTemplate}
           onRefreshSecrets={refreshSecrets}
           notify={notify}
         />
@@ -167,8 +220,10 @@ export const App: React.FC = () => {
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           {step === 'connect' && (
             <ConnectStep
+              key={activeProject.slug}
               project={activeProject}
               localPress={localPress}
+              previewData={previewData}
               onUpdateProject={handleUpdateProject}
               onRefreshPreviewData={async (url, kit) => {
                 const useDemo = !url;
@@ -177,7 +232,10 @@ export const App: React.FC = () => {
               }}
               onRefreshLocalPress={refreshLocalPress}
               onGoDesign={() => setStep('design')}
-              onGoPublish={() => setStep('publish')}
+              onGoPublish={(tab) => {
+                setInitialPublishTab(tab || 'identity');
+                setStep('publish');
+              }}
               notify={notify}
             />
 )}
@@ -186,12 +244,19 @@ export const App: React.FC = () => {
             <DesignStudio
               project={activeProject}
               activeScreenId={activeScreenId}
+              activeSystemScreen={activeSystemScreen}
+              onSelectSystemScreen={setActiveSystemScreen}
+              initialDrawerOpen={initialDrawerOpen}
               selectedBlockId={selectedBlockId}
               previewData={previewData}
+              previewLoading={previewLoading}
               blockCatalog={blockCatalog}
               sectionPresets={sectionPresets}
               starters={starters}
               snapshots={snapshots}
+              projectMedia={projectMedia}
+              projectMediaMap={projectMediaMap}
+              onRefreshProjectMedia={() => refreshProjectMedia(activeProject.slug)}
               secrets={secrets}
               demoMode={demoMode}
               playMode={playMode}
@@ -220,7 +285,7 @@ export const App: React.FC = () => {
               onGoConnect={() => setStep('connect')}
               onGoPublish={() => setStep('publish')}
               onCreateSnapshot={async (label) => {
-                await createSnapshotGuarded(label, `Saved snapshot "${label}".`);
+                await createSnapshotGuarded(label, `Saved backup "${label}".`);
               }}
               onRestoreSnapshot={async (id) => {
                 clearPendingAutosave();
@@ -230,9 +295,9 @@ export const App: React.FC = () => {
                   const snaps = await desktopAPI.listSnapshots(activeProject.slug).catch(() => snapshots);
                   setSnapshots(snaps);
                   void refreshApps();
-                  notify('Restored snapshot cleanly.');
+                  notify('Restored backup.');
                 } catch (err) {
-                  notify(err instanceof Error ? err.message: 'Could not restore snapshot');
+                  notify(err instanceof Error ? err.message: 'Could not restore backup');
                   throw err;
                 }
               }}
@@ -240,12 +305,14 @@ export const App: React.FC = () => {
                 try {
                   await desktopAPI.deleteSnapshot(activeProject.slug, id);
                   setSnapshots((prev) => prev.filter((s) => s.id !== id));
-                  notify('Deleted snapshot.');
+                  notify('Deleted backup.');
                 } catch (err) {
-                  notify(err instanceof Error ? err.message: 'Could not delete snapshot');
+                  notify(err instanceof Error ? err.message: 'Could not delete backup');
                   throw err;
                 }
               }}
+              onSaveAsTemplate={handleSaveTemplate}
+              customTemplates={customTemplates}
               onApplyDaemonProject={async (proj) => {
                 clearPendingAutosave();
                 setActiveProject(proj);
@@ -271,14 +338,34 @@ export const App: React.FC = () => {
               initialTab={initialPublishTab}
               onUpdateProject={handleUpdateProject}
               onFlushSave={flushPendingAutosave}
+              onRefreshLocalPress={refreshLocalPress}
               onGoConnect={() => setStep('connect')}
+              onOpenSplashDesigner={() => {
+                setSelectedBlockId(null);
+                setActiveSystemScreen('splash');
+                setStep('design');
+              }}
+              onOpenLegalDesigner={() => {
+                setSelectedBlockId(null);
+                setActiveSystemScreen('legal');
+                setStep('design');
+              }}
+              onOpenDesignBlock={(screenId, blockId) => {
+                setActiveSystemScreen(null);
+                if (screenId) setActiveScreenId(screenId);
+                setSelectedBlockId(blockId || null);
+                setStep('design');
+              }}
               notify={notify}
             />
 )}
         </div>
 )}
+      </Suspense>
+      </div>
 
       {/* On-Demand LAN QR Preview Modal */}
+      <Suspense fallback={null}>
       {qrOpen && (
         <QRModal
           open={qrOpen}
@@ -329,13 +416,13 @@ export const App: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
           >
             <span id="cmd-search-title" className="sr-only">
-              Quick Command Search
+              Quick Search
             </span>
             <div style={{ padding: 12, borderBottom: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', gap: 8 }}>
               <input
                 className="input"
-                aria-label="Jump to an app or screen"
-                placeholder="Jump to an app or screen..."
+                aria-label="Jump to an app or page"
+                placeholder="Jump to an app or page..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 autoFocus
@@ -344,54 +431,106 @@ export const App: React.FC = () => {
                 type="button"
                 className="btn btn-ghost btn-icon"
                 onClick={closeCommandSearch}
-                title="Close command search (Esc)"
-                aria-label="Close command search"
+                title="Close search (Esc)"
+                aria-label="Close search"
               >
                 <X size={15} />
               </button>
             </div>
             <div style={{ padding: 10, maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
               {apps
-.filter((a) => !searchQuery || a.name.toLowerCase().includes(searchQuery.toLowerCase()))
-.map((a) => (
-                  <button
-                    key={a.slug}
-                    className="outline-item"
-                    onClick={() => {
-                      closeCommandSearch();
-                      void openAppBySlug(a.slug, 'design');
-                    }}
-                  >
-                    <strong>{a.name}</strong>
-                    <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-soft)' }}>{a.starter_kit}</span>
-                  </button>
-))}
+                .filter((a) => !searchQuery || a.name.toLowerCase().includes(searchQuery.toLowerCase()))
+                .map((a) => {
+                  const kitLabel =
+                    starters.find((k) => k.id === a.starter_kit)?.name ||
+                    (a.starter_kit.startsWith('custom:')
+                      ? customTemplates.find((t) => `custom:${t.slug}` === a.starter_kit)?.name || 'Saved Kit'
+                      : 'Starter Kit');
+                  return (
+                    <button
+                      key={a.slug}
+                      className="outline-item"
+                      onClick={() => {
+                        closeCommandSearch();
+                        void openAppBySlug(a.slug, 'design');
+                      }}
+                    >
+                      <strong>{a.name}</strong>
+                      <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-soft)' }}>{kitLabel}</span>
+                    </button>
+                  );
+                })}
               {activeProject &&
                 activeProject.screens
-.filter((s) => !searchQuery || s.title.toLowerCase().includes(searchQuery.toLowerCase()))
-.map((s) => (
+                  .filter((s) => !searchQuery || s.title.toLowerCase().includes(searchQuery.toLowerCase()))
+                  .map((s) => (
                     <button
                       key={s.id}
                       className="outline-item"
                       onClick={() => {
                         setStep('design');
+                        setActiveSystemScreen(null);
                         setActiveScreenId(s.id);
                         closeCommandSearch();
                       }}
                     >
-                      <span>Screen: {s.title}</span>
+                      <span>Page: {s.title}</span>
                     </button>
-))}
+                  ))}
+              {!activeProject && (!searchQuery.trim() || apps.length === 0) && (
+                <>
+                  <div className="micro-heading" style={{ padding: '4px 6px 2px', fontSize: 9.5 }}>
+                    Quick Actions
+                  </div>
+                  <button
+                    type="button"
+                    className="outline-item"
+                    onClick={() => {
+                      closeCommandSearch();
+                      setOnboardingOpen(true);
+                    }}
+                  >
+                    <strong>Start Quick Setup Wizard</strong>
+                    <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-soft)' }}>3-step guided setup</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="outline-item"
+                    onClick={() => {
+                      closeCommandSearch();
+                      setHomeTab('starters');
+                    }}
+                  >
+                    <strong>Browse Starter Kits ({starters.length || 20})</strong>
+                    <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-soft)' }}>Templates</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="outline-item"
+                    onClick={() => {
+                      closeCommandSearch();
+                      setHomeTab('storage');
+                    }}
+                  >
+                    <strong>Open Settings &amp; Updates</strong>
+                    <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-soft)' }}>Settings</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
 )}
 
       {toastMsg && (
-        <div className="toast">
+        <div className="toast" role="status" aria-live="polite">
           <Camera
             size={12}
-            style={{ marginRight: 6, verticalAlign: -1, display: toastMsg.includes('Captured') ? 'inline': 'none' }}
+            style={{
+              marginRight: 6,
+              verticalAlign: -1,
+              display: toastMsg.includes('store preview images') || toastMsg.includes('Captured') ? 'inline' : 'none'
+            }}
           />
           {toastMsg}
         </div>

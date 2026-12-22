@@ -9,17 +9,44 @@ func buildCheckoutWebViewTSX(hasCommerce bool) string {
 		return `import React from "react";
 import { Pressable, Text, View } from "react-native";
 import * as WebBrowser from "expo-web-browser";
+import { WORDPRESS_URL } from "../api/storeApi";
+import { pickContrastInk } from "../../hooks/useThemeTokens";
 
 export interface CheckoutWebViewProps {
   checkoutUrl: string;
   handoffToken: string;
   accentHex: string;
   orderReceivedEndpoint?: string;
+  sendGPC?: boolean;
+  allowMarketingCookies?: boolean;
   onOrderComplete: (orderId?: number) => void;
   onOpenExternal: () => void;
 }
 
+function isTrustedCheckoutOrigin(targetUrl: string): boolean {
+  try {
+    const target = new URL(targetUrl);
+    const store = new URL(WORDPRESS_URL);
+    return (target.protocol === "https:" || target.protocol === "http:") && target.origin.toLowerCase() === store.origin.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 export function CheckoutWebView({ checkoutUrl, accentHex, onOpenExternal }: CheckoutWebViewProps) {
+  const validOrigin = isTrustedCheckoutOrigin(checkoutUrl);
+  if (!validOrigin) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10 }}>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: "#DC2626", textAlign: "center" }}>
+          Checkout Origin Mismatch
+        </Text>
+        <Text style={{ fontSize: 13.5, color: "#525B6C", textAlign: "center" }}>
+          Refused to open checkout because the checkout URL does not match your connected store domain.
+        </Text>
+      </View>
+    );
+  }
   return (
     <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 12 }}>
       <Text style={{ fontSize: 16, fontWeight: "700", textAlign: "center" }}>Secure Checkout</Text>
@@ -29,11 +56,11 @@ export function CheckoutWebView({ checkoutUrl, accentHex, onOpenExternal }: Chec
       <Pressable
         onPress={() => {
           onOpenExternal();
-          void WebBrowser.openBrowserAsync(checkoutUrl);
+          void WebBrowser.openBrowserAsync(checkoutUrl).catch(() => {});
         }}
         style={{ backgroundColor: accentHex, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12, borderCurve: "continuous" }}
       >
-        <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>Open in System Browser</Text>
+        <Text style={{ color: pickContrastInk(accentHex), fontWeight: "700" }}>Open in System Browser</Text>
       </Pressable>
     </View>
 );
@@ -41,9 +68,10 @@ export function CheckoutWebView({ checkoutUrl, accentHex, onOpenExternal }: Chec
 `
 	}
 
-	return `import React from "react";
-import { ActivityIndicator, View } from "react-native";
+	return `import React, { useEffect, useMemo, useRef } from "react";
+import { ActivityIndicator, BackHandler, Platform, Text, View } from "react-native";
 import { WebView, WebViewMessageEvent } from "react-native-webview";
+import { WORDPRESS_URL } from "../api/storeApi";
 import { handleExternalCheckoutUrl, isExternalAppScheme } from "../utils/deepLinks";
 
 export interface CheckoutWebViewProps {
@@ -51,31 +79,63 @@ export interface CheckoutWebViewProps {
   handoffToken: string;
   accentHex: string;
   orderReceivedEndpoint?: string;
+  sendGPC?: boolean;
+  allowMarketingCookies?: boolean;
   onOrderComplete: (orderId?: number) => void;
   onOpenExternal: () => void;
 }
 
+function getStoreOrigin(): string {
+  try {
+    return new URL(WORDPRESS_URL).origin.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function isSameStoreOrigin(url: string): boolean {
+  const storeOrigin = getStoreOrigin();
+  if (!storeOrigin || !url) return false;
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.origin.toLowerCase() === storeOrigin;
+  } catch {
+    return false;
+  }
+}
+
 function isThankYouUrl(url: string, endpoint = "order-received"): boolean {
-  const lower = (url || "").toLowerCase();
-  const ep = (endpoint || "order-received").trim().toLowerCase().replace(/^\/+|\/+$/g, "");
-  return (
-    (ep !== "" && lower.includes("/" + ep + "/")) ||
-    lower.includes("/order-received/") ||
-    lower.includes("order-confirmation")
-);
+  if (!isSameStoreOrigin(url)) return false;
+  try {
+    const pathname = new URL(url).pathname.toLowerCase();
+    const ep = (endpoint || "order-received").trim().toLowerCase().replace(/^\/+|\/+$/g, "");
+    return (
+      (ep !== "" && (pathname.includes("/" + ep + "/") || pathname.endsWith("/" + ep))) ||
+      pathname.includes("/order-received/") ||
+      pathname.includes("/order-confirmation")
+    );
+  } catch {
+    return false;
+  }
 }
 
 function extractOrderIdFromUrl(url: string, endpoint = "order-received"): number | undefined {
+  let pathname = "";
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    return undefined;
+  }
   const ep = (endpoint || "order-received").trim().replace(/^\/+|\/+$/g, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (ep) {
     const dynRe = new RegExp(ep + "\\/(\\d+)", "i");
-    const dm = (url || "").match(dynRe);
+    const dm = pathname.match(dynRe);
     if (dm && dm[1]) {
       const id = parseInt(dm[1], 10);
       if (Number.isFinite(id)) return id;
     }
   }
-  const m = (url || "").match(/order-received\/(\d+)/i);
+  const m = pathname.match(/order-received\/(\d+)/i);
   if (m && m[1]) {
     const id = parseInt(m[1], 10);
     return Number.isFinite(id) ? id: undefined;
@@ -88,11 +148,67 @@ export function CheckoutWebView({
   handoffToken,
   accentHex,
   orderReceivedEndpoint,
+  sendGPC = false,
+  allowMarketingCookies = true,
   onOrderComplete,
 }: CheckoutWebViewProps) {
+  const webViewRef = useRef<WebView>(null);
+  const canGoBackRef = useRef(false);
+  const checkoutOriginValid = useMemo(() => isSameStoreOrigin(checkoutUrl), [checkoutUrl]);
   const postBody = "sleek_handoff_token=" + encodeURIComponent(handoffToken);
 
+  const webSource = useMemo(() => {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/x-www-form-urlencoded",
+    };
+    if (sendGPC) {
+      headers["Sec-GPC"] = "1";
+    }
+    return {
+      uri: checkoutUrl,
+      method: "POST",
+      headers,
+      body: postBody,
+    };
+  }, [checkoutUrl, postBody, sendGPC]);
+
+  const gpcBeforeLoadScript = useMemo(
+    () =>
+      sendGPC
+        ? "(function(){try{Object.defineProperty(navigator,'globalPrivacyControl',{value:true,configurable:true});}catch(e){}})();true;"
+        : undefined,
+    [sendGPC]
+  );
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (canGoBackRef.current && webViewRef.current) {
+        webViewRef.current.goBack();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, []);
+
+  if (!checkoutOriginValid) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10 }}>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: "#DC2626", textAlign: "center" }}>
+          Checkout Origin Mismatch
+        </Text>
+        <Text style={{ fontSize: 13.5, color: "#525B6C", textAlign: "center" }}>
+          Refused to send checkout session token because the checkout URL does not match your connected store domain.
+        </Text>
+      </View>
+    );
+  }
+
   const handleMessage = (event: WebViewMessageEvent) => {
+    if (!isSameStoreOrigin(event.nativeEvent.url || "")) {
+      return;
+    }
     try {
       const data = JSON.parse(event.nativeEvent.data) as { event?: string; order_id?: number };
       if (data && data.event === "order_complete") {
@@ -105,12 +221,10 @@ export function CheckoutWebView({
 
   return (
     <WebView
-      source={{
-        uri: checkoutUrl,
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: postBody,
-      }}
+      ref={webViewRef}
+      originWhitelist={["https://*", "http://*"]}
+      source={webSource}
+      injectedJavaScriptBeforeContentLoaded={gpcBeforeLoadScript}
       startInLoadingState
       renderLoading={() => (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
@@ -119,14 +233,24 @@ export function CheckoutWebView({
 )}
       onMessage={handleMessage}
       onShouldStartLoadWithRequest={(req) => {
-        const target = req.url || "";
+        const target = (req.url || "").trim();
+        if (!target) return false;
         if (isExternalAppScheme(target)) {
           void handleExternalCheckoutUrl(target);
           return false;
         }
-        return true;
+        try {
+          const parsed = new URL(target);
+          if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+            return true;
+          }
+        } catch {
+          // Reject malformed URLs
+        }
+        return false;
       }}
       onNavigationStateChange={(nav) => {
+        canGoBackRef.current = Boolean(nav.canGoBack);
         if (nav.url && isThankYouUrl(nav.url, orderReceivedEndpoint)) {
           onOrderComplete(extractOrderIdFromUrl(nav.url, orderReceivedEndpoint));
         }
@@ -135,7 +259,7 @@ export function CheckoutWebView({
       javaScriptEnabled
       domStorageEnabled
       sharedCookiesEnabled
-      thirdPartyCookiesEnabled
+      thirdPartyCookiesEnabled={allowMarketingCookies && !sendGPC}
       style={{ flex: 1 }}
     />
 );
@@ -149,18 +273,32 @@ func buildCheckoutWebViewWebTSX() string {
 	return `import React from "react";
 import { Pressable, Text, View } from "react-native";
 import * as WebBrowser from "expo-web-browser";
+import { WORDPRESS_URL } from "../api/storeApi";
+import { pickContrastInk } from "../../hooks/useThemeTokens";
 
 export interface CheckoutWebViewProps {
   checkoutUrl: string;
   handoffToken: string;
   accentHex: string;
   orderReceivedEndpoint?: string;
+  sendGPC?: boolean;
+  allowMarketingCookies?: boolean;
   onOrderComplete: (orderId?: number) => void;
   onOpenExternal: () => void;
 }
 
+function isSameStoreOrigin(url: string): boolean {
+  try {
+    const target = new URL(url);
+    const store = new URL(WORDPRESS_URL);
+    return (target.protocol === "https:" || target.protocol === "http:") && target.origin.toLowerCase() === store.origin.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 function submitCheckoutPostForm(checkoutUrl: string, handoffToken: string): boolean {
-  if (typeof document === "undefined" || !checkoutUrl || !handoffToken) {
+  if (typeof document === "undefined" || !checkoutUrl || !handoffToken || !isSameStoreOrigin(checkoutUrl)) {
     return false;
   }
   const form = document.createElement("form");
@@ -182,23 +320,40 @@ function submitCheckoutPostForm(checkoutUrl: string, handoffToken: string): bool
   return true;
 }
 
-export function CheckoutWebView({ checkoutUrl, handoffToken, accentHex, onOrderComplete, onOpenExternal }: CheckoutWebViewProps) {
+export function CheckoutWebView({ checkoutUrl, handoffToken, accentHex, sendGPC = false, onOrderComplete, onOpenExternal }: CheckoutWebViewProps) {
+  if (!isSameStoreOrigin(checkoutUrl)) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10 }}>
+        <Text style={{ fontSize: 17, fontWeight: "700", color: "#DC2626", textAlign: "center" }}>
+          Checkout Origin Mismatch
+        </Text>
+        <Text style={{ fontSize: 13.5, color: "#525B6C", textAlign: "center", maxWidth: 420 }}>
+          Refused to submit checkout session token because the checkout URL does not match your connected store domain.
+        </Text>
+      </View>
+    );
+  }
   return (
     <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 14 }}>
       <Text style={{ fontSize: 17, fontWeight: "700", textAlign: "center" }}>Secure WooCommerce Checkout</Text>
       <Text style={{ fontSize: 13.5, color: "#525B6C", textAlign: "center", maxWidth: 420 }}>
         Your single-use checkout handoff is ready. Open checkout in your browser to complete payment via your store gateways.
       </Text>
+      {sendGPC && (
+        <Text style={{ fontSize: 12, color: "#475569", textAlign: "center" }}>
+          Privacy preference active (Global Privacy Control).
+        </Text>
+      )}
       <Pressable
         onPress={() => {
           onOpenExternal();
           if (!submitCheckoutPostForm(checkoutUrl, handoffToken)) {
-            void WebBrowser.openBrowserAsync(checkoutUrl);
+            void WebBrowser.openBrowserAsync(checkoutUrl).catch(() => {});
           }
         }}
         style={{ backgroundColor: accentHex, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12, borderCurve: "continuous" }}
       >
-        <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>Open Checkout in Browser</Text>
+        <Text style={{ color: pickContrastInk(accentHex), fontWeight: "700" }}>Open Checkout in Browser</Text>
       </Pressable>
       <Pressable
         onPress={() => onOrderComplete(undefined)}
@@ -226,11 +381,13 @@ import { useStore } from "../core/state/StoreContext";
 import { CheckoutHandoffItem, createCheckoutHandoff, isOfflineSource } from "../core/api/storeApi";
 import { getCachedOrderReceivedEndpoint } from "../core/api/bootstrap";
 import { CheckoutWebView } from "../core/components/CheckoutWebView";
+import { useCompliance } from "../core/compliance/ComplianceContext";
 
 export default function CheckoutRoute() {
   const router = useRouter();
   const tokens = useThemeTokens();
   const { cart, clearCart } = useStore();
+  const { shouldSendGPC, canUseMarketingCookies } = useCompliance();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -307,7 +464,7 @@ export default function CheckoutRoute() {
             onPress={() => router.replace(("/account/order/" + completedOrderId) as never)}
             style={{ backgroundColor: tokens.accent, paddingVertical: 13, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
           >
-            <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>View Order Details</Text>
+            <Text style={{ color: tokens.accentInk, fontWeight: "700" }}>View Order Details</Text>
           </Pressable>
 ): null}
         <Pressable
@@ -362,14 +519,14 @@ export default function CheckoutRoute() {
                 onPress={() => router.replace("/account/login" as never)}
                 style={{ alignSelf: "flex-start", backgroundColor: tokens.accent, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10 }}
               >
-                <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>Sign In Again</Text>
+                <Text style={{ color: tokens.accentInk, fontWeight: "700" }}>Sign In Again</Text>
               </Pressable>
 )}
             <Pressable
               onPress={() => router.back()}
               style={{ alignSelf: "flex-start", backgroundColor: reloginNeeded ? tokens.card: tokens.accent, borderWidth: reloginNeeded ? 1: 0, borderColor: tokens.isDark ? "rgba(255,255,255,0.14)": "rgba(15,23,42,0.14)", paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10 }}
             >
-              <Text style={{ color: reloginNeeded ? tokens.text: "#FFFFFF", fontWeight: "700" }}>Return to Cart</Text>
+              <Text style={{ color: reloginNeeded ? tokens.text: tokens.accentInk, fontWeight: "700" }}>Return to Cart</Text>
             </Pressable>
           </View>
         </View>
@@ -380,6 +537,8 @@ export default function CheckoutRoute() {
           handoffToken={handoffToken}
           accentHex={tokens.accent}
           orderReceivedEndpoint={orderReceivedEp}
+          sendGPC={shouldSendGPC}
+          allowMarketingCookies={canUseMarketingCookies}
           onOrderComplete={handleOrderComplete}
           onOpenExternal={() => {}}
         />

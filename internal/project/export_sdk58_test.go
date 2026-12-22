@@ -2,6 +2,7 @@ package project
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -175,7 +176,7 @@ func TestComplianceHonestPreExportAndStructuredParsing(t *testing.T) {
 	appJSONPath := filepath.Join(outDir, "app.json")
 	rawApp, _ := os.ReadFile(appJSONPath)
 	mutated := strings.ReplaceAll(string(rawApp), `"version": "1.0.0"`, `"version": "1.28.0"`)
-	mutated = strings.ReplaceAll(mutated, `"ndkVersion": "28.0.13004108"`, `"ndkVersion": "26.1.10909125"`)
+	mutated = strings.ReplaceAll(mutated, fmt.Sprintf(`"ndkVersion": %q`, TargetAndroidNDK), `"ndkVersion": "26.1.10909125"`)
 	_ = os.WriteFile(appJSONPath, []byte(mutated), 0o644)
 
 	rep := CheckCompliance(proj, outDir)
@@ -270,7 +271,7 @@ func TestExportSanitizedSchemaSystemModeBundleIDAndDeepLinks(t *testing.T) {
 	}
 }
 
-// Milestone 4.5 regression test: verifies full Woo/WP mobile runtime files, selective react-native-webview,
+// Regression test: verifies full Woo/WP mobile runtime files, selective react-native-webview,
 // AsyncStorage SDK 58 pin, data-src lazy-load priority, X-WP-TotalPages pagination, and WAF-safe POST /account/delete.
 func TestExportMilestone45RuntimeAndSelectiveModules(t *testing.T) {
 	tmp := t.TempDir()
@@ -312,7 +313,7 @@ func TestExportMilestone45RuntimeAndSelectiveModules(t *testing.T) {
 	}
 	for _, rel := range mustExist {
 		if _, err := os.Stat(filepath.Join(shopDir, filepath.FromSlash(rel))); err != nil {
-			t.Fatalf("missing Milestone 4.5 runtime file %s: %v", rel, err)
+			t.Fatalf("missing runtime file %s: %v", rel, err)
 		}
 	}
 
@@ -362,14 +363,14 @@ func TestExportMilestone45RuntimeAndSelectiveModules(t *testing.T) {
 	}
 }
 
-// Regression test for Fix Pass 3 Workstream 3:
+// Regression test for pure-JSON block catalog and mobile widgets:
 // Verifies all 29 pure-JSON blocks across 4 categories, TabBarStyle + Cart tab badge,
 // Free-Shipping Progress Bar, 4-Step Order Tracking Timeline, Floating Support FAB,
 // and selective Biometric Lock Gate + Camera Barcode Scanner Modal wiring.
 func TestFixPass3TwentyNineBlocksAndP0MobileWidgets(t *testing.T) {
 	catalog := BuiltInBlockCatalog()
-	if len(catalog) != 29 {
-		t.Fatalf("expected 29 built-in blocks, got %d", len(catalog))
+	if len(catalog) != 39 {
+		t.Fatalf("expected 39 built-in blocks, got %d", len(catalog))
 	}
 	wantCats := map[string]int{"Commerce": 0, "Conversion & Media": 0, "Content & Forms": 0, "Layout": 0}
 	for _, item := range catalog {
@@ -437,7 +438,7 @@ func TestFixPass3TwentyNineBlocksAndP0MobileWidgets(t *testing.T) {
 		t.Fatalf("tokens.ts missing floating_pill tabBarStyle: %s", string(tokensRaw))
 	}
 	tabsRaw, _ := os.ReadFile(filepath.Join(offDir, "src", "app", "(tabs)", "_layout.tsx"))
-	if !strings.Contains(string(tabsRaw), "tabBarBadge: itemCount > 0 ? itemCount: undefined") || !strings.Contains(string(tabsRaw), `tokens.tabBarStyle === "floating_pill"`) {
+	if (!strings.Contains(string(tabsRaw), "tabBarBadge: itemCount > 0 ? itemCount : undefined") && !strings.Contains(string(tabsRaw), "tabBarBadge: itemCount > 0 ? itemCount: undefined")) || !strings.Contains(string(tabsRaw), `tokens.tabBarStyle === "floating_pill"`) {
 		t.Fatal("tabs _layout.tsx missing live Cart tab badge or TabBarStyle styling")
 	}
 	brRaw, _ := os.ReadFile(filepath.Join(offDir, "src", "components", "BlockRenderer.tsx"))
@@ -488,8 +489,8 @@ func TestFixPass3TwentyNineBlocksAndP0MobileWidgets(t *testing.T) {
 // in export_runtime.go, with zero generic internal-type-name fallback and zero hardcoded /product/1 or /post/1 taps.
 func TestAll29CatalogBlocksHaveNativeExportRenderers(t *testing.T) {
 	catalog := BuiltInBlockCatalog()
-	if len(catalog) != 29 {
-		t.Fatalf("expected 29 catalog blocks, got %d", len(catalog))
+	if len(catalog) != 39 {
+		t.Fatalf("expected 39 catalog blocks, got %d", len(catalog))
 	}
 	rendered := buildBlockRendererTSX(FeatureFlags{
 		HasCommerce:     true,
@@ -705,4 +706,138 @@ func TestReExportPreservesCustomizedUserFiles(t *testing.T) {
 	if !strings.Contains(string(tokensAfter), "#10B981") {
 		t.Fatalf("expected untouched tokens.ts to update to #10B981, got %s", string(tokensAfter))
 	}
+}
+
+// Backward-compatibility & theme-export parity test:
+// 1. Legacy v0.1.0 app.json without color_style/gradient_end_hex/gradient_angle/surface_mood/density
+//    loads cleanly, defaults safely, and exports valid Expo SDK 58 theme tokens.
+// 2. Updated gradient + surface mood + density + floating_pill settings persist and export faithfully.
+func TestLegacyThemeMigrationAndGradientExportParity(t *testing.T) {
+	tmp := t.TempDir()
+	mgr := NewManager(filepath.Join(tmp, "apps"), filepath.Join(tmp, "exports"))
+	proj, err := mgr.Create(ipc.AppCreateParams{
+		Slug:       "legacy-theme",
+		Name:       "Legacy Theme App",
+		StarterKit: "modern-shop",
+		SourceMode: "sample",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate an older saved v0.1.0 app.json lacking all new optional ThemeConfig keys.
+	manifestPath := filepath.Join(tmp, "apps", "legacy-theme", "app.json")
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["theme"] = map[string]any{
+		"primary_hex": "#0284C7",
+		"dark_hex":    "#38BDF8",
+		"mode":        "light",
+		"font_preset": "Inter Clean",
+		"radius":      "soft",
+	}
+	legacyBytes, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath, legacyBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := mgr.Load("legacy-theme")
+	if err != nil {
+		t.Fatalf("Load legacy app.json failed: %v", err)
+	}
+	if loaded.Theme.PrimaryHex != "#0284C7" {
+		t.Fatalf("legacy primary_hex lost: %q", loaded.Theme.PrimaryHex)
+	}
+	norm := NormalizeThemeConfig(loaded.Theme)
+	if norm.ColorStyle != "solid" || norm.GradientAngle != 135 || norm.SurfaceMood != "clean" || norm.Density != "balanced" || norm.TabBarStyle != "standard" {
+		t.Fatalf("unexpected legacy normalized defaults: %+v", norm)
+	}
+
+	legacyOut := filepath.Join(tmp, "legacy-out")
+	if _, err := mgr.ExportExpoProject(ipc.ExportExpoParams{Slug: "legacy-theme", OutputDir: legacyOut}); err != nil {
+		t.Fatalf("Export legacy project failed: %v", err)
+	}
+	legacyTokens, _ := os.ReadFile(filepath.Join(legacyOut, "src", "theme", "tokens.ts"))
+	for _, want := range []string{`primary: "#0284C7"`, `colorStyle: "solid"`, `gradientAngle: 135`, `surfaceMood: "clean"`, `density: "balanced"`} {
+		if !strings.Contains(string(legacyTokens), want) {
+			t.Fatalf("legacy tokens.ts missing %s:\n%s", want, string(legacyTokens))
+		}
+	}
+
+	// Upgrade theme to Gradient + Warm Paper + Airy density + Floating Pill tab bar, preserving blocks/content.
+	origScreenCount := len(loaded.Screens)
+	origHomeBlocks := len(loaded.Screens[0].Blocks)
+	loaded.Theme.PrimaryHex = "#2563EB"
+	loaded.Theme.DarkHex = "#60A5FA"
+	loaded.Theme.ColorStyle = "gradient"
+	loaded.Theme.GradientEndHex = "#7C3AED"
+	loaded.Theme.GradientAngle = 135
+	loaded.Theme.SurfaceMood = "warm_paper"
+	loaded.Theme.Density = "airy"
+	loaded.Theme.TabBarStyle = "floating_pill"
+	if err := mgr.Save(loaded); err != nil {
+		t.Fatalf("Save upgraded theme failed: %v", err)
+	}
+
+	reloaded, err := mgr.Load("legacy-theme")
+	if err != nil {
+		t.Fatalf("Reload upgraded project failed: %v", err)
+	}
+	if len(reloaded.Screens) != origScreenCount || len(reloaded.Screens[0].Blocks) != origHomeBlocks {
+		t.Fatalf("theme update altered screen/block structure")
+	}
+	if reloaded.Theme.ColorStyle != "gradient" || reloaded.Theme.GradientEndHex != "#7C3AED" || reloaded.Theme.SurfaceMood != "warm_paper" || reloaded.Theme.Density != "airy" {
+		t.Fatalf("upgraded theme fields did not persist: %+v", reloaded.Theme)
+	}
+
+	gradOut := filepath.Join(tmp, "grad-out")
+	if _, err := mgr.ExportExpoProject(ipc.ExportExpoParams{Slug: "legacy-theme", OutputDir: gradOut}); err != nil {
+		t.Fatalf("Export gradient project failed: %v", err)
+	}
+	gradTokens, _ := os.ReadFile(filepath.Join(gradOut, "src", "theme", "tokens.ts"))
+	for _, want := range []string{`primary: "#2563EB"`, `colorStyle: "gradient"`, `gradientEnd: "#7C3AED"`, `gradientAngle: 135`, `surfaceMood: "warm_paper"`, `density: "airy"`, `tabBarStyle: "floating_pill"`} {
+		if !strings.Contains(string(gradTokens), want) {
+			t.Fatalf("gradient tokens.ts missing %s:\n%s", want, string(gradTokens))
+		}
+	}
+	hookRaw, _ := os.ReadFile(filepath.Join(gradOut, "src", "hooks", "useThemeTokens.ts"))
+	for _, want := range []string{"pickContrastInk", "contrastRatio", "accentInk", "spacing", "surfaceMood"} {
+		if !strings.Contains(string(hookRaw), want) {
+			t.Fatalf("useThemeTokens.ts missing %s", want)
+		}
+	}
+	// Solid legacy project MUST NOT bundle expo-linear-gradient (0 bytes added when Solid).
+	legacyPkgRaw, _ := os.ReadFile(filepath.Join(legacyOut, "package.json"))
+	if strings.Contains(string(legacyPkgRaw), "expo-linear-gradient") {
+		t.Fatalf("solid project should not include expo-linear-gradient in package.json")
+	}
+	legacyAccentRaw, _ := os.ReadFile(filepath.Join(legacyOut, "src", "core", "components", "AccentSurface.tsx"))
+	if strings.Contains(string(legacyAccentRaw), "expo-linear-gradient") {
+		t.Fatalf("solid AccentSurface.tsx should not import expo-linear-gradient")
+	}
+	// Gradient project MUST include expo-linear-gradient & wire LinearGradient + Linking tel:/mailto: handling.
+	gradPkgRaw, _ := os.ReadFile(filepath.Join(gradOut, "package.json"))
+	if !strings.Contains(string(gradPkgRaw), `"expo-linear-gradient"`) {
+		t.Fatalf("gradient project missing expo-linear-gradient in package.json")
+	}
+	gradAccentRaw, _ := os.ReadFile(filepath.Join(gradOut, "src", "core", "components", "AccentSurface.tsx"))
+	if !strings.Contains(string(gradAccentRaw), "LinearGradient") {
+		t.Fatalf("gradient AccentSurface.tsx missing LinearGradient")
+	}
+	brRaw, _ := os.ReadFile(filepath.Join(gradOut, "src", "components", "BlockRenderer.tsx"))
+	for _, want := range []string{"Linking.openURL", "AccentSurface", "tokens.accentInk", "tokens.spacing.sectionGap"} {
+		if !strings.Contains(string(brRaw), want) {
+			t.Fatalf("BlockRenderer.tsx missing %s", want)
+		}
+	}
+	_ = proj
 }

@@ -389,3 +389,61 @@ func TestUpdaterConcurrentCacheWriteSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdaterRejectsHTTPSRedirectDowngradeAndExcessiveRedirects(t *testing.T) {
+	oldAllow := AllowInsecureBaseURLForTest
+	AllowInsecureBaseURLForTest = false
+	defer func() { AllowInsecureBaseURLForTest = oldAllow }()
+
+	var httpHits atomic.Int32
+	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("insecure-payload"))
+	}))
+	defer httpSrv.Close()
+
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/downgrade":
+			http.Redirect(w, r, httpSrv.URL+"/payload", http.StatusFound)
+		case "/loop":
+			http.Redirect(w, r, "/loop", http.StatusFound)
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("ok"))
+		}
+	}))
+	defer tlsSrv.Close()
+
+	client := hardenUpdaterHTTPClient(tlsSrv.Client(), CheckTimeout)
+
+	// 1. HTTPS -> HTTP redirect downgrade must be rejected and never reach httpSrv.
+	_, _, err := fetchSmallBytesWithStatus(context.Background(), client, tlsSrv.URL+"/downgrade", 1024)
+	if err == nil || !strings.Contains(err.Error(), "refused insecure redirect") {
+		t.Fatalf("expected insecure redirect error, got %v", err)
+	}
+	if httpHits.Load() != 0 {
+		t.Fatalf("HTTP target should never be contacted on downgrade redirect, got %d hits", httpHits.Load())
+	}
+
+	tmpDst := filepath.Join(t.TempDir(), "asset.bin")
+	if _, _, err := downloadAndHash(context.Background(), client, tlsSrv.URL+"/downgrade", tmpDst); err == nil || !strings.Contains(err.Error(), "refused insecure redirect") {
+		t.Fatalf("expected downloadAndHash to reject HTTP downgrade redirect, got %v", err)
+	}
+	if httpHits.Load() != 0 {
+		t.Fatalf("HTTP target contacted during downloadAndHash downgrade redirect: %d hits", httpHits.Load())
+	}
+
+	// 2. More than 5 redirects must be rejected cleanly.
+	_, _, err = fetchSmallBytesWithStatus(context.Background(), client, tlsSrv.URL+"/loop", 1024)
+	if err == nil || !strings.Contains(err.Error(), "too many redirects") {
+		t.Fatalf("expected too many redirects error, got %v", err)
+	}
+
+	// 3. Direct HTTPS request still succeeds.
+	body, status, err := fetchSmallBytesWithStatus(context.Background(), client, tlsSrv.URL+"/ok", 1024)
+	if err != nil || status != http.StatusOK || string(body) != "ok" {
+		t.Fatalf("expected direct HTTPS fetch to succeed, got status=%d body=%q err=%v", status, string(body), err)
+	}
+}

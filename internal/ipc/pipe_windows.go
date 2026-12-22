@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -252,11 +253,20 @@ func (s *PipeServer) Serve(ctx context.Context, ready chan<- struct{}) error {
 		connected, err := waitForPipeClient(h, s.stopEvent)
 		if err != nil || !connected {
 			<-s.connSem
-			cur = 0
-			_ = windows.CloseHandle(h)
 			if isSignaled(s.stopEvent) || ctx.Err() != nil {
+				cur = 0
+				_ = windows.CloseHandle(h)
 				break
 			}
+			// Pre-create replacement listening handle before closing failed `h` so the Named Pipe
+			// namespace never transiently drops to 0 open instances under concurrent client bursts.
+			nextH, nextErr := createInstance(false)
+			if nextErr == nil {
+				cur = nextH
+			} else {
+				cur = 0
+			}
+			_ = windows.CloseHandle(h)
 			continue
 		}
 
@@ -322,8 +332,16 @@ func (s *PipeServer) Destroy() {
 }
 
 func (s *PipeServer) handleConn(ctx context.Context, conn windows.Handle) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Fprintf(os.Stderr, "[ipc] recovered panic in pipe handler: %v\n", r)
+		}
+	}()
+	callerPID, pidErr := getNamedPipeClientProcessId(conn)
+	if pidErr != nil || callerPID == 0 {
+		return
+	}
 	readCtx, readCancel := context.WithTimeout(ctx, 15*time.Second)
-	callerPID, _ := getNamedPipeClientProcessId(conn)
 	rawReq, err := readFramedMessage(readCtx, conn)
 	readCancel()
 	if err != nil {
@@ -408,7 +426,7 @@ type ServerIdentity struct {
 // sends one typed RPCRequest, and decodes the response data into out.
 func CallPipe(ctx context.Context, opts ClientOptions, op string, params any, out any) (ServerIdentity, error) {
 	if !IsAllowedOp(op) {
-		return ServerIdentity{}, NewError(CodeInvalidArgument, fmt.Sprintf("Unsupported RPC operation %q.", op), "Check command syntax.", false)
+		return ServerIdentity{}, NewError(CodeInvalidArgument, "This action is not supported by the current version of Press2App.", "Update Press2App and try again.", false)
 	}
 	pipeName := opts.PipeName
 	if pipeName == "" {
@@ -422,15 +440,15 @@ func CallPipe(ctx context.Context, opts ClientOptions, op string, params any, ou
 	handle, err := dialNamedPipe(ctx, pipeName, dialTimeout)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, windows.ERROR_PIPE_BUSY) {
-			return ServerIdentity{}, NewError(CodeTimeout, fmt.Sprintf("Press2App background service is busy (%s).", op), "Wait a moment and retry.", true)
+			return ServerIdentity{}, NewError(CodeTimeout, "Press2App background helper is busy right now.", "Wait a moment and try again.", true)
 		}
-		return ServerIdentity{}, NewError(CodeDaemonUnreachable, fmt.Sprintf("Could not connect to slpress2appd (%s): %v", pipeName, err), "Run `slpress2app daemon start` to start the background service.", true)
+		return ServerIdentity{}, NewError(CodeDaemonUnreachable, "Could not reach the Press2App background helper.", "Please restart Press2App and try again.", true)
 	}
 	defer windows.CloseHandle(handle)
 
 	ident, err := verifyPipeServerIdentity(handle, opts.ExpectedServerPath, opts.AllowSelfInTest)
 	if err != nil {
-		return ServerIdentity{}, NewError(CodeDaemonUnreachable, fmt.Sprintf("Refused untrusted Named Pipe server on %s: %v", pipeName, err), "Restart slpress2appd cleanly.", false)
+		return ServerIdentity{}, NewError(CodeDaemonUnreachable, "Could not verify the Press2App background helper safely.", "Please restart Press2App cleanly.", false)
 	}
 
 	rawParams, err := MarshalParams(params)
@@ -442,26 +460,26 @@ func CallPipe(ctx context.Context, opts ClientOptions, op string, params any, ou
 		return ident, err
 	}
 	if err := writeFramedMessage(ctx, handle, reqBytes); err != nil {
-		return ident, NewError(CodeDaemonUnreachable, fmt.Sprintf("Failed sending RPC %s: %v", op, err), "Check `slpress2app daemon status`.", true)
+		return ident, NewError(CodeDaemonUnreachable, "Lost connection to the Press2App background helper.", "Please try again or restart Press2App.", true)
 	}
 	respBytes, err := readFramedMessage(ctx, handle)
 	if err != nil {
-		return ident, NewError(CodeDaemonUnreachable, fmt.Sprintf("Failed reading RPC %s response: %v", op, err), "Check `slpress2app daemon status`.", true)
+		return ident, NewError(CodeDaemonUnreachable, "Lost connection while waiting for the Press2App background helper.", "Please try again or restart Press2App.", true)
 	}
 
 	var resp RPCResponse
 	if err := json.Unmarshal(respBytes, &resp); err != nil {
-		return ident, NewError(CodeInternalError, fmt.Sprintf("Invalid JSON response from slpress2appd: %v", err), "Ensure CLI and daemon versions match.", false)
+		return ident, NewError(CodeInternalError, "Received an unreadable reply from the Press2App background helper.", "Restart Press2App so all components stay in sync.", false)
 	}
 	if !resp.OK {
 		if resp.Error != nil {
 			return ident, resp.Error
 		}
-		return ident, NewError(CodeInternalError, "slpress2appd returned an unspecified error.", "Run `slpress2app daemon status`.", false)
+		return ident, NewError(CodeInternalError, "The Press2App background helper reported an unexpected error.", "Please try again or restart Press2App.", false)
 	}
 	if out != nil && len(resp.Data) > 0 {
 		if err := json.Unmarshal(resp.Data, out); err != nil {
-			return ident, NewError(CodeInternalError, fmt.Sprintf("Failed to decode RPC %s payload: %v", op, err), "Ensure CLI and daemon versions match.", false)
+			return ident, NewError(CodeInternalError, "Could not read the reply from the Press2App background helper.", "Restart Press2App so all components stay in sync.", false)
 		}
 	}
 	return ident, nil
@@ -684,6 +702,8 @@ func writeFramedMessage(ctx context.Context, h windows.Handle, payload []byte) e
 	return writeAllOverlapped(ctx, h, frame)
 }
 
+const readFrameChunkSize = 64 * 1024
+
 func readFramedMessage(ctx context.Context, h windows.Handle) ([]byte, error) {
 	var hdr [4]byte
 	if err := readFullOverlapped(ctx, h, hdr[:]); err != nil {
@@ -693,11 +713,35 @@ func readFramedMessage(ctx context.Context, h windows.Handle) ([]byte, error) {
 	if length == 0 || length > maxPipeMessageBytes {
 		return nil, fmt.Errorf("invalid frame length %d", length)
 	}
-	buf := make([]byte, length)
-	if err := readFullOverlapped(ctx, h, buf); err != nil {
-		return nil, err
+	target := int(length)
+	chunkSize := target
+	if chunkSize > readFrameChunkSize {
+		chunkSize = readFrameChunkSize
 	}
-	return buf, nil
+	out := make([]byte, 0, chunkSize)
+	chunk := make([]byte, chunkSize)
+	remaining := target
+	for remaining > 0 {
+		toRead := remaining
+		if toRead > len(chunk) {
+			toRead = len(chunk)
+		}
+		n, err := readSomeOverlapped(ctx, h, chunk[:toRead])
+		if n > 0 {
+			out = append(out, chunk[:n]...)
+			remaining -= n
+		}
+		if err != nil {
+			if remaining == 0 {
+				return out, nil
+			}
+			return nil, err
+		}
+		if n == 0 {
+			return nil, io.ErrUnexpectedEOF
+		}
+	}
+	return out, nil
 }
 
 func readFullOverlapped(ctx context.Context, h windows.Handle, buf []byte) error {

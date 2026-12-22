@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  BookmarkPlus,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Link2,
   Lock,
@@ -16,6 +18,7 @@ import {
 import type {
   AppInfo,
   AppSummary,
+  CustomTemplateMeta,
   DaemonStatusInfo,
   LocalPressDiscoveryResult,
   LocalPressSite,
@@ -27,9 +30,16 @@ import type { HomeTab } from './Titlebar';
 import { desktopAPI } from '../api/bridge';
 import { computeMonogram } from '../utils/projectNaming';
 import { StarterMiniPreview } from './StudioArt';
-import { HomeKitsTab } from './home/HomeKitsTab';
+import type { StarterCategoryFilter } from './home/HomeKitsTab';
 import { HomeAIAssistantsTab } from './home/HomeAIAssistantsTab';
 import { HomeStorageTab } from './home/HomeStorageTab';
+import { OnboardingWizardModal, type OnboardingWizardResult } from './home/OnboardingWizardModal';
+const HomeKitsTab = React.lazy(() =>
+  import('./home/HomeKitsTab').then((m) => ({ default: m.HomeKitsTab }))
+);
+const SaveKitModal = React.lazy(() =>
+  import('./SaveKitModal').then((m) => ({ default: m.SaveKitModal }))
+);
 
 interface HomeDashboardProps {
   activeTab: HomeTab;
@@ -41,6 +51,8 @@ interface HomeDashboardProps {
   daemon: DaemonStatusInfo | null;
   apps: AppSummary[];
   starters: StarterKitMeta[];
+  customTemplates: CustomTemplateMeta[];
+  initialStarterCategory?: StarterCategoryFilter;
   localPress: LocalPressDiscoveryResult;
   secrets: SecretStatusResult | null;
   updateInfo: UpdateCheckResult | null;
@@ -52,9 +64,23 @@ interface HomeDashboardProps {
   onOpenApp: (slug: string, step?: 'connect' | 'design' | 'publish') => void;
   onCreateFromURL: (url: string, pressSite?: LocalPressSite) => Promise<void>;
   onCreateFromStarter: (starterId: string, name?: string) => Promise<void>;
+  onboardingOpen?: boolean;
+  onOpenOnboarding?: () => void;
+  onCompleteOnboarding?: (res: OnboardingWizardResult) => Promise<void>;
+  onSkipOnboarding?: () => void;
   onDeleteApp: (slug: string) => Promise<void>;
   onCloneApp: (slug: string, name: string) => Promise<void>;
   onTogglePin: (app: AppSummary) => Promise<void>;
+  onSaveAsTemplate: (params: {
+    app_slug: string;
+    name: string;
+    description: string;
+    category: string;
+    overwrite_slug?: string;
+  }) => Promise<void>;
+  onDeleteTemplate: (slug: string) => Promise<void>;
+  onExportTemplate: (slug: string) => Promise<string | null>;
+  onImportTemplate: () => Promise<void>;
   onRefreshSecrets: () => Promise<void>;
   notify: (msg: string) => void;
 }
@@ -77,13 +103,13 @@ const DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 function validateWordPressSiteUrl(rawInput: string): { normalized?: string; error?: string } {
   const s = rawInput.trim();
   if (!s) {
-    return { error: 'Enter a WordPress or WooCommerce website URL (e.g. https://mystore.com or http://127.0.0.1:8080).' };
+    return { error: 'Enter a WordPress or WooCommerce website URL (e.g. https://mystore.com).' };
   }
   if (/\s/.test(s)) {
     return { error: 'Website URLs cannot contain spaces. Use a valid http:// or https:// address.' };
   }
   if (/(?:ck|cs)_[a-f0-9]{16,}/i.test(s)) {
-    return { error: 'Do not paste WooCommerce admin keys (ck_/cs_). Enter only your base website URL.' };
+    return { error: 'Do not paste WooCommerce admin API keys. Enter only your website URL.' };
   }
 
   let candidate = s;
@@ -119,7 +145,7 @@ function validateWordPressSiteUrl(rawInput: string): { normalized?: string; erro
     if (!isLocal) {
       const labels = host.split('.');
       if (labels.length < 2 || labels.some((l) => !DOMAIN_LABEL_RE.test(l)) || labels[labels.length - 1].length < 2) {
-        return { error: `"${s}" is not a valid website address. Enter a domain like https://mystore.com or http://127.0.0.1:8080.` };
+        return { error: `"${s}" is not a valid website address. Enter a domain like https://mystore.com.` };
       }
     }
     if (parsed.port) {
@@ -146,6 +172,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   daemon,
   apps,
   starters,
+  customTemplates,
+  initialStarterCategory = 'all',
   localPress,
   secrets,
   updateInfo,
@@ -157,14 +185,23 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onOpenApp,
   onCreateFromURL,
   onCreateFromStarter,
+  onboardingOpen = false,
+  onOpenOnboarding,
+  onCompleteOnboarding,
+  onSkipOnboarding,
   onDeleteApp,
   onCloneApp,
   onTogglePin,
+  onSaveAsTemplate,
+  onDeleteTemplate,
+  onExportTemplate,
+  onImportTemplate,
   onRefreshSecrets,
   notify
 }) => {
   const [urlInput, setUrlInput] = useState('');
   const [urlError, setUrlError] = useState('');
+  const [pressMenuOpen, setPressMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [onlyPinned, setOnlyPinned] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -173,6 +210,36 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [deleteSnapshotCount, setDeleteSnapshotCount] = useState<number | null>(null);
   const [deleteConfirmSlug, setDeleteConfirmSlug] = useState('');
   const [deletingApp, setDeletingApp] = useState(false);
+  const [saveKitTarget, setSaveKitTarget] = useState<AppSummary | null>(null);
+  const homeScrollRef = useRef<HTMLElement | null>(null);
+  const pressMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!pressMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (pressMenuRef.current && !pressMenuRef.current.contains(e.target as Node)) {
+        setPressMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPressMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [pressMenuOpen]);
+
+  useEffect(() => {
+    if (homeScrollRef.current) {
+      homeScrollRef.current.scrollTop = 0;
+    }
+  }, [activeTab]);
 
   const closeDeleteModal = useCallback(() => {
     if (deletingApp) return;
@@ -307,18 +374,22 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   };
 
   const liveRam = Math.round((appInfo?.memory_mb || 0) + (daemon?.memory_mb || 0));
+  const anyLocalPressRunning = localPress.sites.some((s) => Boolean(s.running));
 
   return (
-    <main className="home-scroll">
-      <div className={`home-inner ${activeTab === 'mcp' || activeTab === 'storage' ? 'home-inner-bento': ''}`}>
+    <main className="home-scroll" ref={homeScrollRef}>
+      <div
+        className={`home-inner ${activeTab === 'mcp' || activeTab === 'storage' ? 'home-inner-bento': ''}`}
+        aria-hidden={onboardingOpen || Boolean(deleteTarget) || Boolean(saveKitTarget) || undefined}
+        {...((onboardingOpen || Boolean(deleteTarget) || Boolean(saveKitTarget)) ? ({ inert: '' } as Record<string, string>) : {})}
+      >
         {activeTab === 'workspace' && (
           <>
             {/* Centered Spatial Hero + Luminous Command Launch Bar */}
             <section className="spatial-hero">
               <h1 className="spatial-hero-title">What are we building today?</h1>
               <p className="spatial-hero-sub">
-                Paste any WordPress or WooCommerce URL, pair a local SleekLocal Press site offline, or launch a curated
-                native starter kit.
+                Paste your WordPress website address, pick a local SleekLocal Press site, or start from a ready-made app template.
               </p>
 
               <form className="command-launch-bar" onSubmit={(e) => void handleURLSubmit(e)}>
@@ -363,38 +434,91 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 </div>
               )}
 
-              {/* Quick-Action Tactile Pills + Auto-Detected Local SleekLocal Press Sites */}
+              {/* Clean 3-Action Bar + Compact Local SleekLocal Press Sites Dropdown */}
               <div className="quick-actions-row">
-                <button
-                  className="btn btn-sm"
-                  disabled={busy}
-                  onClick={() => void runStarterCreate('modern-shop', 'Sample Store')}
-                >
-                  Try Offline Sample Store
-                </button>
+                {onOpenOnboarding && (
+                  <button
+                    className="btn btn-soft btn-sm"
+                    disabled={busy}
+                    onClick={onOpenOnboarding}
+                  >
+                    <Sparkles size={12} />
+                    <span>Quick Start Wizard</span>
+                  </button>
+                )}
                 <button
                   className="btn btn-sm"
                   disabled={busy}
                   onClick={() => void runStarterCreate('blank-canvas', 'Blank Canvas')}
                 >
-                  Start Blank Canvas
+                  Blank Canvas
                 </button>
-                {localPress.installed &&
-                  localPress.sites.map((site) => (
+                <button
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() => void runStarterCreate('modern-shop', 'Sample Store')}
+                >
+                  Sample Store
+                </button>
+                {localPress.installed && localPress.sites.length > 0 && (
+                  <div ref={pressMenuRef} style={{ position: 'relative' }}>
                     <button
-                      key={site.slug}
-                      className="btn btn-sm"
+                      type="button"
+                      className={`btn btn-sm ${pressMenuOpen ? 'btn-soft' : ''}`}
                       disabled={busy}
-                      onClick={() => void onCreateFromURL(site.url, site)}
-                      title={`Pair offline with ${site.url}`}
+                      aria-expanded={pressMenuOpen}
+                      onClick={() => setPressMenuOpen((v) => !v)}
                     >
-                      <span className="status-dot" />
-                      <span>{site.domain || site.slug}</span>
-                      {site.has_woocommerce && (
-                        <span style={{ fontSize: 10, color: 'var(--accent-text)', fontWeight: 600 }}>Woo</span>
-)}
+                      <span
+                        className="status-dot"
+                        style={anyLocalPressRunning ? undefined : { background: '#94a3b8', boxShadow: 'none' }}
+                        title={anyLocalPressRunning ? 'Running local sites available' : 'Local Press sites detected (currently stopped)'}
+                      />
+                      <span>Local Press Sites ({localPress.sites.length})</span>
+                      <ChevronDown size={12} />
                     </button>
-))}
+                    {pressMenuOpen && (
+                      <div
+                        className="studio-select-menu"
+                        style={{ width: 256, left: '50%', right: 'auto', transform: 'translateX(-50%)', marginTop: 6 }}
+                      >
+                        {localPress.sites.map((site) => (
+                          <button
+                            key={site.slug}
+                            type="button"
+                            disabled={busy}
+                            className="studio-select-option"
+                            title={site.running ? `${site.url} (Running)` : `${site.url} (Stopped — start in SleekLocal Press)`}
+                            onClick={() => {
+                              if (busy) return;
+                              setPressMenuOpen(false);
+                              setBusy(true);
+                              void onCreateFromURL(site.url, site).finally(() => setBusy(false));
+                            }}
+                          >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                              <span
+                                className="status-dot"
+                                style={site.running ? undefined : { background: '#94a3b8', boxShadow: 'none' }}
+                              />
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {site.name || site.domain || site.slug}
+                              </span>
+                            </span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                              {!site.running && (
+                                <span style={{ fontSize: 9.5, color: 'var(--text-soft)' }}>Stopped</span>
+                              )}
+                              {site.has_woocommerce && (
+                                <span style={{ fontSize: 10, color: 'var(--accent-text)', fontWeight: 600 }}>Woo</span>
+                              )}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </section>
 
@@ -410,10 +534,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   borderColor: 'var(--warn)'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-                  <AlertTriangle size={15} color="var(--warn)" style={{ flexShrink: 0 }} />
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 9, minWidth: 0 }}>
+                  <AlertTriangle size={15} color="var(--warn)" style={{ flexShrink: 0, marginTop: 2 }} />
                   <div style={{ fontSize: 12.5, color: 'var(--text)' }}>
-                    <strong>Workspace startup issue:</strong> {bootError}
+                    <strong>Could not finish starting Press2App.</strong> Click Retry to reconnect.
+                    <details style={{ marginTop: 4, fontSize: 11, color: 'var(--text-muted)' }}>
+                      <summary style={{ cursor: 'pointer', userSelect: 'none' }}>Details</summary>
+                      <div style={{ marginTop: 3 }}>{bootError}</div>
+                    </details>
                   </div>
                 </div>
                 {onRetryBoot && (
@@ -435,7 +563,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   </div>
                 </div>
                 <button className="btn btn-ghost btn-sm" onClick={() => onChangeTab('starters')}>
-                  All {starters.length || 10} kits →
+                  All {starters.length || 20} kits →
                 </button>
               </div>
               <div className="starter-grid">
@@ -498,7 +626,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <div className="glass-card" style={{ padding: 28, textAlign: 'center', color: 'var(--text-soft)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
                   {bootError ? (
                     <>
-                      <span>Could not load apps from the local background service ({bootError}).</span>
+                      <span>Could not load your apps right now. Click Retry Connection to reconnect.</span>
                       {onRetryBoot && (
                         <button className="btn btn-sm" onClick={onRetryBoot}>
                           <RefreshCw size={12} />
@@ -575,14 +703,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                               >
                                 {app.name}
                               </div>
-                              <div style={{ fontSize: 11, color: 'var(--text-soft)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <span className={`status-dot ${isLive ? '': 'muted'}`} />
+                              <div style={{ fontSize: 11, color: 'var(--text-soft)', display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                <span className={`status-dot ${isLive ? '': 'muted'}`} style={{ flexShrink: 0 }} />
                                 <span>
                                   {app.source_mode === 'press_local'
                                     ? 'Local Press'
-: app.source_mode === 'wp_live'
+                                    : app.source_mode === 'wp_live'
                                       ? 'Live WordPress'
-: 'Offline Sample'}
+                                      : 'Sample'}
                                 </span>
                                 <span>·</span>
                                 <span>{app.screens} screens</span>
@@ -591,11 +719,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                           </div>
 
                           <div
-                            style={{ display: 'flex', alignItems: 'center', gap: 2 }}
+                            className="app-card-actions has-pinned"
+                            style={{ flexShrink: 0 }}
                             onClick={(e) => e.stopPropagation()}
                           >
                             {app.locked && (
-                              <span title="AI-Locked" style={{ padding: 4, color: 'var(--warn)' }}>
+                              <span title="Protected from AI edits" style={{ padding: 4, color: 'var(--warn)' }}>
                                 <Lock size={12} />
                               </span>
 )}
@@ -610,9 +739,18 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                             <button
                               className="btn btn-ghost btn-icon-sm"
                               disabled={busy}
+                              onClick={() => setSaveKitTarget(app)}
+                              title="Save as Starter Kit"
+                              aria-label={`Save ${app.name} as Starter Kit`}
+                            >
+                              <BookmarkPlus size={12} />
+                            </button>
+                            <button
+                              className="btn btn-ghost btn-icon-sm"
+                              disabled={busy}
                               onClick={() => void runCloneApp(app.slug, `${app.name} Copy`)}
-                              title="Clone app"
-                              aria-label={`Clone ${app.name}`}
+                              title="Duplicate app"
+                              aria-label={`Duplicate ${app.name}`}
                             >
                               <Copy size={12} />
                             </button>
@@ -653,11 +791,18 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 )}
 
         {activeTab === 'starters' && (
-          <HomeKitsTab
-            starters={starters}
-            busy={busy}
-            onCreateStarter={runStarterCreate}
-          />
+          <Suspense fallback={null}>
+            <HomeKitsTab
+              starters={starters}
+              customTemplates={customTemplates}
+              initialCategory={initialStarterCategory}
+              busy={busy}
+              onCreateStarter={runStarterCreate}
+              onDeleteTemplate={onDeleteTemplate}
+              onExportTemplate={onExportTemplate}
+              onImportTemplate={onImportTemplate}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'mcp' && <HomeAIAssistantsTab notify={notify} />}
@@ -711,11 +856,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             </div>
 
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              This will permanently remove <strong style={{ color: 'var(--text)' }}>{deleteTarget.name}</strong>{' '}
-              (<code className="mono">{deleteTarget.slug}</code>), all {deleteTarget.screens} screen files, and{' '}
+              This will permanently remove <strong style={{ color: 'var(--text)' }}>{deleteTarget.name}</strong>, all{' '}
+              {deleteTarget.screens} app pages, and{' '}
               {deleteSnapshotCount === null
-                ? 'its saved snapshots'
-: `${deleteSnapshotCount} saved ${deleteSnapshotCount === 1 ? 'snapshot': 'snapshots'}`}
+                ? 'its saved backups'
+: `${deleteSnapshotCount} saved ${deleteSnapshotCount === 1 ? 'backup': 'backups'}`}
 . This action cannot be undone.
             </div>
 
@@ -733,14 +878,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 600, color: 'var(--warn)' }}>
                   <Lock size={12} />
-                  <span>This app is AI-Locked</span>
+                  <span>This app is protected from AI edits</span>
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                  Type <code className="mono" style={{ color: 'var(--text)' }}>{deleteTarget.slug}</code> below to confirm deletion.
+                  Type the app ID <code className="mono" style={{ color: 'var(--text)' }}>{deleteTarget.slug}</code> below to confirm deletion.
                 </div>
                 <input
                   className="input"
-                  aria-label="Confirm app slug to delete"
+                  aria-label="Confirm app ID to delete"
                   placeholder={deleteTarget.slug}
                   value={deleteConfirmSlug}
                   onChange={(e) => setDeleteConfirmSlug(e.target.value)}
@@ -778,6 +923,28 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
         </div>
 )}
+      {saveKitTarget && (
+        <Suspense fallback={null}>
+          <SaveKitModal
+            open={Boolean(saveKitTarget)}
+            appSlug={saveKitTarget.slug}
+            appName={saveKitTarget.name}
+            existingTemplates={customTemplates}
+            onSave={onSaveAsTemplate}
+            onClose={() => setSaveKitTarget(null)}
+          />
+        </Suspense>
+      )}
+      {onboardingOpen && onCompleteOnboarding && onSkipOnboarding && (
+        <OnboardingWizardModal
+          open={onboardingOpen}
+          starters={starters}
+          customTemplates={customTemplates}
+          localPress={localPress}
+          onComplete={onCompleteOnboarding}
+          onSkip={onSkipOnboarding}
+        />
+      )}
     </main>
 );
 };

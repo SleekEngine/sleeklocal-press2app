@@ -40,7 +40,7 @@ export const BUILTIN_DEVICES: DeviceModel[] = [
   {
     id: 'budget-android',
     label: 'Budget Android (Galaxy A16 · Moto G)',
-    shortLabel: 'Budget 360dp',
+    shortLabel: 'Budget Android',
     group: 'android',
     width: 360,
     height: 780,
@@ -48,7 +48,7 @@ export const BUILTIN_DEVICES: DeviceModel[] = [
     unit: 'dp',
     frameStyle: 'android-punch',
     cornerRadius: 22,
-    tagline: 'Compact 360dp stress test'
+    tagline: 'Compact screen check'
   },
   {
     id: 'redmi-note',
@@ -190,7 +190,7 @@ export const BUILTIN_DEVICES: DeviceModel[] = [
   {
     id: 'tablet-mini',
     label: 'iPad Mini / Android Tablet',
-    shortLabel: 'Tablet 744',
+    shortLabel: 'Tablet',
     group: 'tablet',
     width: 744,
     height: 1133,
@@ -257,10 +257,10 @@ export function createCustomDevice(
   const w = Math.round(width);
   const h = Math.round(height);
   if (!Number.isFinite(w) || w < 280 || w > 1200) {
-    return { error: 'Width must be between 280 and 1200 dp/pt.' };
+    return { error: 'Width must be between 280 and 1200.' };
   }
   if (!Number.isFinite(h) || h < 480 || h > 1600) {
-    return { error: 'Height must be between 480 and 1600 dp/pt.' };
+    return { error: 'Height must be between 480 and 1600.' };
   }
   const slug = cleanName
     .toLowerCase()

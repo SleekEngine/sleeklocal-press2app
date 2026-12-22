@@ -211,7 +211,7 @@ try {
             & $goExe run ./tools/sign-manifest -verify-file $sumsPath
             if ($LASTEXITCODE -ne 0) { throw "sign-manifest -verify-file failed" }
         } else {
-            Write-Warning "No local signing key (.local\keys\minisign-current.key) or SLEEK_MINISIGN_KEY env var found; skipping .minisig generation."
+            throw "Release signing requested (-Sign), but no Minisign key was found at '$localKey' or in SLEEK_MINISIGN_KEY."
         }
     }
 

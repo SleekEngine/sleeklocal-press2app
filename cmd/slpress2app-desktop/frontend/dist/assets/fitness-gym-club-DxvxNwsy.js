@@ -1,0 +1,1 @@
+var e=new URL(`fitness-gym-club-CJRhm_Nz.jpg`,import.meta.url).href;export{e as default};

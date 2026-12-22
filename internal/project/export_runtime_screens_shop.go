@@ -34,6 +34,7 @@ import {
   normalizeAttrKey,
 } from "../../core/api/storeApi";
 import { computeSalePercent, formatDecimalPrice, formatMinorPrice, stripHtml } from "../../core/utils/html";
+import { resolveDeepLinkTargetAsync, resolveTabRoute } from "../../core/utils/deepLinks";
 import { shareContent } from "../../core/utils/share";
 import { triggerImpact } from "../../core/utils/haptics";
 
@@ -82,7 +83,8 @@ function matchVariation(
 export default function ProductDetailRoute() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const productId = parseInt(id || "0", 10) || 0;
+  const rawId = String(id || "").trim();
+  const numericId = /^\d+$/.test(rawId) ? parseInt(rawId, 10) : 0;
   const { width } = useWindowDimensions();
   const tokens = useThemeTokens();
   const { addToCart, isWishlisted, toggleWishlist, recordRecentProduct, lang } = useStore();
@@ -108,46 +110,61 @@ export default function ProductDetailRoute() {
 
   useEffect(() => {
     let active = true;
-    if (productId <= 0 || isOfflineSource()) {
+    if (!rawId || isOfflineSource()) {
       setLoading(false);
       return;
     }
-    recordRecentProduct(productId);
     setLoading(true);
     setError("");
-    void fetchStoreProduct(productId, lang)
-.then(async (prod) => {
+    void (async () => {
+      try {
+        let targetId = numericId;
+        if (targetId <= 0) {
+          const resolved = await resolveDeepLinkTargetAsync("/product/" + rawId);
+          if (resolved && resolved.kind === "product" && resolved.id > 0) {
+            targetId = resolved.id;
+          }
+        }
+        if (!active) return;
+        if (targetId <= 0) {
+          setError("Could not resolve product link.");
+          return;
+        }
+        recordRecentProduct(targetId);
+        const prod = await fetchStoreProduct(targetId, lang);
         if (!active) return;
         setProduct(prod);
-        const minQty = prod.add_to_cart?.minimum || 1;
-        setQty(prod.sold_individually ? 1: minQty);
+        const initMinQty = prod.add_to_cart?.minimum || 1;
+        setQty(prod.sold_individually ? 1 : initMinQty);
 
         if (prod.type === "variable") {
-          const mat = await fetchProductVariations(prod.id);
+          const mat = await fetchProductVariations(prod.id).catch(() => null);
           if (!active) return;
-          setMatrix(mat);
-          // Auto-select first in-stock purchasable variation (or first variation)
-          const firstValid =
-            mat.variations.find((v) => v.purchasable && (v.stock_status === "instock" || v.stock_status === "onbackorder")) ||
-            mat.variations[0];
-          const initAttrs: Record<string, string> = {};
-          for (const attr of mat.attributes) {
-            const fromVar = firstValid?.attributes?.[attr.slug];
-            if (fromVar) {
-              initAttrs[attr.slug] = fromVar;
-            } else if (attr.options.length > 0) {
-              initAttrs[attr.slug] = attr.options[0].value;
+          if (mat) {
+            setMatrix(mat);
+            // Auto-select first in-stock purchasable variation (or first variation)
+            const firstValid =
+              mat.variations.find((v) => v.purchasable && (v.stock_status === "instock" || v.stock_status === "onbackorder")) ||
+              mat.variations[0];
+            const initAttrs: Record<string, string> = {};
+            for (const attr of mat.attributes) {
+              const fromVar = firstValid?.attributes?.[attr.slug];
+              if (fromVar) {
+                initAttrs[attr.slug] = fromVar;
+              } else if (attr.options.length > 0) {
+                initAttrs[attr.slug] = attr.options[0].value;
+              }
             }
+            setSelectedAttrs(initAttrs);
           }
-          setSelectedAttrs(initAttrs);
         }
 
         if (prod.type === "grouped" && prod.grouped_products && prod.grouped_products.length > 0) {
-          const kids = await fetchStoreProductsPage({ include: prod.grouped_products, perPage: 50, lang });
+          const kids = await fetchStoreProductsPage({ include: prod.grouped_products, perPage: 50, lang }).catch(() => ({ items: [] as StoreProduct[] }));
           if (active) setGroupedChildren(kids.items);
         }
 
-        const rev = await fetchProductReviews(prod.id, 1, 10);
+        const rev = await fetchProductReviews(prod.id, 1, 10).catch(() => ({ items: [] as ProductReview[], hasMore: false }));
         if (active) {
           setReviews(rev.items);
           setReviewsPage(1);
@@ -156,21 +173,20 @@ export default function ProductDetailRoute() {
 
         const catId = prod.categories?.[0]?.id;
         if (catId) {
-          const rel = await fetchStoreProductsPage({ category: catId, perPage: 6, lang });
+          const rel = await fetchStoreProductsPage({ category: catId, perPage: 6, lang }).catch(() => ({ items: [] as StoreProduct[] }));
           if (active) setRelated(rel.items.filter((p) => p.id !== prod.id).slice(0, 4));
         }
-      })
-.catch((err) => {
-        if (active) setError(err instanceof Error ? err.message: "Could not load product.");
-      })
-.finally(() => {
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : "Could not load product.");
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    })();
 
     return () => {
       active = false;
     };
-  }, [productId, lang, recordRecentProduct, retryTick]);
+  }, [rawId, numericId, lang, recordRecentProduct, retryTick]);
 
   const activeVariation = useMemo(() => {
     if (!matrix || matrix.variations.length === 0) return null;
@@ -205,6 +221,22 @@ export default function ProductDetailRoute() {
     return Number.isFinite(metaAvg) && metaAvg > 0 ? metaAvg.toFixed(2) : "0.0";
   }, [product?.average_rating, reviews]);
 
+  const isVariable = product?.type === "variable";
+  const isExternal = product?.type === "external";
+  const isGrouped = product?.type === "grouped";
+  const soldIndividually = Boolean(product?.sold_individually || matrix?.sold_individually);
+  const isBackorder = isVariable
+    ? activeVariation?.stock_status === "onbackorder" || Boolean(activeVariation?.backorders_allowed && activeVariation?.stock_status !== "instock")
+    : Boolean(product?.is_on_backorder);
+  const stockQty = isVariable ? activeVariation?.stock_quantity : product?.low_stock_remaining;
+  const minQty = product?.add_to_cart?.minimum || 1;
+  const maxQty = soldIndividually ? 1 : (stockQty && stockQty > 0 && !isBackorder ? stockQty : product?.add_to_cart?.maximum || 99);
+  const stepQty = product?.add_to_cart?.multiple_of || 1;
+
+  useEffect(() => {
+    setQty((q) => Math.max(minQty, Math.min(maxQty, q)));
+  }, [minQty, maxQty]);
+
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: tokens.bg, justifyContent: "center", alignItems: "center" }}>
@@ -226,7 +258,7 @@ export default function ProductDetailRoute() {
               onPress={() => setRetryTick((t) => t + 1)}
               style={{ backgroundColor: tokens.accent, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10 }}
             >
-              <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 13 }}>Retry</Text>
+              <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 13 }}>Retry</Text>
             </Pressable>
             <Pressable
               onPress={() => router.back()}
@@ -240,23 +272,26 @@ export default function ProductDetailRoute() {
 );
   }
 
-  const isVariable = product.type === "variable";
-  const isExternal = product.type === "external";
-  const isGrouped = product.type === "grouped";
-  const soldIndividually = Boolean(product.sold_individually || matrix?.sold_individually);
-
   const displaySku = activeVariation?.sku || product.sku || "";
-  const isBackorder = isVariable
-    ? activeVariation?.stock_status === "onbackorder" || Boolean(activeVariation?.backorders_allowed && activeVariation?.stock_status !== "instock")
-: Boolean(product.is_on_backorder);
   const inStock = isVariable
     ? Boolean(activeVariation && activeVariation.purchasable && (activeVariation.stock_status === "instock" || activeVariation.stock_status === "onbackorder"))
-: Boolean(product.is_in_stock || product.is_on_backorder);
-  const stockQty = isVariable ? activeVariation?.stock_quantity: product.low_stock_remaining;
+    : Boolean(product.is_in_stock || product.is_on_backorder);
 
   const displayPrice = isVariable && activeVariation
-    ? formatDecimalPrice(activeVariation.price, activeVariation.currency_symbol)
-: formatMinorPrice(product.prices.price, product.prices.currency_minor_unit, product.prices.currency_symbol);
+    ? formatDecimalPrice(
+        activeVariation.price,
+        activeVariation.currency_symbol || product.prices.currency_symbol,
+        activeVariation.currency_minor_unit ?? product.prices.currency_minor_unit,
+        activeVariation.currency_prefix ?? product.prices.currency_prefix,
+        activeVariation.currency_suffix ?? product.prices.currency_suffix
+      )
+    : formatMinorPrice(
+        product.prices.price,
+        product.prices.currency_minor_unit,
+        product.prices.currency_symbol,
+        product.prices.currency_prefix,
+        product.prices.currency_suffix
+      );
 
   const regularNum = isVariable && activeVariation
     ? parseFloat(activeVariation.regular_price || "0")
@@ -268,9 +303,6 @@ export default function ProductDetailRoute() {
     ? computeSalePercent(regularNum, currentNum)
 : 0;
 
-  const minQty = product.add_to_cart?.minimum || 1;
-  const maxQty = soldIndividually ? 1: (stockQty && stockQty > 0 && !isBackorder ? stockQty: product.add_to_cart?.maximum || 99);
-  const stepQty = product.add_to_cart?.multiple_of || 1;
   const wished = isWishlisted(product.id);
 
   const handleCopySku = async () => {
@@ -319,11 +351,13 @@ export default function ProductDetailRoute() {
           setFeedback("Please select an available combination.");
           return;
         }
-        const varPayload = (matrix?.attributes || []).map((a) => ({
-          attribute: a.slug,
-          value: selectedAttrs[a.slug] || "",
-        }));
-        await addToCart(activeVariation.id, soldIndividually ? 1: qty, varPayload);
+        const varPayload = (matrix?.attributes || [])
+          .map((a) => ({
+            attribute: a.slug,
+            value: (selectedAttrs[a.slug] || "").trim(),
+          }))
+          .filter((pair) => pair.value !== "");
+        await addToCart(activeVariation.id, soldIndividually ? 1 : qty, varPayload.length > 0 ? varPayload : undefined);
         setFeedback("Added variation to cart.");
         return;
       }
@@ -463,7 +497,7 @@ export default function ProductDetailRoute() {
                           opacity: disabled ? 0.45: 1,
                         }}
                       >
-                        <Text style={{ color: isSelected ? "#FFFFFF": tokens.text, fontSize: 12.5, fontWeight: "600" }}>
+                        <Text style={{ color: isSelected ? tokens.accentInk : tokens.text, fontSize: 12.5, fontWeight: "600" }}>
                           {opt.label}{disabled ? " (OOS)": ""}
                         </Text>
                       </Pressable>
@@ -498,7 +532,7 @@ export default function ProductDetailRoute() {
                   <View style={{ flex: 1, paddingRight: 10 }}>
                     <Text style={{ fontSize: 13.5, fontWeight: "600", color: tokens.text }}>{child.name}</Text>
                     <Text style={{ fontSize: 12.5, fontWeight: "700", color: tokens.accent, fontVariant: ["tabular-nums"] }}>
-                      {formatMinorPrice(child.prices.price, child.prices.currency_minor_unit, child.prices.currency_symbol)}
+                      {formatMinorPrice(child.prices.price, child.prices.currency_minor_unit, child.prices.currency_symbol, child.prices.currency_prefix, child.prices.currency_suffix)}
                     </Text>
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -529,11 +563,11 @@ export default function ProductDetailRoute() {
           <Pressable
             onPress={() => {
               const target = product.external_url || product.add_to_cart?.url || product.permalink || "";
-              if (target.startsWith("http")) void WebBrowser.openBrowserAsync(target);
+              if (/^https?:\/\//i.test(target)) void WebBrowser.openBrowserAsync(target).catch(() => {});
             }}
             style={{ backgroundColor: tokens.accent, paddingVertical: 14, borderRadius: 14, borderCurve: "continuous", alignItems: "center" }}
           >
-            <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 15 }}>
+            <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 15 }}>
               {product.button_text || product.add_to_cart?.text || "Buy from Partner"}
             </Text>
           </Pressable>
@@ -570,7 +604,7 @@ export default function ProductDetailRoute() {
                 alignItems: "center",
               }}
             >
-              <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 15 }}>
+              <Text style={{ color: !isGrouped && !inStock ? "#FFFFFF" : tokens.accentInk, fontWeight: "700", fontSize: 15 }}>
                 {adding
                   ? "Adding..."
 : !isGrouped && !inStock
@@ -592,7 +626,7 @@ export default function ProductDetailRoute() {
         {feedback !== "" && (
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: tokens.card, borderWidth: 1, borderColor: borderCol, borderRadius: 10, padding: 10 }}>
             <Text style={{ fontSize: 12.5, color: tokens.text, flex: 1 }}>{feedback}</Text>
-            <Pressable onPress={() => router.push("/(tabs)/cart" as never)}>
+            <Pressable onPress={() => router.push(resolveTabRoute("cart") as never)}>
               <Text style={{ fontSize: 12.5, fontWeight: "700", color: tokens.accent }}>View Cart</Text>
             </Pressable>
           </View>
@@ -665,14 +699,14 @@ export default function ProductDetailRoute() {
                   style={{ width: 150, backgroundColor: tokens.card, borderRadius: 12, borderWidth: 1, borderColor: borderCol, overflow: "hidden" }}
                 >
                   {rp.images?.[0]?.src ? (
-                    <Image source={{ uri: rp.images[0].src }} recyclingKey={"rel-" + rp.id} contentFit="cover" style={{ width: 150, height: 110 }} />
+                    <Image source={{ uri: rp.images[0].src }} recyclingKey={"rel-" + rp.id} cachePolicy="memory-disk" contentFit="cover" style={{ width: 150, height: 110 }} />
 ): (
                     <View style={{ width: 150, height: 110, backgroundColor: borderCol }} />
 )}
                   <View style={{ padding: 8, gap: 2 }}>
                     <Text style={{ fontSize: 12.5, fontWeight: "600", color: tokens.text }} numberOfLines={2}>{rp.name}</Text>
                     <Text style={{ fontSize: 12.5, fontWeight: "700", color: tokens.accent, fontVariant: ["tabular-nums"] }}>
-                      {formatMinorPrice(rp.prices.price, rp.prices.currency_minor_unit, rp.prices.currency_symbol)}
+                      {formatMinorPrice(rp.prices.price, rp.prices.currency_minor_unit, rp.prices.currency_symbol, rp.prices.currency_prefix, rp.prices.currency_suffix)}
                     </Text>
                   </View>
                 </Pressable>

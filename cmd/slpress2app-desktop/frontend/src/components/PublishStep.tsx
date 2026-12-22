@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import {
   Cloud,
   Copy,
@@ -19,9 +19,15 @@ import type {
 } from '../types';
 import { desktopAPI } from '../api/bridge';
 import { PublishComplianceTab } from './publish/PublishComplianceTab';
-import { PublishIdentityTab } from './publish/PublishIdentityTab';
-import { PublishAndroidTab } from './publish/PublishAndroidTab';
-import { PublishIOSCodeTab } from './publish/PublishIOSCodeTab';
+const PublishIdentityTab = React.lazy(() =>
+  import('./publish/PublishIdentityTab').then((m) => ({ default: m.PublishIdentityTab }))
+);
+const PublishAndroidTab = React.lazy(() =>
+  import('./publish/PublishAndroidTab').then((m) => ({ default: m.PublishAndroidTab }))
+);
+const PublishIOSCodeTab = React.lazy(() =>
+  import('./publish/PublishIOSCodeTab').then((m) => ({ default: m.PublishIOSCodeTab }))
+);
 
 export type PublishTab = 'launch' | 'identity' | 'android' | 'ios';
 
@@ -31,17 +37,25 @@ interface PublishStepProps {
   initialTab?: PublishTab;
   onUpdateProject: (updated: AppProject, label?: string) => void;
   onFlushSave?: () => Promise<void>;
+  onRefreshLocalPress?: () => Promise<void>;
   onGoConnect: () => void;
+  onOpenSplashDesigner?: () => void;
+  onOpenLegalDesigner?: () => void;
+  onOpenDesignBlock?: (screenId?: string, blockId?: string) => void;
   notify: (msg: string) => void;
 }
 
 export const PublishStep: React.FC<PublishStepProps> = ({
   project,
   localPress,
-  initialTab = 'launch',
+  initialTab = 'identity',
   onUpdateProject,
   onFlushSave,
+  onRefreshLocalPress,
   onGoConnect,
+  onOpenSplashDesigner,
+  onOpenLegalDesigner,
+  onOpenDesignBlock,
   notify
 }) => {
   const [tab, setTab] = useState<PublishTab>(initialTab);
@@ -55,15 +69,41 @@ export const PublishStep: React.FC<PublishStepProps> = ({
   const [checkingCompliance, setCheckingCompliance] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
 
-  const [logs, setLogs] = useState<string[]>([
-    'Ready to export selective React Native + Expo SDK 58 TypeScript project.',
-    'Security check: 0 WooCommerce ck_/cs_ secrets detected.'
+  const [exportLogs, setExportLogs] = useState<string[]>([
+    'Ready to export your iOS & Android mobile app project.',
+    'Security check: zero private store keys included.'
   ]);
+  const [cloudLogs, setCloudLogs] = useState<string[]>([]);
+  const [androidLogs, setAndroidLogs] = useState<string[]>([]);
 
-  const pairedPressSlug = project.source.press_slug || localPress.sites[0]?.slug || '';
-  const pairedPressSite = localPress.sites.find((s) => s.slug === pairedPressSlug);
-  const bridgeActive = Boolean(project.source.bridge_plugin_ready);
-  const bridgeFilesPresent = !bridgeActive && Boolean(pairedPressSite?.has_bridge_plugin);
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  const logs = React.useMemo(() => {
+    const combined = [...exportLogs];
+    if (cloudLogs.length > 0) {
+      combined.push('--- Cloud Build ---', ...cloudLogs);
+    }
+    if (androidLogs.length > 0) {
+      combined.push('--- Local Android Build ---', ...androidLogs);
+    }
+    return combined;
+  }, [exportLogs, cloudLogs, androidLogs]);
+
+  const isConnectedSite = project.source.mode !== 'sample' && Boolean((project.source.wp_url || '').trim());
+  const pairedPressSite = isConnectedSite
+    ? localPress.sites.find(
+        (s) =>
+          (project.source.press_slug && s.slug === project.source.press_slug) ||
+          (project.source.wp_url &&
+            s.url.replace(/\/+$/, '').toLowerCase() === project.source.wp_url.replace(/\/+$/, '').toLowerCase())
+      )
+    : undefined;
+  const pairedPressSlug = pairedPressSite?.slug || '';
+  const pairedPressSiteName = pairedPressSite?.name || project.source.site_name || pairedPressSlug;
+  const bridgeActive = isConnectedSite && Boolean(project.source.bridge_plugin_ready);
+  const bridgeFilesPresent = isConnectedSite && !bridgeActive && Boolean(pairedPressSite?.has_bridge_plugin);
 
   const runComplianceCheck = useCallback(
     async (exportDir = '') => {
@@ -84,24 +124,37 @@ export const PublishStep: React.FC<PublishStepProps> = ({
     [onFlushSave, project.slug]
 );
 
+  const complianceInitSlugRef = React.useRef<string>('');
   useEffect(() => {
-    void runComplianceCheck();
-  }, [runComplianceCheck, project.updated_at, project.publish, project.source.bridge_plugin_ready]);
+    const isInitialForSlug = complianceInitSlugRef.current !== project.slug;
+    complianceInitSlugRef.current = project.slug;
+    if (isInitialForSlug) {
+      void runComplianceCheck();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void runComplianceCheck();
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [runComplianceCheck, project.slug, project.updated_at, project.publish, project.source.bridge_plugin_ready]);
 
   const exportedDir = exportResult?.output_dir || project.publish.last_exported_dir || '';
 
   const runExport = async () => {
     setLogsOpen(true);
     setExporting(true);
-    setLogs((prev) => [...prev, `Exporting selective Expo SDK 58 project for "${project.name}"...`]);
+    setExportLogs((prev) => [...prev, `Preparing mobile app files for "${project.name}"...`]);
     try {
+      if (onFlushSave) {
+        await onFlushSave();
+      }
       const res = await desktopAPI.exportExpoProject({
         slug: project.slug,
         include_ci: includeCI,
         include_eas: includeEAS
       });
       setExportResult(res);
-      setLogs(res.logs);
+      setExportLogs(res.logs);
       onUpdateProject(
         {
 ...project,
@@ -111,17 +164,17 @@ export const PublishStep: React.FC<PublishStepProps> = ({
             last_exported_at: res.exported_at
           }
         },
-        'Exported Expo SDK 58 project'
+        'Exported mobile app project'
 );
       await runComplianceCheck(res.output_dir);
       const preservedNote =
         res.preserved_files && res.preserved_files.length > 0
           ? ` (${res.preserved_files.length} customized file${res.preserved_files.length === 1 ? '': 's'} preserved)`
 : '';
-      notify(`Exported ${res.files_written.length} files cleanly to ${res.output_dir}${preservedNote}`);
+      notify(`Exported ${res.files_written.length} app files${preservedNote}.`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message: 'Export failed.';
-      setLogs((prev) => [...prev, `ERROR: ${msg}`]);
+      const msg = err instanceof Error ? err.message: 'Could not export app files.';
+      setExportLogs((prev) => [...prev, `ERROR: ${msg}`]);
       notify(msg);
     } finally {
       setExporting(false);
@@ -129,20 +182,19 @@ export const PublishStep: React.FC<PublishStepProps> = ({
   };
 
   const handleGenerateBridge = async () => {
-    setLogsOpen(true);
     setBridgeBusy(true);
-    setLogs((prev) => [...prev, 'Generating hardened MIT sleeklocal-press2app-bridge.zip...']);
+    setExportLogs((prev) => [...prev, 'Preparing WordPress Companion Plugin (.zip)...']);
     try {
       const res = await desktopAPI.generateBridgeZip('');
       setBridgeResult(res);
-      setLogs((prev) => [
+      setExportLogs((prev) => [
 ...prev,
-        `Generated ${res.path} (${(res.size_bytes / 1024).toFixed(1)} KB · SHA-256 ${res.sha256.slice(0, 12)}...).`
+        `Saved Companion Plugin (.zip) (${(res.size_bytes / 1024).toFixed(1)} KB).`
       ]);
-      notify(`Generated sleeklocal-press2app-bridge.zip (${(res.size_bytes / 1024).toFixed(1)} KB).`);
+      notify(`Saved WordPress Companion Plugin (.zip) (${(res.size_bytes / 1024).toFixed(1)} KB).`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message: 'Bridge zip generation failed.';
-      setLogs((prev) => [...prev, `ERROR: ${msg}`]);
+      const msg = err instanceof Error ? err.message: 'Could not create the WordPress Companion Plugin file.';
+      setExportLogs((prev) => [...prev, `ERROR: ${msg}`]);
       notify(msg);
     } finally {
       setBridgeBusy(false);
@@ -151,16 +203,18 @@ export const PublishStep: React.FC<PublishStepProps> = ({
 
   const handleInstallBridgeLocal = async () => {
     if (!pairedPressSlug) return;
-    setLogsOpen(true);
     setBridgeBusy(true);
-    setLogs((prev) => [...prev, `Installing Bridge plugin into local SleekLocal Press site "${pairedPressSlug}"...`]);
+    setExportLogs((prev) => [...prev, `Installing WordPress Companion Plugin on "${pairedPressSiteName}"...`]);
     try {
       const res = await desktopAPI.installBridgeToLocalPress(pairedPressSlug);
-      setLogs((prev) => [...prev, `Installed Bridge v${res.version} to ${res.plugin_dir}.`, res.activate_hint]);
-      notify(`Installed Bridge into ${pairedPressSlug}! Activate in wp-admin -> Plugins.`);
+      setExportLogs((prev) => [...prev, `Installed Companion Plugin v${res.version} on ${pairedPressSiteName}.`, res.activate_hint]);
+      if (onRefreshLocalPress) {
+        await onRefreshLocalPress();
+      }
+      notify(`Companion Plugin installed on ${pairedPressSiteName}! Activate it in WordPress Admin → Plugins.`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message: 'Local bridge install failed.';
-      setLogs((prev) => [...prev, `ERROR: ${msg}`]);
+      const msg = err instanceof Error ? err.message: 'Could not install the Companion Plugin.';
+      setExportLogs((prev) => [...prev, `ERROR: ${msg}`]);
       notify(msg);
     } finally {
       setBridgeBusy(false);
@@ -168,7 +222,7 @@ export const PublishStep: React.FC<PublishStepProps> = ({
   };
 
   const appendLog = useCallback((line: string) => {
-    setLogs((prev) => [...prev, line]);
+    setExportLogs((prev) => [...prev, line]);
   }, []);
 
   return (
@@ -178,9 +232,9 @@ export const PublishStep: React.FC<PublishStepProps> = ({
         <div style={{ maxWidth: 1160, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
             <div>
-              <h1 style={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.025em' }}>Publish, Bridge &amp; Compliance</h1>
+              <h1 style={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.025em' }}>Publish Your App</h1>
               <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                Verify store readiness, pair the free MIT WordPress Bridge, and export clean Expo SDK 58 code.
+                Set your app name &amp; icon, build for Android &amp; iPhone in the cloud, check store readiness, and connect WordPress live updates.
               </p>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -194,32 +248,33 @@ export const PublishStep: React.FC<PublishStepProps> = ({
                 <Terminal size={12} />
                 <span>Logs ({logs.length})</span>
               </button>
-              <button className="btn btn-primary" onClick={() => void runExport()} disabled={exporting}>
-                {exporting ? 'Exporting...': 'Export Expo SDK 58'}
+              <button className="btn btn-soft btn-sm" onClick={() => void runExport()} disabled={exporting}>
+                <Package size={12} />
+                <span>{exporting ? 'Exporting...': 'Export Project'}</span>
               </button>
             </div>
           </div>
 
-          {/* Neutral Segmented Publish Tabs */}
-          <div className="seg-control" style={{ gridTemplateColumns: '1.15fr 1fr 0.9fr 0.9fr', maxWidth: 660 }}>
-            <button className={tab === 'launch' ? 'active': ''} onClick={() => setTab('launch')}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Plug size={12} /> Bridge &amp; Compliance
-              </span>
-            </button>
+          {/* 4 Natural Beginner Publish Tabs */}
+          <div className="seg-control" style={{ gridTemplateColumns: '1fr 1.05fr 1.25fr 1.35fr', maxWidth: 820 }}>
             <button className={tab === 'identity' ? 'active': ''} onClick={() => setTab('identity')}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Smartphone size={12} /> Identity &amp; Assets
+                <Smartphone size={12} /> 1. App Name &amp; Icon
               </span>
             </button>
             <button className={tab === 'android' ? 'active': ''} onClick={() => setTab('android')}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Package size={12} /> Android
+                <Cloud size={12} /> 2. Build &amp; Download
+              </span>
+            </button>
+            <button className={tab === 'launch' ? 'active': ''} onClick={() => setTab('launch')}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <ShieldCheck size={12} /> 3. Store Checklist &amp; Privacy
               </span>
             </button>
             <button className={tab === 'ios' ? 'active': ''} onClick={() => setTab('ios')}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Cloud size={12} /> iOS &amp; Code
+                <Plug size={12} /> 4. WordPress Plugin &amp; Updates
               </span>
             </button>
           </div>
@@ -239,6 +294,8 @@ export const PublishStep: React.FC<PublishStepProps> = ({
               onSetTab={setTab}
               onUpdateProject={onUpdateProject}
               onGoConnect={onGoConnect}
+              onOpenLegalDesigner={onOpenLegalDesigner}
+              onOpenDesignBlock={onOpenDesignBlock}
               onRunExport={runExport}
               onRunComplianceCheck={runComplianceCheck}
               onGenerateBridge={handleGenerateBridge}
@@ -247,35 +304,52 @@ export const PublishStep: React.FC<PublishStepProps> = ({
             />
           )}
 
-          {tab === 'identity' && (
-            <PublishIdentityTab
-              project={project}
-              onUpdateProject={onUpdateProject}
-              onAppendLog={appendLog}
-              notify={notify}
-            />
-          )}
+          <Suspense fallback={null}>
+            {tab === 'identity' && (
+              <PublishIdentityTab
+                project={project}
+                onUpdateProject={onUpdateProject}
+                onOpenSplashDesigner={onOpenSplashDesigner}
+                onAppendLog={appendLog}
+                notify={notify}
+              />
+            )}
 
-          {tab === 'android' && (
-            <PublishAndroidTab
-              project={project}
-              exportedDir={exportedDir}
-              includeCI={includeCI}
-              includeEAS={includeEAS}
-              exporting={exporting}
-              onSetIncludeCI={setIncludeCI}
-              onSetIncludeEAS={setIncludeEAS}
-              onRunExport={runExport}
-              onUpdateProject={onUpdateProject}
-              onSetLogs={setLogs}
-              onOpenLogs={() => setLogsOpen(true)}
-              notify={notify}
-            />
-          )}
+            {tab === 'android' && (
+              <PublishAndroidTab
+                project={project}
+                exportedDir={exportedDir}
+                includeCI={includeCI}
+                includeEAS={includeEAS}
+                exporting={exporting}
+                onSetIncludeCI={setIncludeCI}
+                onSetIncludeEAS={setIncludeEAS}
+                onRunExport={runExport}
+                onUpdateProject={onUpdateProject}
+                onSetLogs={setAndroidLogs}
+                onSetCloudLogs={setCloudLogs}
+                onOpenLogs={() => setLogsOpen(true)}
+                notify={notify}
+              />
+            )}
 
-          {tab === 'ios' && (
-            <PublishIOSCodeTab exportedDir={exportedDir} notify={notify} />
-          )}
+            {tab === 'ios' && (
+              <PublishIOSCodeTab
+                project={project}
+                exportedDir={exportedDir}
+                bridgeBusy={bridgeBusy}
+                bridgeResult={bridgeResult}
+                bridgeActive={bridgeActive}
+                bridgeFilesPresent={bridgeFilesPresent}
+                pairedPressSlug={pairedPressSlug}
+                pairedPressSiteName={pairedPressSiteName}
+                onGoConnect={onGoConnect}
+                onGenerateBridge={handleGenerateBridge}
+                onInstallBridgeLocal={handleInstallBridgeLocal}
+                notify={notify}
+              />
+            )}
+          </Suspense>
         </div>
       </div>
 
@@ -315,17 +389,17 @@ export const PublishStep: React.FC<PublishStepProps> = ({
         <div className="panel-body">
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <span className="badge badge-ok">
-              <ShieldCheck size={11} /> 0 Secrets
+              <ShieldCheck size={11} /> Keys Protected
             </span>
-            <span className="badge">Expo SDK 58</span>
+            <span className="badge">Mobile App Ready</span>
             {exportResult && <span className="badge">{exportResult.files_written.length} files</span>}
           </div>
 
-          <div className="terminal-card mono">
+          <div className="terminal-card mono" style={{ overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
             {logs.map((line, i) => (
               <div key={i} style={{ display: 'flex', gap: 6 }}>
                 <span style={{ color: '#38bdf8', flexShrink: 0 }}>$</span>
-                <span>{line}</span>
+                <span style={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{line}</span>
               </div>
 ))}
           </div>

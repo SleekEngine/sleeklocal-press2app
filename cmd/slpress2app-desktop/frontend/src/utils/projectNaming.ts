@@ -3,19 +3,21 @@ import type { AppProject } from '../types';
 export function computeMonogram(name: string): string {
   const clean = (name || '')
     .replace(/^https?:\/\//i, '')
-    .replace(/[^a-zA-Z0-9\s]+/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
     .trim();
   if (!clean) return 'AP';
   const words = clean.split(/\s+/).filter(Boolean);
   if (words.length >= 2) {
-    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+    const c1 = Array.from(words[0])[0] || '';
+    const c2 = Array.from(words[1])[0] || '';
+    return `${c1}${c2}`.toUpperCase() || 'AP';
   }
-  const single = words[0] || 'AP';
-  return single.slice(0, 2).toUpperCase();
+  const chars = Array.from(words[0] || 'AP');
+  return chars.slice(0, 2).join('').toUpperCase() || 'AP';
 }
 
 export function isRawHostAppName(name: string): boolean {
-  const s = (name || '').trim().toLowerCase();
+  const s = (name || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
   if (!s || s === 'wordpress app' || s === 'my mobile app') return true;
   if (/^(localhost|127\.\d+\.\d+\.\d+|\d{1,3}(?:\.\d{1,3}){3})(:\d+)?(\s+\d+)?$/.test(s)) {
     return true;

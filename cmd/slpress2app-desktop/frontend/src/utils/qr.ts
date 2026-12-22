@@ -1,23 +1,35 @@
-// Lightweight (<4 KB) zero-dependency ISO/IEC 18004 QR Code encoder (Byte mode, EC Level L, Versions 1-6).
-// Produces real scannable QR matrices for Expo Go LAN URLs (up to 134 UTF-8 bytes) with zero npm dependencies.
+// Lightweight zero-dependency ISO/IEC 18004 QR Code encoder (Byte mode, EC Level L, Versions 1-15).
+// Supports up to 520 UTF-8 bytes (Expo Go LAN URLs & long signed EAS artifact download URLs) with zero npm dependencies.
 
 interface VersionSpec {
   version: number;
   size: number;
   dataCodewords: number;
   ecPerBlock: number;
-  blocks: number;
+  blocks1: number;
+  dataPerBlock1: number;
+  blocks2: number;
+  dataPerBlock2: number;
   align: number[];
 }
 
-// ISO/IEC 18004 Table 9 — EC Level L specs for Versions 1..6 (handles up to 134 bytes cleanly).
+// ISO/IEC 18004 Table 9 — EC Level L specs for Versions 1..15 (up to 520 UTF-8 bytes cleanly).
 const VERSIONS: VersionSpec[] = [
-  { version: 1, size: 21, dataCodewords: 19, ecPerBlock: 7, blocks: 1, align: [] },
-  { version: 2, size: 25, dataCodewords: 34, ecPerBlock: 10, blocks: 1, align: [6, 18] },
-  { version: 3, size: 29, dataCodewords: 55, ecPerBlock: 15, blocks: 1, align: [6, 22] },
-  { version: 4, size: 33, dataCodewords: 80, ecPerBlock: 20, blocks: 1, align: [6, 26] },
-  { version: 5, size: 37, dataCodewords: 108, ecPerBlock: 26, blocks: 1, align: [6, 30] },
-  { version: 6, size: 41, dataCodewords: 136, ecPerBlock: 18, blocks: 2, align: [6, 34] }
+  { version: 1, size: 21, dataCodewords: 19, ecPerBlock: 7, blocks1: 1, dataPerBlock1: 19, blocks2: 0, dataPerBlock2: 0, align: [] },
+  { version: 2, size: 25, dataCodewords: 34, ecPerBlock: 10, blocks1: 1, dataPerBlock1: 34, blocks2: 0, dataPerBlock2: 0, align: [6, 18] },
+  { version: 3, size: 29, dataCodewords: 55, ecPerBlock: 15, blocks1: 1, dataPerBlock1: 55, blocks2: 0, dataPerBlock2: 0, align: [6, 22] },
+  { version: 4, size: 33, dataCodewords: 80, ecPerBlock: 20, blocks1: 1, dataPerBlock1: 80, blocks2: 0, dataPerBlock2: 0, align: [6, 26] },
+  { version: 5, size: 37, dataCodewords: 108, ecPerBlock: 26, blocks1: 1, dataPerBlock1: 108, blocks2: 0, dataPerBlock2: 0, align: [6, 30] },
+  { version: 6, size: 41, dataCodewords: 136, ecPerBlock: 18, blocks1: 2, dataPerBlock1: 68, blocks2: 0, dataPerBlock2: 0, align: [6, 34] },
+  { version: 7, size: 45, dataCodewords: 156, ecPerBlock: 20, blocks1: 2, dataPerBlock1: 78, blocks2: 0, dataPerBlock2: 0, align: [6, 22, 38] },
+  { version: 8, size: 49, dataCodewords: 194, ecPerBlock: 24, blocks1: 2, dataPerBlock1: 97, blocks2: 0, dataPerBlock2: 0, align: [6, 24, 42] },
+  { version: 9, size: 53, dataCodewords: 232, ecPerBlock: 30, blocks1: 2, dataPerBlock1: 116, blocks2: 0, dataPerBlock2: 0, align: [6, 26, 46] },
+  { version: 10, size: 57, dataCodewords: 274, ecPerBlock: 18, blocks1: 2, dataPerBlock1: 68, blocks2: 2, dataPerBlock2: 69, align: [6, 28, 50] },
+  { version: 11, size: 61, dataCodewords: 324, ecPerBlock: 20, blocks1: 4, dataPerBlock1: 81, blocks2: 0, dataPerBlock2: 0, align: [6, 30, 54] },
+  { version: 12, size: 65, dataCodewords: 370, ecPerBlock: 24, blocks1: 2, dataPerBlock1: 92, blocks2: 2, dataPerBlock2: 93, align: [6, 32, 58] },
+  { version: 13, size: 69, dataCodewords: 428, ecPerBlock: 26, blocks1: 4, dataPerBlock1: 107, blocks2: 0, dataPerBlock2: 0, align: [6, 34, 62] },
+  { version: 14, size: 73, dataCodewords: 461, ecPerBlock: 30, blocks1: 3, dataPerBlock1: 115, blocks2: 1, dataPerBlock2: 116, align: [6, 26, 46, 66] },
+  { version: 15, size: 77, dataCodewords: 523, ecPerBlock: 22, blocks1: 5, dataPerBlock1: 87, blocks2: 1, dataPerBlock2: 88, align: [6, 26, 48, 70] }
 ];
 
 // GF(256) exp/log tables with primitive polynomial 0x11D
@@ -67,7 +79,7 @@ function rsEncode(data: number[], ecLen: number): number[] {
   return rem;
 }
 
-function encodeFormatBits(mask: number): number {
+export function encodeFormatBits(mask: number): number {
   // EC Level L = 01 (binary)
   const data = (0b01 << 3) | (mask & 0b111);
   let rem = data << 10;
@@ -76,6 +88,16 @@ function encodeFormatBits(mask: number): number {
     if ((rem >> bit) & 1) rem ^= gen << (bit - 10);
   }
   return ((data << 10) | rem) ^ 0b101010000010010;
+}
+
+export function encodeVersionBits(version: number): number {
+  // BCH(18, 6) with generator polynomial x^12 + x^11 + x^10 + x^9 + x^8 + x^5 + x^2 + 1 (0x1F25)
+  let rem = version << 12;
+  const gen = 0x1f25;
+  for (let bit = 17; bit >= 12; bit--) {
+    if ((rem >> bit) & 1) rem ^= gen << (bit - 12);
+  }
+  return (version << 12) | rem;
 }
 
 function maskBit(mask: number, r: number, c: number): boolean {
@@ -92,18 +114,28 @@ function maskBit(mask: number, r: number, c: number): boolean {
 }
 
 export function generateQRMatrix(text: string): boolean[][] {
+  if (!text) return [];
   const bytes = Array.from(new TextEncoder().encode(text));
-  const spec = VERSIONS.find((v) => bytes.length + 2 <= v.dataCodewords) || VERSIONS[VERSIONS.length - 1];
-  const payload = bytes.slice(0, spec.dataCodewords - 2);
+  const spec = VERSIONS.find((v) => {
+    const countBits = v.version >= 10 ? 16 : 8;
+    const neededBits = 4 + countBits + bytes.length * 8;
+    return neededBits <= v.dataCodewords * 8;
+  });
+  // Never silently truncate oversized URLs (> 520 UTF-8 bytes) into broken links.
+  if (!spec) {
+    return [];
+  }
 
-  // Build bit buffer: 4-bit Byte mode (0100) + 8-bit char count + payload + terminator + padding
+  const countBits = spec.version >= 10 ? 16 : 8;
+
+  // Build bit buffer: 4-bit Byte mode (0100) + 8-bit/16-bit char count + payload + terminator + padding
   const bits: number[] = [];
   const pushBits = (val: number, len: number) => {
     for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
   };
   pushBits(0b0100, 4);
-  pushBits(payload.length, 8);
-  for (const b of payload) pushBits(b, 8);
+  pushBits(bytes.length, countBits);
+  for (const b of bytes) pushBits(b, 8);
 
   const maxBits = spec.dataCodewords * 8;
   for (let i = 0; i < 4 && bits.length < maxBits; i++) bits.push(0);
@@ -120,21 +152,36 @@ export function generateQRMatrix(text: string): boolean[][] {
     dataCW.push(padBytes[p % 2]);
   }
 
-  // Split into blocks, compute RS EC codewords, and interleave
-  const blockSize = Math.floor(spec.dataCodewords / spec.blocks);
+  // Split into Group 1 + Group 2 RS blocks, compute EC codewords, and interleave per ISO/IEC 18004
   const dataBlocks: number[][] = [];
   const ecBlocks: number[][] = [];
-  for (let b = 0; b < spec.blocks; b++) {
-    const slice = dataCW.slice(b * blockSize, (b + 1) * blockSize);
+  let offset = 0;
+  for (let b = 0; b < spec.blocks1; b++) {
+    const slice = dataCW.slice(offset, offset + spec.dataPerBlock1);
+    offset += spec.dataPerBlock1;
     dataBlocks.push(slice);
     ecBlocks.push(rsEncode(slice, spec.ecPerBlock));
   }
+  for (let b = 0; b < spec.blocks2; b++) {
+    const slice = dataCW.slice(offset, offset + spec.dataPerBlock2);
+    offset += spec.dataPerBlock2;
+    dataBlocks.push(slice);
+    ecBlocks.push(rsEncode(slice, spec.ecPerBlock));
+  }
+
+  const maxDataLen = Math.max(spec.dataPerBlock1, spec.dataPerBlock2);
   const allCodewords: number[] = [];
-  for (let i = 0; i < blockSize; i++) {
-    for (let b = 0; b < spec.blocks; b++) allCodewords.push(dataBlocks[b][i]);
+  for (let i = 0; i < maxDataLen; i++) {
+    for (let b = 0; b < dataBlocks.length; b++) {
+      if (i < dataBlocks[b].length) {
+        allCodewords.push(dataBlocks[b][i]);
+      }
+    }
   }
   for (let i = 0; i < spec.ecPerBlock; i++) {
-    for (let b = 0; b < spec.blocks; b++) allCodewords.push(ecBlocks[b][i]);
+    for (let b = 0; b < ecBlocks.length; b++) {
+      allCodewords.push(ecBlocks[b][i]);
+    }
   }
 
   // Initialize module & reserved function grids
@@ -172,10 +219,14 @@ export function generateQRMatrix(text: string): boolean[][] {
     setFunc(i, 6, i % 2 === 0);
   }
 
-  // Alignment patterns (Version 2+)
+  // Alignment patterns (Version 2+, skipping only the 3 finder corners)
   for (const ar of spec.align) {
     for (const ac of spec.align) {
-      if (isFunc[ar][ac]) continue;
+      const isFinderCorner =
+        (ar <= 8 && ac <= 8) ||
+        (ar <= 8 && ac >= n - 9) ||
+        (ar >= n - 9 && ac <= 8);
+      if (isFinderCorner) continue;
       for (let dr = -2; dr <= 2; dr++) {
         for (let dc = -2; dc <= 2; dc++) {
           const onEdge = Math.max(Math.abs(dr), Math.abs(dc)) === 2;
@@ -197,6 +248,18 @@ export function generateQRMatrix(text: string): boolean[][] {
     setFunc(n - 1 - i, 8, false);
   }
   setFunc(n - 8, 8, true);
+
+  // Version information strips (18-bit BCH(18,6)) for Versions 7..15
+  if (spec.version >= 7) {
+    const verBits = encodeVersionBits(spec.version);
+    for (let i = 0; i < 18; i++) {
+      const bit = ((verBits >> i) & 1) === 1;
+      const a = Math.floor(i / 3);
+      const b = n - 11 + (i % 3);
+      setFunc(a, b, bit);
+      setFunc(b, a, bit);
+    }
+  }
 
   // Place data bits in classic 2-column upward/downward zigzag
   let bitIdx = 0;
@@ -222,25 +285,25 @@ export function generateQRMatrix(text: string): boolean[][] {
   // Pick mask 0..7 with lowest run/balance penalty
   let bestGrid = base;
   let bestScore = Number.POSITIVE_INFINITY;
+  const fmtCoordsA: Array<[number, number]> = [
+    [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 7], [8, 8],
+    [7, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8]
+  ];
   for (let mask = 0; mask < 8; mask++) {
     const g = base.map((row, r) => row.map((v, c) => (isFunc[r][c] ? v : v !== maskBit(mask, r, c))));
     const fmt = encodeFormatBits(mask);
-    // Write 15-bit format info around finders
-    const fmtCoordsA: Array<[number, number]> = [
-      [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 7], [8, 8],
-      [7, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8]
-    ];
+    // Write 15-bit format info around finders (ISO/IEC 18004 Figure 25 Copy A & Copy B)
     for (let i = 0; i < 15; i++) {
       const bit = ((fmt >> (14 - i)) & 1) === 1;
       const [r, c] = fmtCoordsA[i];
       g[r][c] = bit;
-      if (i < 8) {
-        g[8][n - 1 - i] = bit;
+      if (i < 7) {
+        g[n - 1 - i][8] = bit;
       } else {
-        g[n - 15 + i][8] = bit;
+        g[8][n - 15 + i] = bit;
       }
     }
-    // Simple penalty score (adjacent runs + dark balance)
+    // Penalty score (row/col runs + dark balance)
     let score = 0;
     let dark = 0;
     for (let r = 0; r < n; r++) {
@@ -248,6 +311,18 @@ export function generateQRMatrix(text: string): boolean[][] {
       for (let c = 0; c < n; c++) {
         if (g[r][c]) dark++;
         if (c > 0 && g[r][c] === g[r][c - 1]) {
+          run++;
+          if (run === 5) score += 3;
+          else if (run > 5) score += 1;
+        } else {
+          run = 1;
+        }
+      }
+    }
+    for (let c = 0; c < n; c++) {
+      let run = 1;
+      for (let r = 1; r < n; r++) {
+        if (g[r][c] === g[r - 1][c]) {
           run++;
           if (run === 5) score += 3;
           else if (run > 5) score += 1;

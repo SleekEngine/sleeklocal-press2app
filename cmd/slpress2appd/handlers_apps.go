@@ -13,6 +13,13 @@ import (
 	"github.com/SleekEngine/sleeklocal-press2app/internal/project"
 )
 
+func decodeRPCParams(raw json.RawMessage, dst any) error {
+	if err := json.Unmarshal(raw, dst); err != nil {
+		return ipc.NewError(ipc.CodeInvalidArgument, "Could not read app data. Please refresh and try again.", "", false)
+	}
+	return nil
+}
+
 func (s *daemonServer) handleAppRPC(ctx context.Context, callerPID uint32, req ipc.RPCRequest) (any, error) {
 	switch req.Op {
 	case ipc.OpAppList:
@@ -50,8 +57,8 @@ func (s *daemonServer) handleAppRPC(ctx context.Context, callerPID uint32, req i
 
 	case ipc.OpAppSave:
 		var proj project.AppProject
-		if err := json.Unmarshal(req.Params, &proj); err != nil {
-			return nil, ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Invalid app payload: %v", err), "", false)
+		if err := decodeRPCParams(req.Params, &proj); err != nil {
+			return nil, err
 		}
 		saved, err := s.projects.SaveFromStudio(proj, s.callerIsUntrustedForLock(callerPID))
 		if err != nil {
@@ -66,18 +73,9 @@ func (s *daemonServer) handleAppRPC(ctx context.Context, callerPID uint32, req i
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, err
 		}
-		// Block deleting an AI-Locked app from non-Studio callers (CLI/MCP/external processes).
-		if proj, loadErr := s.projects.Load(p.Slug); loadErr == nil && proj.Locked {
-			if s.callerIsUntrustedForLock(callerPID) {
-				return nil, ipc.NewError(
-					ipc.CodeProtectedAppBlocked,
-					fmt.Sprintf("App %q is AI-Locked and cannot be deleted outside Press2App Studio.", p.Slug),
-					"Unlock and delete the app inside SleekLocal Press2App Studio.",
-					false,
-				)
-			}
-		}
-		if err := s.projects.Delete(p.Slug); err != nil {
+		unlockSync := s.lockSlugSync(p.Slug)
+		defer unlockSync()
+		if err := s.projects.Delete(p.Slug, s.callerIsUntrustedForLock(callerPID)); err != nil {
 			return nil, err
 		}
 		if err := s.store.DeleteApp(ctx, p.Slug); err != nil {
@@ -103,15 +101,7 @@ func (s *daemonServer) handleAppRPC(ctx context.Context, callerPID uint32, req i
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, err
 		}
-		if proj, loadErr := s.projects.Load(p.Slug); loadErr == nil && proj.Locked && s.callerIsUntrustedForLock(callerPID) {
-			return nil, ipc.NewError(
-				ipc.CodeProtectedAppBlocked,
-				fmt.Sprintf("App %q is locked; metadata cannot be changed outside Press2App Studio.", p.Slug),
-				"Unlock the app inside SleekLocal Press2App Studio.",
-				false,
-			)
-		}
-		proj, err := s.projects.UpdateMeta(p)
+		proj, err := s.projects.UpdateMeta(p, s.callerIsUntrustedForLock(callerPID))
 		if err != nil {
 			return nil, err
 		}
@@ -129,8 +119,8 @@ func (s *daemonServer) handleAppRPC(ctx context.Context, callerPID uint32, req i
 			if !(s.callerIsTrustedCLI(callerPID) && p.CLIUserConfirmed) {
 				return nil, ipc.NewError(
 					ipc.CodeProtectedAppBlocked,
-					"External processes and AI/MCP clients cannot unlock a locked app.",
-					"Unlock this app manually inside SleekLocal Press2App Studio (Design -> Inspector -> Screen Lock).",
+					"External tools and AI assistants cannot unlock a protected app.",
+					"Unlock this app inside SleekLocal Press2App Studio (Design → Inspector → App Protection).",
 					false,
 				)
 			}
@@ -182,8 +172,8 @@ func (s *daemonServer) handleAppRPC(ctx context.Context, callerPID uint32, req i
 		if !p.Locked && s.callerIsUntrustedForLock(callerPID) {
 			return nil, ipc.NewError(
 				ipc.CodeProtectedScreenBlocked,
-				"External processes and AI/MCP clients cannot unlock a protected screen.",
-				"Unlock the screen inside Press2App Studio.",
+				"External tools and AI assistants cannot unlock a protected page.",
+				"Unlock the page inside Press2App Studio.",
 				false,
 			)
 		}
@@ -274,6 +264,54 @@ func (s *daemonServer) handleAppRPC(ctx context.Context, callerPID uint32, req i
 		s.preview.ScheduleHotSync(proj.Slug)
 		return proj, nil
 
+	case ipc.OpPresetApply:
+		var p ipc.PresetApplyParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		if s.callerIsUntrustedForLock(callerPID) {
+			p.FromAgent = true
+		}
+		proj, err := s.projects.ApplySectionPreset(p)
+		if err != nil {
+			return nil, err
+		}
+		_ = s.upsertProjectSummary(ctx, proj)
+		s.preview.ScheduleHotSync(proj.Slug)
+		return proj, nil
+
+	case ipc.OpTabsUpdate:
+		var p ipc.TabsUpdateParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		if s.callerIsUntrustedForLock(callerPID) {
+			p.FromAgent = true
+		}
+		proj, err := s.projects.UpdateBottomTabs(p)
+		if err != nil {
+			return nil, err
+		}
+		_ = s.upsertProjectSummary(ctx, proj)
+		s.preview.ScheduleHotSync(proj.Slug)
+		return proj, nil
+
+	case ipc.OpSystemScreensUpdate:
+		var p ipc.SystemScreensUpdateParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		if s.callerIsUntrustedForLock(callerPID) {
+			p.FromAgent = true
+		}
+		proj, err := s.projects.UpdateSystemScreens(p)
+		if err != nil {
+			return nil, err
+		}
+		_ = s.upsertProjectSummary(ctx, proj)
+		s.preview.ScheduleHotSync(proj.Slug)
+		return proj, nil
+
 	case ipc.OpSnapshotList:
 		var p ipc.AppSlugParams
 		if err := json.Unmarshal(req.Params, &p); err != nil {
@@ -314,20 +352,10 @@ func (s *daemonServer) handleAppRPC(ctx context.Context, callerPID uint32, req i
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, err
 		}
-		// Block deleting snapshots of a locked app from non-Studio callers.
-		if proj, loadErr := s.projects.Load(p.Slug); loadErr == nil && proj.Locked {
-			if s.callerIsUntrustedForLock(callerPID) {
-				return nil, ipc.NewError(
-					ipc.CodeProtectedAppBlocked,
-					fmt.Sprintf("App %q is locked; snapshots cannot be deleted outside Press2App Studio.", p.Slug),
-					"Manage snapshots inside SleekLocal Press2App Studio.",
-					false,
-				)
-			}
-		}
-		if err := s.projects.DeleteSnapshot(p.Slug, p.SnapshotID); err != nil {
+		if err := s.projects.DeleteSnapshot(p.Slug, p.SnapshotID, s.callerIsUntrustedForLock(callerPID)); err != nil {
 			return nil, err
 		}
+		_ = s.store.DeleteSnapshot(ctx, p.Slug, p.SnapshotID)
 		_ = s.store.RecordAudit(ctx, "studio", "snapshot.delete", p.Slug, p.SnapshotID)
 		return map[string]any{"deleted": p.SnapshotID}, nil
 
@@ -353,19 +381,12 @@ func (s *daemonServer) handleAppRPC(ctx context.Context, callerPID uint32, req i
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, err
 		}
-		if proj, loadErr := s.projects.Load(p.Slug); loadErr == nil && proj.Locked && s.callerIsUntrustedForLock(callerPID) {
-			return nil, ipc.NewError(
-				ipc.CodeProtectedAppBlocked,
-				fmt.Sprintf("App %q is locked; app icon cannot be changed outside Press2App Studio.", p.Slug),
-				"Unlock the app inside SleekLocal Press2App Studio.",
-				false,
-			)
-		}
-		info, err := s.projects.SetCustomIcon(p.Slug, p.SourcePath)
+		info, err := s.projects.SetCustomIcon(p.Slug, p.SourcePath, s.callerIsUntrustedForLock(callerPID))
 		if err != nil {
 			return nil, err
 		}
 		_ = s.store.RecordAudit(ctx, "studio", "app.icon.set", p.Slug, fmt.Sprintf("%dx%d", info.Width, info.Height))
+		s.preview.ScheduleHotSync(p.Slug)
 		go func() {
 			runtime.GC()
 			debug.FreeOSMemory()
@@ -384,18 +405,42 @@ func (s *daemonServer) handleAppRPC(ctx context.Context, callerPID uint32, req i
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, err
 		}
-		if proj, loadErr := s.projects.Load(p.Slug); loadErr == nil && proj.Locked && s.callerIsUntrustedForLock(callerPID) {
-			return nil, ipc.NewError(
-				ipc.CodeProtectedAppBlocked,
-				fmt.Sprintf("App %q is locked; app icon cannot be cleared outside Press2App Studio.", p.Slug),
-				"Unlock the app inside SleekLocal Press2App Studio.",
-				false,
-			)
-		}
-		if err := s.projects.ClearCustomIcon(p.Slug); err != nil {
+		if err := s.projects.ClearCustomIcon(p.Slug, s.callerIsUntrustedForLock(callerPID)); err != nil {
 			return nil, err
 		}
+		s.preview.ScheduleHotSync(p.Slug)
 		return project.CustomIconInfo{Configured: false}, nil
+
+	case ipc.OpAppMediaImport:
+		var p ipc.AppMediaImportParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		item, err := s.projects.ImportProjectMedia(p.Slug, p.SourcePath, s.callerIsUntrustedForLock(callerPID))
+		if err != nil {
+			return nil, err
+		}
+		_ = s.store.RecordAudit(ctx, "studio", "app.media.import", p.Slug, item.Filename)
+		s.preview.ScheduleHotSync(p.Slug)
+		return item, nil
+
+	case ipc.OpAppMediaList:
+		var p ipc.AppSlugParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		return s.projects.ListProjectMedia(p.Slug)
+
+	case ipc.OpAppMediaDelete:
+		var p ipc.AppMediaDeleteParams
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		if err := s.projects.DeleteProjectMedia(p.Slug, p.Filename, s.callerIsUntrustedForLock(callerPID)); err != nil {
+			return nil, err
+		}
+		s.preview.ScheduleHotSync(p.Slug)
+		return map[string]any{"deleted": p.Filename}, nil
 
 	case ipc.OpAppScreenshot:
 		var p ipc.AppScreenshotParams

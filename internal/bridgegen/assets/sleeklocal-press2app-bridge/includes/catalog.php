@@ -4,6 +4,32 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
+ * Normalize weak ETags (W/"..." -> "...") and support comma-separated If-None-Match lists
+ * so Cloudflare and Nginx proxy rewrites still trigger 304 Not Modified.
+ */
+function sleek_p2a_etag_matches( $if_none_header, $etag ) {
+	$raw = trim( (string) $if_none_header );
+	if ( '' === $raw || '' === $etag ) {
+		return false;
+	}
+	$normalize = static function ( $tag ) {
+		$t = trim( (string) $tag );
+		if ( 0 === stripos( $t, 'W/' ) ) {
+			$t = trim( substr( $t, 2 ) );
+		}
+		return $t;
+	};
+	$target = $normalize( $etag );
+	foreach ( explode( ',', $raw ) as $part ) {
+		$cand = $normalize( $part );
+		if ( '*' === $cand || ( '' !== $cand && hash_equals( $target, $cand ) ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
  * GET /wp-json/sleek/v1/bootstrap (ETag + 304 Not Modified)
  */
 function sleek_p2a_route_bootstrap( WP_REST_Request $request ) {
@@ -39,7 +65,7 @@ function sleek_p2a_route_bootstrap( WP_REST_Request $request ) {
 	$etag    = '"' . hash( 'sha256', wp_json_encode( $payload ) ) . '"';
 	$if_none = trim( (string) $request->get_header( 'if-none-match' ) );
 
-	if ( '' !== $if_none && $if_none === $etag ) {
+	if ( sleek_p2a_etag_matches( $if_none, $etag ) ) {
 		$not_mod = new WP_REST_Response( null, 304 );
 		$not_mod->header( 'ETag', $etag );
 		$not_mod->header( 'Cache-Control', 'public, max-age=60, must-revalidate' );
@@ -133,8 +159,9 @@ function sleek_p2a_route_account_orders( WP_REST_Request $request ) {
 			'status_label'     => function_exists( 'wc_get_order_status_name' ) ? sleek_p2a_decode_label( wc_get_order_status_name( $st ) ) : ucfirst( $st ),
 			'date_created'     => $date_obj ? $date_obj->date( 'c' ) : '',
 			'total'            => (string) $order->get_total(),
-			'currency'         => $currency,
-			'currency_symbol'  => function_exists( 'get_woocommerce_currency_symbol' ) ? sleek_p2a_decode_label( get_woocommerce_currency_symbol( $currency ) ) : '$',
+			'currency'            => $currency,
+			'currency_symbol'     => function_exists( 'get_woocommerce_currency_symbol' ) ? sleek_p2a_decode_label( get_woocommerce_currency_symbol( $currency ) ) : '$',
+			'currency_minor_unit' => function_exists( 'wc_get_price_decimals' ) ? (int) wc_get_price_decimals() : 2,
 			'item_count'       => (int) $order->get_item_count(),
 			'first_item_name'  => $first_name,
 			'first_item_image' => $first_image,
@@ -241,6 +268,7 @@ function sleek_p2a_route_account_order_detail( WP_REST_Request $request ) {
 		'date_created'         => $date_obj ? $date_obj->date( 'c' ) : '',
 		'currency'             => $currency,
 		'currency_symbol'      => function_exists( 'get_woocommerce_currency_symbol' ) ? sleek_p2a_decode_label( get_woocommerce_currency_symbol( $currency ) ) : '$',
+		'currency_minor_unit'  => function_exists( 'wc_get_price_decimals' ) ? (int) wc_get_price_decimals() : 2,
 		'subtotal'             => (string) $order->get_subtotal(),
 		'discount_total'       => (string) $order->get_discount_total(),
 		'shipping_total'       => (string) $order->get_shipping_total(),
@@ -330,11 +358,11 @@ function sleek_p2a_route_product_variations( WP_REST_Request $request ) {
 	}
 	$product_id = absint( $request['id'] );
 	$post       = get_post( $product_id );
-	if ( ! $post || 'product' !== $post->post_type || 'publish' !== $post->post_status ) {
+	if ( ! $post || 'product' !== $post->post_type || 'publish' !== $post->post_status || post_password_required( $product_id ) ) {
 		return new WP_Error( 'sleek_product_not_found', 'Product not found.', array( 'status' => 404 ) );
 	}
 	$product = wc_get_product( $product_id );
-	if ( ! $product ) {
+	if ( ! $product || ! $product->is_visible() ) {
 		return new WP_Error( 'sleek_product_not_found', 'Product not found.', array( 'status' => 404 ) );
 	}
 
@@ -439,7 +467,8 @@ function sleek_p2a_route_product_variations( WP_REST_Request $request ) {
 				'regular_price'      => (string) $variation->get_regular_price(),
 				'sale_price'         => (string) $variation->get_sale_price(),
 				'on_sale'            => (bool) $variation->is_on_sale(),
-				'currency_symbol'    => $currency_symbol,
+				'currency_symbol'     => $currency_symbol,
+				'currency_minor_unit' => function_exists( 'wc_get_price_decimals' ) ? (int) wc_get_price_decimals() : 2,
 				'sku'                => (string) $variation->get_sku(),
 				'image'              => $var_image,
 				'stock_status'       => $stock_status,

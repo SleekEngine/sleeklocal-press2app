@@ -1,23 +1,48 @@
 import React from 'react';
 import {
+  Bell,
   Bookmark,
-  Check,
+  ChevronRight,
   Fingerprint,
   Flag,
   Headphones,
   Heart,
+  LifeBuoy,
+  Package,
   Pause,
   Play,
   RotateCcw,
   ScanBarcode,
   Search,
+  ShieldCheck,
   Star,
-  Trash2,
+  Truck,
   User
 } from 'lucide-react';
-import type { Block } from '../../types';
-import { ProductArtwork, resolveEditorialPhoto } from '../StudioArt';
+import type { Block, ProductItem } from '../../types';
+import { ProductArtwork, resolveEditorialPhoto } from '../../utils/studioPhotos';
+import { buildAccentFill } from '../../utils/themeColor';
 import type { PhoneBlockRenderContext } from './phoneTypes';
+
+function resolveSmartVariants(prod: ProductItem, starterKit: string): { label: string; options: string[] } {
+  const sig = `${prod.name} ${prod.category}`.toLowerCase();
+  if (sig.includes('sneaker') || sig.includes('shoe') || sig.includes('runner') || sig.includes('footwear')) {
+    return { label: 'Shoe Size', options: ['US 8', 'US 9', 'US 10', 'US 11'] };
+  }
+  if (sig.includes('tote') || sig.includes('bag') || sig.includes('sling') || sig.includes('pack')) {
+    return { label: 'Color', options: ['Coral', 'Sand', 'Graphite'] };
+  }
+  if (starterKit === 'boutique-fashion' || sig.includes('trench') || sig.includes('sweater') || sig.includes('trouser') || sig.includes('shirt') || sig.includes('jacket') || sig.includes('fashion')) {
+    return { label: 'Size', options: ['S', 'M', 'L', 'XL'] };
+  }
+  if (starterKit === 'restaurant-cafe' || sig.includes('pizza') || sig.includes('coffee') || sig.includes('espresso') || sig.includes('bowl') || sig.includes('flatbread')) {
+    return { label: 'Portion', options: ['Regular', 'Large', 'Share Size'] };
+  }
+  if (starterKit === 'grocery-quick-add' || sig.includes('avocado') || sig.includes('egg') || sig.includes('sourdough') || sig.includes('olive')) {
+    return { label: 'Pack Size', options: ['Single', '2-Pack', 'Family'] };
+  }
+  return { label: 'Finish', options: ['Titanium', 'Midnight', 'Silver'] };
+}
 
 export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): React.ReactNode | undefined {
   const {
@@ -69,15 +94,25 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
     onSelectScreen,
     notify
   } = ctx;
-  const accent = block.accent || primary;
+  const fill = buildAccentFill(project.theme, phoneDark, block.accent);
+  const accent = fill.solidHex;
+  const blockAccentBg = fill.background;
+  const blockAccentInk = fill.ink;
   const props = (block.props || {}) as Record<string, unknown>;
   switch (block.type) {
       case 'product_detail': {
         const prod = previewData.products.find((p) => p.id === activeProductId) || previewData.products[0];
-        if (!prod) return null;
+        if (!prod) {
+          return (
+            <div style={{ textAlign: 'center', padding: '24px 14px', background: cardBg, border: `1px solid ${borderCol}`, borderRadius: radiusPx, fontSize: 11.5, color: mutedText }}>
+              No product selected yet. Connect WooCommerce or pick a Commerce starter kit to preview product details.
+            </div>
+          );
+        }
         const isFav = Boolean(wishlisted[prod.id]);
-        const variants = project.starter_kit === 'boutique-fashion' ? ['S', 'M', 'L', 'XL']: ['Obsidian', 'Silver', 'Sand'];
-        const currentVar = variants.includes(selectedVariant) ? selectedVariant: variants[0];
+        const smartVar = resolveSmartVariants(prod, project.starter_kit);
+        const variants = smartVar.options;
+        const currentVar = variants.includes(selectedVariant) ? selectedVariant : variants[0];
         const histogram = [
           { star: 5, pct: 78 },
           { star: 4, pct: 15 },
@@ -95,6 +130,7 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
 )}
               <button
                 onClick={(e) => {
+                  if (!playMode) return;
                   e.stopPropagation();
                   setWishlisted((prev) => ({...prev, [prod.id]: !prev[prod.id] }));
                   notify(isFav ? `Removed ${prod.name} from wishlist.`: `Saved ${prod.name} to wishlist.`);
@@ -132,10 +168,10 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
 )}
             </div>
 
-            {/* Interactive Variant Attribute Chips */}
+            {/* Category-Matched Variant Attribute Chips */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <span style={{ fontSize: 10, fontWeight: 600, color: mutedText }}>
-                {project.starter_kit === 'boutique-fashion' ? 'Size': 'Finish'}: <strong style={{ color: 'inherit' }}>{currentVar}</strong>
+                {smartVar.label}: <strong style={{ color: 'inherit' }}>{currentVar}</strong>
               </span>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {variants.map((v) => {
@@ -144,6 +180,7 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
                     <button
                       key={v}
                       onClick={(e) => {
+                        if (!playMode) return;
                         e.stopPropagation();
                         setSelectedVariant(v);
                       }}
@@ -166,6 +203,28 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
             </div>
 
             <p style={{ fontSize: 11.5, color: mutedText, lineHeight: 1.5 }}>{prod.short_desc}</p>
+
+            {/* Delivery & Protection Trust Row */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 6,
+                background: cardBg,
+                border: `1px solid ${borderCol}`,
+                borderRadius: Math.max(8, radiusPx - 2),
+                padding: '7px 9px',
+                fontSize: 9.5,
+                color: mutedText
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600 }}>
+                <Truck size={11} color={accent} /> Fast Delivery
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600 }}>
+                <ShieldCheck size={11} color={accent} /> Easy 30-Day Returns
+              </span>
+            </div>
 
             {/* Rating Breakdown Histogram (5★ – 1★) */}
             <div
@@ -200,8 +259,8 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
               }}
               style={{
                 border: 'none',
-                background: accent,
-                color: '#fff',
+                background: blockAccentBg,
+                color: blockAccentInk,
                 padding: '10px 14px',
                 borderRadius: radiusPx,
                 fontWeight: 600,
@@ -217,7 +276,27 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
 
       case 'post_detail': {
         const post = previewData.posts.find((p) => p.id === activePostId) || previewData.posts[0];
-        if (!post) return null;
+        if (!post) {
+          return (
+            <div
+              style={{
+                background: cardBg,
+                border: `1px solid ${borderCol}`,
+                borderRadius: radiusPx,
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5
+              }}
+            >
+              <div style={{ fontSize: 10, fontWeight: 700, color: accent, textTransform: 'uppercase' }}>Article Reader</div>
+              <div style={{ fontWeight: 700, fontSize: 14, fontFamily: headingFont }}>No articles loaded yet</div>
+              <div style={{ fontSize: 11, color: mutedText, lineHeight: 1.45 }}>
+                Connect your WordPress site or publish a post to preview the full article layout here.
+              </div>
+            </div>
+          );
+        }
         const ttsEnabled = Boolean(props.enable_tts ?? project.publish.enable_tts);
         const leadImg = post.image || resolveEditorialPhoto(project.starter_kit);
         return (
@@ -227,6 +306,7 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
               <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 <button
                   onClick={(e) => {
+                    if (!playMode) return;
                     e.stopPropagation();
                     setReaderScale((s) => Math.max(0.85, Number((s - 0.1).toFixed(2))));
                   }}
@@ -245,6 +325,7 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
                 </button>
                 <button
                   onClick={(e) => {
+                    if (!playMode) return;
                     e.stopPropagation();
                     setReaderScale((s) => Math.min(1.25, Number((s + 0.1).toFixed(2))));
                   }}
@@ -274,7 +355,7 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
             {/* Optional Frosted "Listen to Article" TTS Mini-Player Pill */}
             {ttsEnabled && (
               <div
-                onClick={(e) => e.stopPropagation()}
+                onClick={(e) => { if (playMode) e.stopPropagation(); }}
                 style={{
                   borderRadius: 999,
                   padding: '6px 10px',
@@ -292,8 +373,8 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
                     height: 24,
                     borderRadius: 999,
                     border: 'none',
-                    background: accent,
-                    color: '#fff',
+                    background: blockAccentBg,
+                    color: blockAccentInk,
                     display: 'grid',
                     placeItems: 'center',
                     cursor: 'pointer',
@@ -307,7 +388,7 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
                     <Headphones size={10} color={accent} />
                     <span>{ttsPlaying ? 'Playing Article Audio...': 'Listen to Article'}</span>
                   </div>
-                  <div style={{ fontSize: 9, color: mutedText }}>3,000-char chunked TTS · Offline ready</div>
+                  <div style={{ fontSize: 9, color: mutedText }}>Audio narration · Offline ready</div>
                 </div>
                 <button
                   onClick={() => setTtsSpeed((s) => (s === 1.0 ? 1.25: s === 1.25 ? 1.5: 1.0))}
@@ -353,8 +434,8 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
               “Native typography, cached featured images, and thumb-first navigation turn casual blog visitors into daily readers.”
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: Math.round(11 * readerScale), color: mutedText }}>
-              <span>• Zero N+1 media calls via selective _embed</span>
-              <span>• Cached locally for flights and commutes</span>
+              <span>• Crisp mobile typography with instant reading controls</span>
+              <span>• Saved automatically for offline flights and commutes</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTop: `1px solid ${borderCol}` }}>
               <span style={{ fontSize: 9.5, color: mutedText, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -370,12 +451,23 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
 
       case 'search_bar': {
         const barcodeEnabled = Boolean(props.enable_barcode ?? project.publish.enable_barcode);
+        const searchPostsMode = (block.data_binding || '').startsWith('wp:') || previewData.products.length === 0;
+        const derivedRecents =
+          previewData.categories.length > 0
+            ? previewData.categories.slice(0, 3).map((c) => c.name)
+            : searchPostsMode
+              ? ['Latest', 'Guides', 'Featured']
+              : ['Sneakers', 'Audio', 'Watches'];
         const recents = Array.isArray(props.recent_searches)
           ? (props.recent_searches as string[])
-: ['Keyboard', 'Headphones', 'Pour-Over'];
-        const matches = previewData.products.filter(
-          (p) => !searchQuery.trim() || p.name.toLowerCase().includes(searchQuery.toLowerCase())
-);
+          : derivedRecents;
+        const q = searchQuery.trim().toLowerCase();
+        const productMatches = searchPostsMode
+          ? []
+          : previewData.products.filter((p) => !q || p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q));
+        const postMatches = searchPostsMode
+          ? previewData.posts.filter((p) => !q || p.title.toLowerCase().includes(q) || p.category.toLowerCase().includes(q))
+          : [];
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div
@@ -392,18 +484,19 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
               <Search size={13} color={mutedText} />
               <input
                 style={{ border: 'none', background: 'transparent', color: 'inherit', fontSize: 11.5, width: '100%', outline: 'none' }}
-                placeholder={block.title}
+                placeholder={(typeof props.placeholder === 'string' && props.placeholder.trim()) || block.title}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                onClick={(e) => e.stopPropagation()}
+                onClick={(e) => { if (playMode) e.stopPropagation(); }}
               />
               {barcodeEnabled && (
                 <button
                   onClick={(e) => {
+                    if (!playMode) return;
                     e.stopPropagation();
-                    notify('SKU Barcode lookup calls GET /wp-json/sleek/v1/barcode/{sku}.');
+                    notify('Opens the phone camera to scan a product barcode and jump to its page.');
                   }}
-                  title="Scan product barcode / SKU"
+                  title="Scan product barcode"
                   style={{
                     border: 'none',
                     background: `${accent}1a`,
@@ -419,18 +512,19 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
                   }}
                 >
                   <ScanBarcode size={12} />
-                  <span>SKU</span>
+                  <span>Scan</span>
                 </button>
 )}
             </div>
 
             {/* Recent Search Chips */}
             <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
-              <span style={{ fontSize: 9.5, color: mutedText }}>Recent:</span>
+              <span style={{ fontSize: 9.5, color: mutedText }}>Popular:</span>
               {recents.map((term) => (
                 <button
                   key={term}
                   onClick={(e) => {
+                    if (!playMode) return;
                     e.stopPropagation();
                     setSearchQuery(term);
                   }}
@@ -449,23 +543,75 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
 ))}
             </div>
 
-            {matches.slice(0, 3).map((m) => (
-              <div
-                key={m.id}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 9,
-                  background: cardBg,
-                  border: `1px solid ${borderCol}`,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 11.5
-                }}
-              >
-                <span style={{ fontWeight: 600 }}>{m.name}</span>
-                <span style={{ color: accent, fontWeight: 700 }}>{m.price}</span>
+            {searchPostsMode ? (
+              postMatches.length > 0 ? (
+                postMatches.slice(0, 4).map((post) => (
+                  <button
+                    key={post.id}
+                    type="button"
+                    onClick={(e) => {
+                      if (playMode) {
+                        e.stopPropagation();
+                        setActivePostId(post.id);
+                        onSelectScreen('post_detail');
+                      }
+                    }}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 9,
+                      background: cardBg,
+                      border: `1px solid ${borderCol}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 2,
+                      textAlign: 'left',
+                      color: 'inherit',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <span style={{ fontSize: 9.5, fontWeight: 700, color: accent }}>{post.category} · {post.read_time}</span>
+                    <span style={{ fontWeight: 600, fontSize: 11.5 }}>{post.title}</span>
+                  </button>
+                ))
+              ) : (
+                <div style={{ fontSize: 11, color: mutedText, padding: '10px 4px', textAlign: 'center' }}>
+                  No matching articles for “{searchQuery}”.
+                </div>
+              )
+            ) : productMatches.length > 0 ? (
+              productMatches.slice(0, 4).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={(e) => {
+                    if (playMode) {
+                      e.stopPropagation();
+                      setActiveProductId(m.id);
+                      onSelectScreen('product_detail');
+                    }
+                  }}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 9,
+                    background: cardBg,
+                    border: `1px solid ${borderCol}`,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    fontSize: 11.5,
+                    color: 'inherit',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <span style={{ fontWeight: 600 }}>{m.name}</span>
+                  <span style={{ color: accent, fontWeight: 700 }}>{m.price}</span>
+                </button>
+              ))
+            ) : (
+              <div style={{ fontSize: 11, color: mutedText, padding: '10px 4px', textAlign: 'center' }}>
+                No matching products for “{searchQuery}”.
               </div>
-))}
+            )}
           </div>
 );
       }
@@ -473,8 +619,23 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
       case 'profile_card': {
         const bioEnabled = Boolean(props.enable_biometric ?? project.publish.enable_biometric);
         const firstProd = previewData.products[0];
+        const isCommerceApp = Boolean(firstProd || ['modern-shop', 'boutique-fashion', 'grocery-quick-add', 'restaurant-cafe'].includes(project.starter_kit));
+        const quickTiles = isCommerceApp
+          ? [
+              { label: 'Orders', sub: '2 active', icon: <Package size={13} color={accent} /> },
+              { label: 'Wishlist', sub: `${Object.values(wishlisted).filter(Boolean).length || 3} saved`, icon: <Heart size={13} color={accent} /> },
+              { label: 'Saved', sub: '4 reads', icon: <Bookmark size={13} color={accent} /> },
+              { label: 'Support', sub: 'Live help', icon: <LifeBuoy size={13} color={accent} /> }
+            ]
+          : [
+              { label: 'Saved', sub: '4 items', icon: <Bookmark size={13} color={accent} /> },
+              { label: 'Alerts', sub: 'Enabled', icon: <Bell size={13} color={accent} /> },
+              { label: 'Audio', sub: 'Ready', icon: <Headphones size={13} color={accent} /> },
+              { label: 'Support', sub: 'Contact us', icon: <LifeBuoy size={13} color={accent} /> }
+            ];
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+            {/* Friendly Member Header (Zero Developer Jargon!) */}
             <div
               style={{
                 background: cardBg,
@@ -488,25 +649,66 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
             >
               <div
                 style={{
-                  width: 36,
-                  height: 36,
+                  width: 38,
+                  height: 38,
                   borderRadius: 999,
-                  background: `${accent}20`,
-                  color: accent,
+                  background: blockAccentBg,
+                  color: blockAccentInk,
                   display: 'grid',
                   placeItems: 'center',
+                  fontWeight: 700,
+                  fontSize: 13,
                   flexShrink: 0
                 }}
               >
-                <User size={17} />
+                AR
               </div>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 12.5 }}>{block.title}</div>
-                <div style={{ fontSize: 10, color: mutedText }}>Hardware Keychain / Keystore JWT</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 12.5 }}>Alex Rivera</div>
+                <div style={{ fontSize: 10, color: mutedText, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  alex@{(project.slug || 'member').replace(/[^a-z0-9]/g, '')}.com · Signed in
+                </div>
               </div>
+              <User size={13} color={mutedText} />
             </div>
 
-            {/* 1-Tap Re-Order */}
+            {/* 2x2 Quick Action Tiles */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
+              {quickTiles.map((tile) => (
+                <div
+                  key={tile.label}
+                  style={{
+                    background: cardBg,
+                    border: `1px solid ${borderCol}`,
+                    borderRadius: Math.max(8, radiusPx - 2),
+                    padding: '8px 10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 8,
+                      background: `${accent}16`,
+                      display: 'grid',
+                      placeItems: 'center',
+                      flexShrink: 0
+                    }}
+                  >
+                    {tile.icon}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 11, fontWeight: 600, lineHeight: 1.2 }}>{tile.label}</div>
+                    <div style={{ fontSize: 9.5, color: mutedText }}>{tile.sub}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* 1-Tap Re-Order (Commerce Apps Only) */}
             {firstProd && (
               <div
                 style={{
@@ -521,20 +723,21 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
                 }}
               >
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 9.5, color: mutedText }}>Recent Order #4082</div>
+                  <div style={{ fontSize: 9.5, color: mutedText }}>Recent Order #4082 · Delivered</div>
                   <div style={{ fontSize: 11, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {firstProd.name}
                   </div>
                 </div>
                 <button
                   onClick={(e) => {
+                    if (!playMode) return;
                     e.stopPropagation();
                     addToCart(firstProd.id, firstProd.name);
                   }}
                   style={{
                     border: 'none',
-                    background: accent,
-                    color: '#fff',
+                    background: blockAccentBg,
+                    color: blockAccentInk,
                     borderRadius: 999,
                     padding: '4px 9px',
                     fontSize: 10,
@@ -547,34 +750,34 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
                   }}
                 >
                   <RotateCcw size={10} />
-                  <span>Re-Order</span>
+                  <span>Buy Again</span>
                 </button>
               </div>
-)}
+            )}
 
-            {/* Saved Offline Articles + Biometric Unlock + Delete Account */}
+            {/* Clean Consumer Settings Rows */}
             <div
               style={{
                 background: cardBg,
                 border: `1px solid ${borderCol}`,
                 borderRadius: radiusPx,
-                padding: '8px 10px',
+                padding: '9px 11px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 7,
+                gap: 8,
                 fontSize: 11
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 500 }}>
-                  <Bookmark size={12} color={accent} /> Saved Offline Articles
+                  <Bell size={12} color={accent} /> Notifications &amp; Alerts
                 </span>
-                <span style={{ fontSize: 10, color: mutedText, fontVariantNumeric: 'tabular-nums' }}>3 cached</span>
+                <ChevronRight size={12} color={mutedText} />
               </div>
               <div style={{ height: 1, background: borderCol }} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 500 }}>
-                  <Fingerprint size={12} color={accent} /> Biometric Unlock
+                  <Fingerprint size={12} color={accent} /> App Lock (Face ID / Touch ID)
                 </span>
                 <span
                   style={{
@@ -582,24 +785,28 @@ export function renderDetailBlock(block: Block, ctx: PhoneBlockRenderContext): R
                     fontWeight: 700,
                     padding: '1.5px 7px',
                     borderRadius: 999,
-                    background: bioEnabled ? `${accent}20`: subtleBg,
-                    color: bioEnabled ? accent: mutedText
+                    background: bioEnabled ? `${accent}20` : subtleBg,
+                    color: bioEnabled ? accent : mutedText
                   }}
                 >
-                  {bioEnabled ? 'Face ID ON': 'Optional'}
+                  {bioEnabled ? 'On' : 'Off'}
                 </span>
               </div>
               <div style={{ height: 1, background: borderCol }} />
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#ef4444' }}>
                 <span style={{ fontWeight: 600, fontSize: 10.5 }}>Delete Account</span>
-                <span style={{ fontSize: 9, opacity: 0.8 }}>10s Re-Auth · 5.1.1(v)</span>
+                <ChevronRight size={12} color="#ef4444" />
               </div>
             </div>
           </div>
-);
+        );
       }
 
     default:
       return undefined;
   }
 }
+
+export const PhoneDetailBlockView: React.FC<{ block: Block; ctx: PhoneBlockRenderContext }> = ({ block, ctx }) => {
+  return <>{renderDetailBlock(block, ctx) ?? null}</>;
+};

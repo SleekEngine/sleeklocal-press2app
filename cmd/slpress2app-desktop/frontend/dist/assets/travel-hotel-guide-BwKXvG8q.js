@@ -1,0 +1,1 @@
+var e=new URL(`travel-hotel-guide-BA0baiFa.jpg`,import.meta.url).href;export{e as default};

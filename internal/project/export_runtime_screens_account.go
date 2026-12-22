@@ -5,8 +5,16 @@ func buildAccountLoginRouteTSX() string {
 	return `import React, { useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
+import schema from "../../config/app-schema.json";
 import { useThemeTokens } from "../../hooks/useThemeTokens";
 import { useStore } from "../../core/state/StoreContext";
+import { resolveTabRoute } from "../../core/utils/deepLinks";
+
+function makeMonogram(name: string): string {
+  const words = (name || "App").trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  return (words[0] || "AP").slice(0, 2).toUpperCase();
+}
 
 export default function AccountLoginRoute() {
   const router = useRouter();
@@ -18,13 +26,27 @@ export default function AccountLoginRoute() {
   const [error, setError] = useState("");
   const borderCol = tokens.isDark ? "rgba(255,255,255,0.12)": "rgba(15,23,42,0.12)";
 
+  const authCfg = (schema.system_screens as {
+    auth?: {
+      header_style?: string;
+      show_logo?: boolean;
+      headline?: string;
+      subtitle?: string;
+      allow_guest_browse?: boolean;
+    };
+  } | undefined)?.auth;
+  const headerStyle = authCfg?.header_style || "branded";
+  const showLogo = authCfg?.show_logo !== false;
+  const allowGuest = authCfg?.allow_guest_browse !== false;
+  const isCentered = headerStyle === "centered";
+
   const handleSubmit = async () => {
     if (!username.trim() || !password) return;
     setBusy(true);
     setError("");
     try {
       await login(username, password);
-      router.replace("/(tabs)/profile" as never);
+      router.replace(resolveTabRoute("profile") as never);
     } catch (err) {
       setError(err instanceof Error ? err.message: "Invalid credentials.");
     } finally {
@@ -34,10 +56,47 @@ export default function AccountLoginRoute() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: tokens.bg }} contentContainerStyle={{ padding: 20, gap: 14 }}>
-      <Text style={{ fontSize: 22, fontWeight: "800", color: tokens.text }}>Sign In</Text>
-      <Text style={{ fontSize: 13.5, color: tokens.muted }}>
-        Your guest cart is preserved automatically when you sign in.
-      </Text>
+      <View
+        style={{
+          alignItems: isCentered ? "center" : "flex-start",
+          gap: 8,
+          padding: headerStyle === "branded" ? 18 : 4,
+          borderRadius: headerStyle === "branded" ? tokens.radius + 4 : 0,
+          backgroundColor: headerStyle === "branded" ? tokens.card : "transparent",
+          borderWidth: headerStyle === "branded" ? 1 : 0,
+          borderColor: borderCol,
+        }}
+      >
+        {showLogo && (
+          <View
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 14,
+              backgroundColor: tokens.accent,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Text style={{ color: tokens.accentInk, fontWeight: "800", fontSize: 17 }}>{makeMonogram(schema.name)}</Text>
+          </View>
+        )}
+        <Text
+          style={{
+            fontSize: 22,
+            fontWeight: "800",
+            color: tokens.text,
+            fontFamily: tokens.headingFont,
+            textAlign: isCentered ? "center" : "left",
+          }}
+        >
+          {authCfg?.headline || "Welcome back"}
+        </Text>
+        <Text style={{ fontSize: 13.5, color: tokens.muted, lineHeight: 20, textAlign: isCentered ? "center" : "left" }}>
+          {authCfg?.subtitle || "Your guest cart is preserved automatically when you sign in."}
+        </Text>
+      </View>
+
       <TextInput
         value={username}
         onChangeText={setUsername}
@@ -60,7 +119,7 @@ export default function AccountLoginRoute() {
         onPress={() => void handleSubmit()}
         style={{ backgroundColor: tokens.accent, paddingVertical: 13, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
       >
-        <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 14.5 }}>{busy ? "Signing In...": "Sign In"}</Text>
+        <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 14.5 }}>{busy ? "Signing In...": "Sign In"}</Text>
       </Pressable>
       <View style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 6 }}>
         <Pressable onPress={() => router.push("/account/forgot-password" as never)}>
@@ -70,6 +129,21 @@ export default function AccountLoginRoute() {
           <Text style={{ color: tokens.accent, fontWeight: "600", fontSize: 13 }}>Create Account</Text>
         </Pressable>
       </View>
+      {allowGuest && (
+        <Pressable
+          onPress={() => router.replace("/(tabs)/" as never)}
+          style={{
+            marginTop: 6,
+            paddingVertical: 12,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: borderCol,
+            alignItems: "center",
+          }}
+        >
+          <Text style={{ color: tokens.muted, fontWeight: "600", fontSize: 13.5 }}>Continue as Guest</Text>
+        </Pressable>
+      )}
     </ScrollView>
 );
 }
@@ -79,32 +153,64 @@ export default function AccountLoginRoute() {
 // buildAccountRegisterRouteTSX emits src/app/account/register.tsx.
 func buildAccountRegisterRouteTSX() string {
 	return `import React, { useState } from "react";
-import { Pressable, ScrollView, Text, TextInput } from "react-native";
+import { Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
+import schema from "../../config/app-schema.json";
 import { useThemeTokens } from "../../hooks/useThemeTokens";
 import { useStore } from "../../core/state/StoreContext";
+import { useCompliance } from "../../core/compliance/ComplianceContext";
+import { resolveTabRoute } from "../../core/utils/deepLinks";
+
+function makeMonogram(name: string): string {
+  const words = (name || "App").trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  return (words[0] || "AP").slice(0, 2).toUpperCase();
+}
 
 export default function AccountRegisterRoute() {
   const router = useRouter();
   const tokens = useThemeTokens();
   const { register } = useStore();
+  const { dpdpEnabled } = useCompliance();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [dpdpConsentAccepted, setDpdpConsentAccepted] = useState(!dpdpEnabled);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const borderCol = tokens.isDark ? "rgba(255,255,255,0.12)": "rgba(15,23,42,0.12)";
+  const legalCfg = (schema.system_screens as {
+    legal?: { grievance_officer_name?: string; grievance_officer_email?: string };
+  } | undefined)?.legal;
+
+  const authCfg = (schema.system_screens as {
+    auth?: {
+      header_style?: string;
+      show_logo?: boolean;
+      register_headline?: string;
+      register_subtitle?: string;
+      allow_guest_browse?: boolean;
+    };
+  } | undefined)?.auth;
+  const headerStyle = authCfg?.header_style || "branded";
+  const showLogo = authCfg?.show_logo !== false;
+  const allowGuest = authCfg?.allow_guest_browse !== false;
+  const isCentered = headerStyle === "centered";
 
   const handleSubmit = async () => {
     if (!email.trim() || password.length < 8) {
       setError("Enter a valid email and a password of at least 8 characters.");
       return;
     }
+    if (dpdpEnabled && !dpdpConsentAccepted) {
+      setError("Please confirm the data processing notice before creating your account.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       await register(email, password, name);
-      router.replace("/(tabs)/profile" as never);
+      router.replace(resolveTabRoute("profile") as never);
     } catch (err) {
       setError(err instanceof Error ? err.message: "Registration failed.");
     } finally {
@@ -114,7 +220,49 @@ export default function AccountRegisterRoute() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: tokens.bg }} contentContainerStyle={{ padding: 20, gap: 14 }}>
-      <Text style={{ fontSize: 22, fontWeight: "800", color: tokens.text }}>Create Account</Text>
+      <View
+        style={{
+          alignItems: isCentered ? "center" : "flex-start",
+          gap: 8,
+          padding: headerStyle === "branded" ? 18 : 4,
+          borderRadius: headerStyle === "branded" ? tokens.radius + 4 : 0,
+          backgroundColor: headerStyle === "branded" ? tokens.card : "transparent",
+          borderWidth: headerStyle === "branded" ? 1 : 0,
+          borderColor: borderCol,
+        }}
+      >
+        {showLogo && (
+          <View
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 14,
+              backgroundColor: tokens.accent,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Text style={{ color: tokens.accentInk, fontWeight: "800", fontSize: 17 }}>{makeMonogram(schema.name)}</Text>
+          </View>
+        )}
+        <Text
+          style={{
+            fontSize: 22,
+            fontWeight: "800",
+            color: tokens.text,
+            fontFamily: tokens.headingFont,
+            textAlign: isCentered ? "center" : "left",
+          }}
+        >
+          {authCfg?.register_headline || "Create your account"}
+        </Text>
+        {authCfg?.register_subtitle ? (
+          <Text style={{ fontSize: 13.5, color: tokens.muted, lineHeight: 20, textAlign: isCentered ? "center" : "left" }}>
+            {authCfg.register_subtitle}
+          </Text>
+        ) : null}
+      </View>
+
       <TextInput
         value={name}
         onChangeText={setName}
@@ -139,14 +287,92 @@ export default function AccountRegisterRoute() {
         secureTextEntry
         style={{ backgroundColor: tokens.card, color: tokens.text, borderWidth: 1, borderColor: borderCol, borderRadius: 12, padding: 13 }}
       />
+
+      {/* India DPDP Act Itemized Personal Data Purpose Notice */}
+      {dpdpEnabled && (
+        <View
+          style={{
+            backgroundColor: tokens.card,
+            borderRadius: tokens.radius,
+            borderCurve: "continuous",
+            borderWidth: 1,
+            borderColor: borderCol,
+            padding: 14,
+            gap: 8,
+          }}
+        >
+          <Text allowFontScaling style={{ fontSize: 12, fontWeight: "700", color: tokens.accent, textTransform: "uppercase" }}>
+            Personal Data Notice (DPDP Act)
+          </Text>
+          <Text allowFontScaling style={{ fontSize: 12.5, color: tokens.muted, lineHeight: 18 }}>
+            • Data collected: Full name, email address, and encrypted account credentials.{"\n"}
+            • Specific purpose: Account authentication, order fulfillment, and customer support.{"\n"}
+            • Your rights: Withdraw consent or permanently erase your account anytime from Profile → Delete Account.
+            {legalCfg?.grievance_officer_email ? "\n• Grievance Officer: " + (legalCfg.grievance_officer_name ? legalCfg.grievance_officer_name + " (" + legalCfg.grievance_officer_email + ")" : legalCfg.grievance_officer_email) : ""}
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, minHeight: 44 }}>
+            <Text allowFontScaling style={{ flex: 1, fontSize: 12.5, fontWeight: "600", color: tokens.text }}>
+              I consent to the collection and use of my personal data for the purposes listed above.
+            </Text>
+            <Switch
+              accessibilityLabel="Consent to itemized personal data notice"
+              value={dpdpConsentAccepted}
+              onValueChange={setDpdpConsentAccepted}
+              trackColor={{ false: "rgba(148,163,184,0.4)", true: tokens.accent }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+          <View style={{ flexDirection: "row", gap: 14 }}>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.push("/legal/privacy" as never)}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text allowFontScaling style={{ fontSize: 12, fontWeight: "600", color: tokens.accent }}>Privacy Policy</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.push("/legal/terms" as never)}
+              style={{ minHeight: 44, justifyContent: "center" }}
+            >
+              <Text allowFontScaling style={{ fontSize: 12, fontWeight: "600", color: tokens.accent }}>Terms of Service</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
       {error !== "" && <Text style={{ color: "#DC2626", fontSize: 13 }}>{error}</Text>}
       <Pressable
-        disabled={busy}
+        accessibilityRole="button"
+        disabled={busy || (dpdpEnabled && !dpdpConsentAccepted)}
         onPress={() => void handleSubmit()}
-        style={{ backgroundColor: tokens.accent, paddingVertical: 13, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
+        style={{
+          minHeight: 46,
+          backgroundColor: busy || (dpdpEnabled && !dpdpConsentAccepted) ? "#94A3B8" : tokens.accent,
+          paddingVertical: 13,
+          borderRadius: 12,
+          borderCurve: "continuous",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
       >
-        <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 14.5 }}>{busy ? "Creating...": "Create Account"}</Text>
+        <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 14.5 }}>{busy ? "Creating...": "Create Account"}</Text>
       </Pressable>
+      {allowGuest && (
+        <Pressable
+          onPress={() => router.replace("/(tabs)/" as never)}
+          style={{
+            marginTop: 4,
+            paddingVertical: 12,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: borderCol,
+            alignItems: "center",
+          }}
+        >
+          <Text style={{ color: tokens.muted, fontWeight: "600", fontSize: 13.5 }}>Continue as Guest</Text>
+        </Pressable>
+      )}
     </ScrollView>
 );
 }
@@ -200,7 +426,7 @@ export default function AccountForgotPasswordRoute() {
         onPress={() => void handleSubmit()}
         style={{ backgroundColor: tokens.accent, paddingVertical: 13, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
       >
-        <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>{busy ? "Sending...": "Send Reset Link"}</Text>
+        <Text style={{ color: tokens.accentInk, fontWeight: "700" }}>{busy ? "Sending...": "Send Reset Link"}</Text>
       </Pressable>
       {message !== "" && <Text style={{ fontSize: 13, color: tokens.text, lineHeight: 20 }}>{message}</Text>}
     </ScrollView>
@@ -211,10 +437,12 @@ export default function AccountForgotPasswordRoute() {
 
 // buildAccountOrdersRouteTSX emits src/app/account/orders.tsx (status filter tabs + pagination).
 func buildAccountOrdersRouteTSX() string {
-	return `import React, { useCallback, useEffect, useState } from "react";
+	return `import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
+import schema from "../../config/app-schema.json";
 import { useThemeTokens } from "../../hooks/useThemeTokens";
+import { EmptyStateCard } from "../../core/components/EmptyStateCard";
 import { OrderSummary, fetchAccountOrders } from "../../core/api/storeApi";
 import { formatDecimalPrice } from "../../core/utils/html";
 
@@ -236,19 +464,37 @@ export default function AccountOrdersRoute() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const loadingMoreRef = useRef(false);
   const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)": "rgba(15,23,42,0.1)";
 
   const load = useCallback(async (pageNum: number, reset: boolean) => {
-    if (reset) setLoading(true);
+    if (!reset && loadingMoreRef.current) return;
+    if (reset) {
+      setLoading(true);
+    } else {
+      loadingMoreRef.current = true;
+    }
     setError("");
     try {
       const res = await fetchAccountOrders(pageNum, status, 10);
-      setOrders((prev) => (reset ? res.items: [...prev,...res.items]));
+      setOrders((prev) => {
+        if (reset) return res.items;
+        const seen = new Set<number>();
+        const merged: OrderSummary[] = [];
+        for (const item of [...prev, ...res.items]) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            merged.push(item);
+          }
+        }
+        return merged;
+      });
       setPage(res.page);
       setHasMore(res.hasMore);
     } catch (err) {
       setError(err instanceof Error ? err.message: "Could not load orders.");
     } finally {
+      loadingMoreRef.current = false;
       setLoading(false);
       setRefreshing(false);
     }
@@ -266,7 +512,7 @@ export default function AccountOrdersRoute() {
       keyExtractor={(o) => String(o.id)}
       onEndReachedThreshold={0.4}
       onEndReached={() => {
-        if (hasMore && !loading) void load(page + 1, false);
+        if (hasMore && !loading && !loadingMoreRef.current) void load(page + 1, false);
       }}
       refreshControl={
         <RefreshControl
@@ -293,7 +539,7 @@ export default function AccountOrdersRoute() {
                   borderColor: status === tab.id ? tokens.accent: borderCol,
                 }}
               >
-                <Text style={{ fontSize: 12.5, fontWeight: "600", color: status === tab.id ? "#FFFFFF": tokens.text }}>
+                <Text style={{ fontSize: 12.5, fontWeight: "600", color: status === tab.id ? tokens.accentInk : tokens.text }}>
                   {tab.label}
                 </Text>
               </Pressable>
@@ -317,7 +563,7 @@ export default function AccountOrdersRoute() {
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
             <Text style={{ fontSize: 12, color: tokens.muted }}>{item.date_created ? item.date_created.slice(0, 10): ""}</Text>
             <Text style={{ fontSize: 14, fontWeight: "800", color: tokens.text, fontVariant: ["tabular-nums"] }}>
-              {formatDecimalPrice(item.total, item.currency_symbol)}
+              {formatDecimalPrice(item.total, item.currency_symbol, item.currency_minor_unit ?? 2, item.currency_prefix, item.currency_suffix)}
             </Text>
           </View>
         </Pressable>
@@ -325,9 +571,20 @@ export default function AccountOrdersRoute() {
       ListEmptyComponent={
         loading ? (
           <ActivityIndicator color={tokens.accent} style={{ padding: 24 }} />
-): (
-          <Text style={{ color: tokens.muted, textAlign: "center", padding: 24 }}>No orders found.</Text>
-)
+        ) : (() => {
+          const es = (schema.system_screens as {
+            empty_states?: { orders?: { headline?: string; message?: string; cta_label?: string } };
+          } | undefined)?.empty_states?.orders;
+          return (
+            <EmptyStateCard
+              icon="package"
+              headline={es?.headline || "No orders yet"}
+              message={es?.message || "Your completed purchases and shipment tracking will appear here."}
+              ctaLabel={es?.cta_label || "Start Shopping"}
+              onPress={() => router.replace("/(tabs)/" as never)}
+            />
+          );
+        })()
       }
     />
 );
@@ -346,6 +603,7 @@ import { useThemeTokens } from "../../../hooks/useThemeTokens";
 import { useStore } from "../../../core/state/StoreContext";
 import { OrderDetail, cancelAccountOrder, fetchAccountOrderDetail } from "../../../core/api/storeApi";
 import { formatDecimalPrice } from "../../../core/utils/html";
+import { resolveTabRoute } from "../../../core/utils/deepLinks";
 
 export default function AccountOrderDetailRoute() {
   const router = useRouter();
@@ -397,22 +655,35 @@ export default function AccountOrderDetailRoute() {
     }
   };
 
-  // Bug-free 1-Tap Re-Order: creates a fresh per-item variation array on each iteration so attributes never leak.
+  // Per-item isolated 1-Tap Re-Order: forwards variation attributes only for variable items and tolerates partial OOS.
   const handleReorder = async () => {
     if (!order || busy) return;
     setBusy(true);
     setFeedback("");
+    let addedCount = 0;
+    const failedNames: string[] = [];
     try {
       for (const item of order.items) {
-        const targetId = item.variation_id > 0 ? item.variation_id: item.product_id;
-        const freshVariation = (item.meta_data || [])
-.filter((m) => m.key && !m.key.startsWith("_"))
-.map((m) => ({ attribute: m.key, value: m.value }));
-        await addToCart(targetId, item.quantity, freshVariation.length > 0 ? freshVariation: undefined);
+        const targetId = item.variation_id > 0 ? item.variation_id : item.product_id;
+        const freshVariation = item.variation_id > 0
+          ? (item.meta_data || [])
+              .filter((m) => m.key && !m.key.startsWith("_"))
+              .map((m) => ({ attribute: m.key, value: m.value }))
+          : [];
+        try {
+          await addToCart(targetId, item.quantity, freshVariation.length > 0 ? freshVariation : undefined);
+          addedCount += 1;
+        } catch {
+          failedNames.push(item.name || ("Item #" + targetId));
+        }
       }
-      router.push("/(tabs)/cart" as never);
-    } catch (err) {
-      setFeedback(err instanceof Error ? err.message: "Some items could not be re-added.");
+      if (addedCount > 0 && failedNames.length === 0) {
+        router.push(resolveTabRoute("cart") as never);
+      } else if (addedCount > 0) {
+        setFeedback("Added " + addedCount + " of " + order.items.length + " items to cart. Unavailable: " + failedNames.join(", "));
+      } else {
+        setFeedback("Could not re-add items from this order.");
+      }
     } finally {
       setBusy(false);
     }
@@ -493,7 +764,7 @@ export default function AccountOrderDetailRoute() {
                         justifyContent: "center",
                       }}
                     >
-                      <Text style={{ fontSize: 10.5, fontWeight: "800", color: reached ? "#FFFFFF": tokens.muted }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: "800", color: reached ? tokens.accentInk : tokens.muted }}>
                         {reached ? "✓": String(idx + 1)}
                       </Text>
                     </View>
@@ -537,7 +808,7 @@ export default function AccountOrderDetailRoute() {
 )}
             </View>
             <Text style={{ fontSize: 13.5, fontWeight: "700", color: tokens.text, fontVariant: ["tabular-nums"] }}>
-              {formatDecimalPrice(item.total, sym)}
+              {formatDecimalPrice(item.total, sym, order.currency_minor_unit ?? 2, order.currency_prefix, order.currency_suffix)}
             </Text>
           </View>
 ))}
@@ -546,23 +817,23 @@ export default function AccountOrderDetailRoute() {
       <View style={{ backgroundColor: tokens.card, borderRadius: 14, borderWidth: 1, borderColor: borderCol, padding: 14, gap: 5 }}>
         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
           <Text style={{ color: tokens.muted }}>Subtotal</Text>
-          <Text style={{ color: tokens.text, fontVariant: ["tabular-nums"] }}>{formatDecimalPrice(order.subtotal, sym)}</Text>
+          <Text style={{ color: tokens.text, fontVariant: ["tabular-nums"] }}>{formatDecimalPrice(order.subtotal, sym, order.currency_minor_unit ?? 2, order.currency_prefix, order.currency_suffix)}</Text>
         </View>
         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
           <Text style={{ color: tokens.muted }}>Discount</Text>
-          <Text style={{ color: "#059669", fontVariant: ["tabular-nums"] }}>-{formatDecimalPrice(order.discount_total, sym)}</Text>
+          <Text style={{ color: "#059669", fontVariant: ["tabular-nums"] }}>-{formatDecimalPrice(order.discount_total, sym, order.currency_minor_unit ?? 2, order.currency_prefix, order.currency_suffix)}</Text>
         </View>
         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
           <Text style={{ color: tokens.muted }}>Shipping</Text>
-          <Text style={{ color: tokens.text, fontVariant: ["tabular-nums"] }}>{formatDecimalPrice(order.shipping_total, sym)}</Text>
+          <Text style={{ color: tokens.text, fontVariant: ["tabular-nums"] }}>{formatDecimalPrice(order.shipping_total, sym, order.currency_minor_unit ?? 2, order.currency_prefix, order.currency_suffix)}</Text>
         </View>
         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
           <Text style={{ color: tokens.muted }}>Tax</Text>
-          <Text style={{ color: tokens.text, fontVariant: ["tabular-nums"] }}>{formatDecimalPrice(order.total_tax, sym)}</Text>
+          <Text style={{ color: tokens.text, fontVariant: ["tabular-nums"] }}>{formatDecimalPrice(order.total_tax, sym, order.currency_minor_unit ?? 2, order.currency_prefix, order.currency_suffix)}</Text>
         </View>
         <View style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 6, borderTopWidth: 1, borderTopColor: borderCol }}>
           <Text style={{ fontWeight: "800", color: tokens.text }}>Total</Text>
-          <Text style={{ fontWeight: "800", color: tokens.text, fontVariant: ["tabular-nums"] }}>{formatDecimalPrice(order.total, sym)}</Text>
+          <Text style={{ fontWeight: "800", color: tokens.text, fontVariant: ["tabular-nums"] }}>{formatDecimalPrice(order.total, sym, order.currency_minor_unit ?? 2, order.currency_prefix, order.currency_suffix)}</Text>
         </View>
       </View>
 
@@ -598,11 +869,13 @@ export default function AccountOrderDetailRoute() {
           onPress={() => void handleReorder()}
           style={{ backgroundColor: tokens.accent, paddingVertical: 13, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
         >
-          <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>{busy ? "Working...": "1-Tap Re-Order"}</Text>
+          <Text style={{ color: tokens.accentInk, fontWeight: "700" }}>{busy ? "Working...": "1-Tap Re-Order"}</Text>
         </Pressable>
         {order.payment_url !== "" && (
           <Pressable
-            onPress={() => void WebBrowser.openBrowserAsync(order.payment_url)}
+            onPress={() => {
+              if (/^https?:\/\//i.test(order.payment_url)) void WebBrowser.openBrowserAsync(order.payment_url).catch(() => {});
+            }}
             style={{ backgroundColor: "#059669", paddingVertical: 12, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
           >
             <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>Pay Order Now</Text>
@@ -736,7 +1009,7 @@ export default function AccountAddressesRoute() {
         onPress={() => void handleSave()}
         style={{ backgroundColor: tokens.accent, paddingVertical: 14, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
       >
-        <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 14.5 }}>{saving ? "Saving...": "Save Profile & Addresses"}</Text>
+        <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 14.5 }}>{saving ? "Saving...": "Save Profile & Addresses"}</Text>
       </Pressable>
     </ScrollView>
 );
@@ -799,11 +1072,11 @@ export default function AccountDownloadsRoute() {
             </Text>
             <Pressable
               onPress={() => {
-                if (dl.download_url.startsWith("http")) void WebBrowser.openBrowserAsync(dl.download_url);
+                if (/^https?:\/\//i.test(dl.download_url)) void WebBrowser.openBrowserAsync(dl.download_url).catch(() => {});
               }}
               style={{ alignSelf: "flex-start", backgroundColor: tokens.accent, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, marginTop: 4 }}
             >
-              <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12.5 }}>Download File</Text>
+              <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 12.5 }}>Download File</Text>
             </Pressable>
           </View>
 ))
@@ -820,7 +1093,9 @@ func buildAccountWishlistRouteTSX() string {
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
+import schema from "../../config/app-schema.json";
 import { useThemeTokens } from "../../hooks/useThemeTokens";
+import { EmptyStateCard } from "../../core/components/EmptyStateCard";
 import { useStore } from "../../core/state/StoreContext";
 import { StoreProduct, fetchStoreProductsPage, isOfflineSource } from "../../core/api/storeApi";
 import { CachedArticle, hydrateOfflineArticles, removeCachedArticle } from "../../core/storage/offlineReader";
@@ -857,9 +1132,20 @@ export default function AccountWishlistRoute() {
     <ScrollView style={{ flex: 1, backgroundColor: tokens.bg }} contentContainerStyle={{ padding: 18, gap: 16 }}>
       <View style={{ gap: 8 }}>
         <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.text }}>Wishlist ({wishlist.length})</Text>
-        {products.length === 0 ? (
-          <Text style={{ fontSize: 13, color: tokens.muted }}>No saved products yet.</Text>
-): (
+        {products.length === 0 ? (() => {
+          const es = (schema.system_screens as {
+            empty_states?: { wishlist?: { headline?: string; message?: string; cta_label?: string } };
+          } | undefined)?.empty_states?.wishlist;
+          return (
+            <EmptyStateCard
+              icon="heart"
+              headline={es?.headline || "Nothing saved yet"}
+              message={es?.message || "Tap Save on any item to keep it handy for later."}
+              ctaLabel={es?.cta_label || "Explore Picks"}
+              onPress={() => router.replace("/(tabs)/" as never)}
+            />
+          );
+        })() : (
           products.map((p) => (
             <Pressable
               key={p.id}
@@ -867,14 +1153,14 @@ export default function AccountWishlistRoute() {
               style={{ flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: tokens.card, borderRadius: 12, borderWidth: 1, borderColor: borderCol, padding: 10 }}
             >
               {p.images?.[0]?.src ? (
-                <Image source={{ uri: p.images[0].src }} recyclingKey={"wish-" + p.id} contentFit="cover" style={{ width: 54, height: 54, borderRadius: 8 }} />
+                <Image source={{ uri: p.images[0].src }} recyclingKey={"wish-" + p.id} cachePolicy="memory-disk" contentFit="cover" style={{ width: 54, height: 54, borderRadius: 8 }} />
 ): (
                 <View style={{ width: 54, height: 54, borderRadius: 8, backgroundColor: borderCol }} />
 )}
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 14, fontWeight: "600", color: tokens.text }} numberOfLines={1}>{p.name}</Text>
                 <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent, fontVariant: ["tabular-nums"] }}>
-                  {formatMinorPrice(p.prices.price, p.prices.currency_minor_unit, p.prices.currency_symbol)}
+                  {formatMinorPrice(p.prices.price, p.prices.currency_minor_unit, p.prices.currency_symbol, p.prices.currency_prefix, p.prices.currency_suffix)}
                 </Text>
               </View>
               <Pressable onPress={() => toggleWishlist(p.id)}>

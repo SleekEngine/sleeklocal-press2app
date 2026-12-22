@@ -3,6 +3,7 @@
 package androidbuild
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -55,13 +56,14 @@ func TestDetectToolchainPortableSDKAndJDKValidation(t *testing.T) {
 		t.Fatalf("expected 3 actionable hints, got %v", emptyStatus.Hints)
 	}
 
-	// 2. Seed portable <HOME>\runtimes\android-sdk\ with all 4 required components + JDK 17 + Node.
+	// 2. Seed portable <HOME>\runtimes\android-sdk\ with all required components (incl. API 37 + NDK r28) + JDK 17 + Node.
 	portableSDK := PortableAndroidSDKDir(paths)
 	for _, rel := range []string{
 		"platform-tools",
 		filepath.Join("cmdline-tools", "latest"),
-		filepath.Join("build-tools", "36.0.0"),
-		filepath.Join("platforms", "android-36"),
+		filepath.Join("build-tools", "37.0.0"),
+		filepath.Join("platforms", fmt.Sprintf("android-%d", CompileAndroidAPI)),
+		filepath.Join("ndk", TargetAndroidNDK),
 	} {
 		if err := os.MkdirAll(filepath.Join(portableSDK, rel), 0o755); err != nil {
 			t.Fatal(err)
@@ -101,8 +103,8 @@ func TestDetectToolchainPortableSDKAndJDKValidation(t *testing.T) {
 	if !readyStatus.AndroidSDK.Portable || readyStatus.AndroidSDKRoot != portableSDK {
 		t.Fatalf("expected portable SDK %s, got %+v", portableSDK, readyStatus.AndroidSDK)
 	}
-	if readyStatus.JavaMajor != 17 || readyStatus.AndroidSDK.BuildToolsVer != "36.0.0" {
-		t.Fatalf("unexpected versions: java=%d bt=%s", readyStatus.JavaMajor, readyStatus.AndroidSDK.BuildToolsVer)
+	if readyStatus.JavaMajor != 17 || readyStatus.AndroidSDK.BuildToolsVer != "37.0.0" || !readyStatus.AndroidSDK.HasPlatform37 || !readyStatus.AndroidSDK.HasNDK {
+		t.Fatalf("unexpected versions: java=%d sdk=%+v", readyStatus.JavaMajor, readyStatus.AndroidSDK)
 	}
 
 	// 3. Outdated JDK 11 must fail JavaReady with status "outdated".
@@ -138,7 +140,7 @@ func TestBuildManagerSuccessPriorityEnvRedactionAndArtifact(t *testing.T) {
 		t.Fatalf("EnsureDirs: %v", err)
 	}
 
-	bm := NewBuildManager(paths, func(slug, targetDir string) error {
+	bm := NewBuildManager(paths, func(ctx context.Context, slug, targetDir string) error {
 		return os.MkdirAll(filepath.Join(targetDir, "android"), 0o755)
 	})
 	bm.SetTestHooks(&CommandOverrides{
@@ -220,8 +222,13 @@ func TestBuildManagerBelowNormalPriorityAndRaceFreeCancel(t *testing.T) {
 	}
 
 	nodePath, nodeErr := exec.LookPath("node")
-	bm := NewBuildManager(paths, func(slug, targetDir string) error {
-		return os.MkdirAll(filepath.Join(targetDir, "android"), 0o755)
+	bm := NewBuildManager(paths, func(ctx context.Context, slug, targetDir string) error {
+		appDir := filepath.Join(targetDir, "android", "app")
+		if err := os.MkdirAll(appDir, 0o755); err != nil {
+			return err
+		}
+		sampleGradle := "android {\n signingConfigs {\n debug { }\n }\n buildTypes {\n release {\n signingConfig signingConfigs.debug\n }\n }\n}\n"
+		return os.WriteFile(filepath.Join(appDir, "build.gradle"), []byte(sampleGradle), 0o644)
 	})
 	bm.SetTestHooks(&CommandOverrides{
 		SkipInstall: true,
@@ -392,5 +399,73 @@ func TestAndroidReleaseRequiresKeystore(t *testing.T) {
 		envMap["ORG_GRADLE_PROJECT_SLEEK_KEY_PASSWORD"] != "super-key-password" ||
 		!strings.HasSuffix(envMap["ORG_GRADLE_PROJECT_SLEEK_STORE_FILE"], "upload.keystore") {
 		t.Fatalf("expected ORG_GRADLE_PROJECT_SLEEK_* env vars, got: %#v", envMap)
+	}
+
+	// 5. patchReleaseSigningGradle MUST fail closed on missing or unpatchable build.gradle.
+	emptyAndroidDir := filepath.Join(home, "missing-gradle-android")
+	if err := os.MkdirAll(emptyAndroidDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := patchReleaseSigningGradle(emptyAndroidDir); err == nil {
+		t.Fatal("expected patchReleaseSigningGradle to fail closed when build.gradle is missing")
+	}
+	brokenAndroidDir := filepath.Join(home, "broken-gradle-android")
+	if err := os.MkdirAll(filepath.Join(brokenAndroidDir, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(brokenAndroidDir, "app", "build.gradle"), []byte("android { }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := patchReleaseSigningGradle(brokenAndroidDir); err == nil {
+		t.Fatal("expected patchReleaseSigningGradle to fail closed when signingConfigs/release block is missing")
+	}
+}
+
+func TestAndroidBuildWorkspaceDisambiguationNDKCheckAndPasswordScrub(t *testing.T) {
+	home := t.TempDir()
+	paths := config.NewPaths(home)
+	if err := paths.EnsureDirs(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Slugs sharing the first 10 characters MUST map to distinct short workspace directories.
+	w1 := defaultBuildWorkspaceDir(home, "my-awesome-shop-one")
+	w2 := defaultBuildWorkspaceDir(home, "my-awesome-shop-two")
+	if w1 == w2 {
+		t.Fatalf("expected distinct workspace directories for shared-prefix slugs, both mapped to %q", w1)
+	}
+
+	// 2. SDK missing android-37 or NDK r28 MUST be reported as incomplete.
+	sdkDir := PortableAndroidSDKDir(paths)
+	for _, rel := range []string{
+		"platform-tools",
+		filepath.Join("cmdline-tools", "latest"),
+		filepath.Join("build-tools", "37.0.0"),
+		filepath.Join("platforms", "android-36"),
+	} {
+		if err := os.MkdirAll(filepath.Join(sdkDir, rel), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	comp := inspectAndroidSDKDir(sdkDir, true)
+	if comp.HasPlatform37 || comp.HasNDK || len(comp.Missing) < 2 {
+		t.Fatalf("expected missing platforms/android-37 and ndk/%s, got %+v", TargetAndroidNDK, comp)
+	}
+
+	// 3. Literal active keystore/key passwords MUST be scrubbed from build logs even when short.
+	bm := NewBuildManager(paths, nil)
+	bm.mu.Lock()
+	bm.activeSecrets = []string{"shortPass99", "keySecret77"}
+	bm.appendLogLocked("Signing failed with shortPass99 and keySecret77")
+	snap := bm.snapshotLocked()
+	bm.mu.Unlock()
+	joined := strings.Join(snap.Logs, "\n")
+	if strings.Contains(joined, "shortPass99") || strings.Contains(joined, "keySecret77") {
+		t.Fatalf("keystore/key password leaked into build log: %s", joined)
+	}
+
+	// 4. Traversal slugs MUST be rejected before joining ExportsDir / LogsDir paths.
+	if _, err := bm.Start(BuildRequest{Slug: `..\..\evil`, Format: "apk", Debug: true}); err == nil {
+		t.Fatal("expected BuildManager.Start to reject path-traversal slug")
 	}
 }

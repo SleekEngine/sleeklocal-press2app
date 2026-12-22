@@ -1,0 +1,1 @@
+var e=new URL(`news-magazine-BvC8h3ES.jpg`,import.meta.url).href;export{e as default};

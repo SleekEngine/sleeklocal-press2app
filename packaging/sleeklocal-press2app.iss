@@ -464,7 +464,7 @@ end;
 
 procedure DeletePress2AppOwnedData(const DataDir: string);
 var
-  OwnedDirs: array[0..11] of string;
+  OwnedDirs: array[0..13] of string;
   OwnedFiles: array[0..4] of string;
   I: Integer;
   Target: string;
@@ -484,6 +484,8 @@ begin
   OwnedDirs[9] := 'updates';
   OwnedDirs[10] := 'webview2';
   OwnedDirs[11] := 'metro-cache';
+  OwnedDirs[12] := 'templates';
+  OwnedDirs[13] := 'ab';
 
   for I := 0 to GetArrayLength(OwnedDirs) - 1 do
   begin

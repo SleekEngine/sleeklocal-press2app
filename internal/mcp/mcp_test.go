@@ -92,25 +92,48 @@ func TestMCPSecretRedactionAndAILockEnforcement(t *testing.T) {
 		t.Fatalf("app_compliance_check failed: %+v", compResp)
 	}
 
-	// 6. Full 31-tool catalog, 10 starter kits in app_create, and all tools dispatch cleanly.
+	// 6. Full 42-tool catalog, all 20 starter kits in app_create, 39 blocks in block_add, canonical theme_update fields, and all tools dispatch cleanly.
 	tools := AllTools()
-	if len(tools) != 31 {
-		t.Fatalf("expected 31 MCP tools, got %d", len(tools))
+	if len(tools) != 42 {
+		t.Fatalf("expected 42 MCP tools, got %d", len(tools))
 	}
 	foundCreate := false
+	foundBlockAdd := false
+	foundThemeUpdate := false
 	for _, td := range tools {
-		if td.Name == "app_create" {
+		rawSchema, _ := json.Marshal(td.InputSchema)
+		switch td.Name {
+		case "app_create":
 			foundCreate = true
-			rawSchema, _ := json.Marshal(td.InputSchema)
-			for _, kit := range []string{"modern-shop", "boutique-fashion", "grocery-quick-add", "news-magazine", "business-services", "blank-canvas", "restaurant-cafe", "courses-lms", "directory-listings", "podcast-audio"} {
+			for _, kit := range []string{
+				"blank-canvas", "modern-shop", "boutique-fashion", "grocery-quick-add",
+				"news-magazine", "business-services", "restaurant-cafe", "courses-lms",
+				"directory-listings", "podcast-audio", "salon-spa-booking", "fitness-gym-club",
+				"events-tickets", "travel-hotel-guide", "community-club", "nonprofit-charity",
+				"auto-motors", "agency-portfolio", "electronics-megastore", "local-services-marketplace",
+			} {
 				if !strings.Contains(string(rawSchema), kit) {
 					t.Fatalf("app_create schema missing starter kit %q", kit)
 				}
 			}
+		case "block_add":
+			foundBlockAdd = true
+			for _, needle := range []string{"39", "quick_action_grid", "listing_cards", "header_style", "hero_style", "pagination_style", "cpt_slug", "sync_orders"} {
+				if !strings.Contains(string(rawSchema), needle) {
+					t.Fatalf("block_add schema missing %q", needle)
+				}
+			}
+		case "theme_update":
+			foundThemeUpdate = true
+			for _, needle := range []string{"warm_paper", "midnight", "floating_pill", "navigation_mode", "tab_bar_surface", "tab_bar_labels", "drawer_header_style", "drawer_logo_display", "drawer_logo_url", "drawer_side", "drawer_style", "drawer_show_categories"} {
+				if !strings.Contains(string(rawSchema), needle) {
+					t.Fatalf("theme_update schema missing %q", needle)
+				}
+			}
 		}
 	}
-	if !foundCreate {
-		t.Fatal("app_create tool not found")
+	if !foundCreate || !foundBlockAdd || !foundThemeUpdate {
+		t.Fatalf("expected app_create, block_add, and theme_update tools in catalog")
 	}
 
 	newToolCalls := []struct {
@@ -118,6 +141,10 @@ func TestMCPSecretRedactionAndAILockEnforcement(t *testing.T) {
 		args string
 	}{
 		{"project_status", `{}`},
+		{"catalog_list", `{}`},
+		{"preset_apply", `{"slug":"demo","screen_id":"home","preset_id":"flash-sale-product-row"}`},
+		{"tabs_update", `{"slug":"demo","bottom_tabs":[{"screen_id":"home","label":"Home","icon":"home"}]}`},
+		{"system_screens_update", `{"slug":"demo","system_screens":{"splash":{"loader":"dots"}}}`},
 		{"app_screenshot", `{"slug":"demo","screen_id":"home","theme":"dark"}`},
 		{"app_logs", `{"slug":"demo","lines":20}`},
 		{"preview_start", `{"slug":"demo"}`},
@@ -126,6 +153,13 @@ func TestMCPSecretRedactionAndAILockEnforcement(t *testing.T) {
 		{"press_dual_status", `{}`},
 		{"android_toolchain_status", `{}`},
 		{"android_build_status", `{}`},
+		{"cloud_account_status", `{}`},
+		{"cloud_build_status", `{}`},
+		{"wp_legal_discover", `{"url":"https://example.com"}`},
+		{"template_list", `{}`},
+		{"template_save", `{"app_slug":"demo","name":"My Kit"}`},
+		{"template_export", `{"slug":"my-kit"}`},
+		{"media_list", `{"slug":"demo"}`},
 	}
 	for _, tc := range newToolCalls {
 		req := `{"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":"` + tc.name + `","arguments":` + tc.args + `}}`
@@ -160,12 +194,12 @@ func TestMCPEditorAutoConfigAndBackup(t *testing.T) {
 	}
 
 	editors := DetectEditors(home, appData)
-	if len(editors) != 6 {
-		t.Fatalf("expected 6 editors, got %d", len(editors))
+	if len(editors) != 9 {
+		t.Fatalf("expected 9 editors, got %d", len(editors))
 	}
 
-	// Connect all 6 editors safely into isolated temp dirs
-	for _, id := range []string{"antigravity", "claude-code", "cursor", "vscode", "windsurf", "codex"} {
+	// Connect all 9 editors safely into isolated temp dirs
+	for _, id := range []string{"antigravity", "claude-code", "claude-desktop", "cursor", "vscode", "windsurf", "kiro", "codex", "gemini-cli"} {
 		res, err := ConnectEditor(id, `C:\Tools\slpress2app.exe`, home, appData)
 		if err != nil {
 			t.Fatalf("ConnectEditor(%s): %v", id, err)
@@ -194,11 +228,129 @@ func TestMCPEditorAutoConfigAndBackup(t *testing.T) {
 		t.Fatalf("Codex config did not preserve model or add sleeklocal-press2app: %s", string(newCodex))
 	}
 
-	// Re-detect must show all 6 connected!
+	// Re-detect must show all 9 connected!
 	after := DetectEditors(home, appData)
 	for _, e := range after {
 		if !e.Connected {
 			t.Fatalf("expected %s to report Connected=true after ConnectEditor", e.ID)
 		}
+	}
+}
+
+func TestMCPEditorJSONCBOMTrailingCommasAndNullDoc(t *testing.T) {
+	home := t.TempDir()
+	appData := filepath.Join(home, "AppData", "Roaming")
+
+	// 1. VS Code config with UTF-8 BOM, // comments, /* block */ comments, trailing commas, and https:// inside strings.
+	vsPath := filepath.Join(appData, "Code", "User", "mcp.json")
+	if err := os.MkdirAll(filepath.Dir(vsPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	jsoncBody := "\xEF\xBB\xBF" + `{
+  // Leading line comment
+  "servers": {
+    /* Existing remote server with https:// inside quotes */
+    "docs-server": {
+      "url": "https://docs.example.com/mcp", // inline comment
+    },
+  },
+}
+`
+	if err := os.WriteFile(vsPath, []byte(jsoncBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ConnectEditor("vscode", `C:\Tools\slpress2app.exe`, home, appData); err != nil {
+		t.Fatalf("ConnectEditor(vscode) failed on JSONC+BOM config: %v", err)
+	}
+	rawVS, err := os.ReadFile(vsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawVS), "https://docs.example.com/mcp") {
+		t.Fatalf("JSONC parser mangled https:// URL inside string: %s", string(rawVS))
+	}
+	if !strings.Contains(string(rawVS), "sleeklocal-press2app") {
+		t.Fatalf("expected sleeklocal-press2app written to VS Code config: %s", string(rawVS))
+	}
+
+	// Verify DetectEditors parses JSONC with BOM and comments when checking connected status.
+	jsoncConnected := "\xEF\xBB\xBF" + `{
+  // Connected server comment
+  "servers": {
+    "sleeklocal-press2app": {
+      "type": "stdio",
+      "command": "C:\\Tools\\slpress2app.exe",
+      "args": ["mcp",],
+    },
+  },
+}`
+	if err := os.WriteFile(vsPath, []byte(jsoncConnected), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	editors := DetectEditors(home, appData)
+	vsConnected := false
+	for _, ed := range editors {
+		if ed.ID == "vscode" {
+			vsConnected = ed.Connected
+		}
+	}
+	if !vsConnected {
+		t.Fatal("expected DetectEditors to recognize JSONC+BOM connected VS Code config")
+	}
+
+	// 2. JSON literal "null" in an existing config file must NOT panic.
+	cursorPath := filepath.Join(home, ".cursor", "mcp.json")
+	if err := os.MkdirAll(filepath.Dir(cursorPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cursorPath, []byte("null\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := ConnectEditor("cursor", `C:\Tools\slpress2app.exe`, home, appData)
+	if err != nil || !res.Connected {
+		t.Fatalf("ConnectEditor(cursor) failed on JSON null file: res=%+v err=%v", res, err)
+	}
+}
+
+func TestMCPAppLockInspectModeAndUnlockGuard(t *testing.T) {
+	caller := stubCaller{
+		fn: func(op string, params any) (any, error) {
+			if op == ipc.OpAppGet {
+				return map[string]any{"slug": "demo", "locked": true}, nil
+			}
+			if op == ipc.OpAppLock {
+				return map[string]any{"slug": "demo", "locked": true}, nil
+			}
+			return map[string]any{"ok": true}, nil
+		},
+	}
+	srv := NewServer("test", caller)
+
+	// 1. Omitting `locked` inspects lock status cleanly without returning PROTECTED_APP_BLOCKED.
+	inspectReq := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"app_lock","arguments":{"slug":"demo"}}}`
+	inspectResp := srv.HandleRaw(context.Background(), []byte(inspectReq))
+	if inspectResp == nil || inspectResp.Error != nil {
+		t.Fatalf("expected inspect app_lock to succeed, got %+v", inspectResp)
+	}
+	b, _ := json.Marshal(inspectResp.Result)
+	if strings.Contains(string(b), `"isError":true`) || !strings.Contains(string(b), `\"locked\":true`) {
+		t.Fatalf("expected inspect app_lock result with locked:true, got %s", string(b))
+	}
+
+	// 2. Explicit locked:false MUST still be refused with PROTECTED_APP_BLOCKED.
+	unlockReq := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"app_lock","arguments":{"slug":"demo","locked":false}}}`
+	unlockResp := srv.HandleRaw(context.Background(), []byte(unlockReq))
+	ub, _ := json.Marshal(unlockResp.Result)
+	if !strings.Contains(string(ub), `"isError":true`) || !strings.Contains(string(ub), ipc.CodeProtectedAppBlocked) {
+		t.Fatalf("expected locked:false to return PROTECTED_APP_BLOCKED, got %s", string(ub))
+	}
+
+	// 3. Explicit locked:true succeeds and forwards OpAppLock.
+	lockReq := `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"app_lock","arguments":{"slug":"demo","locked":true}}}`
+	lockResp := srv.HandleRaw(context.Background(), []byte(lockReq))
+	lb, _ := json.Marshal(lockResp.Result)
+	if strings.Contains(string(lb), `"isError":true`) {
+		t.Fatalf("expected locked:true to succeed, got %s", string(lb))
 	}
 }

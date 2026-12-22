@@ -47,6 +47,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if cmd == "mcp" {
 		return runMCP(os.Stdin, stdout, stderr)
 	}
+	if len(rest) > 0 && isHelpFlag(rest[0]) {
+		printSubcommandUsage(stdout, cmd)
+		return 0
+	}
 
 	var (
 		data any
@@ -70,6 +74,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		data, err = cmdDaemon(rest)
 	case "apps":
 		data, err = cmdApps(rest)
+	case "theme":
+		data, err = cmdTheme(rest)
+	case "kits", "templates":
+		data, err = cmdKits(rest)
 	case "wp":
 		data, err = cmdWP(rest)
 	case "export":
@@ -84,6 +92,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		data, err = cmdIcon(rest)
 	case "android":
 		data, err = cmdAndroid(rest)
+	case "cloud":
+		data, err = cmdCloud(rest)
 	case "update":
 		data, err = cmdUpdate(rest)
 	case "help", "--help", "-h":
@@ -310,6 +320,33 @@ func requireInteractiveSlugConfirm(actionLabel, slug string) error {
 	return nil
 }
 
+func cmdTheme(args []string) (any, error) {
+	if len(args) < 2 || args[0] != "set" {
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, "Missing theme subcommand or slug.", "Usage: slpress2app theme set <slug> [--mode light|dark|system] [--primary #RRGGBB] [--nav-mode tabs|tabs_drawer|drawer_only] [--tab-style standard|floating_pill|active_pill|top_line|dot|center_action] [--drawer-style slide_over|floating_card|scale_reveal] [--drawer-side left|right] [--drawer-header brand|profile]", false)
+	}
+	if err := ensureDaemonRunning(false); err != nil {
+		return nil, err
+	}
+	p := ipc.ThemeUpdateParams{Slug: args[1]}
+	fs := flag.NewFlagSet("theme set", flag.ContinueOnError)
+	fs.StringVar(&p.Mode, "mode", "", "Theme mode: light | dark | system")
+	fs.StringVar(&p.PrimaryHex, "primary", "", "Primary brand hex color (#RRGGBB)")
+	fs.StringVar(&p.DarkHex, "dark", "", "Dark mode accent hex color (#RRGGBB)")
+	fs.StringVar(&p.NavigationMode, "nav-mode", "", "Navigation layout: tabs | tabs_drawer | drawer_only")
+	fs.StringVar(&p.TabBarStyle, "tab-style", "", "Bottom bar style: standard | floating_pill | active_pill | top_line | dot | center_action")
+	fs.StringVar(&p.DrawerStyle, "drawer-style", "", "Slide-out drawer style: slide_over | floating_card | scale_reveal")
+	fs.StringVar(&p.DrawerSide, "drawer-side", "", "Slide-out drawer side: left | right")
+	fs.StringVar(&p.DrawerHeaderStyle, "drawer-header", "", "Slide-out drawer header: brand | profile")
+	if err := fs.Parse(args[2:]); err != nil {
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, err.Error(), "", false)
+	}
+	var out any
+	if err := callRPC(10*time.Second, ipc.OpThemeUpdate, p, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func cmdWP(args []string) (any, error) {
 	if len(args) == 0 {
 		return nil, ipc.NewError(ipc.CodeInvalidArgument, "Missing wp subcommand.", "Use: diagnose <url>, discover <url>, fetch-preview <url>, or local-press.", false)
@@ -336,8 +373,76 @@ func cmdWP(args []string) (any, error) {
 			return wpbridge.SamplePreviewData(strings.TrimPrefix(u, "sample:")), nil
 		}
 		return wpbridge.FetchPreviewData(context.Background(), u)
+	case "detect-legal":
+		if len(args) < 2 {
+			return nil, ipc.NewError(ipc.CodeInvalidArgument, "Missing URL.", "Usage: slpress2app wp detect-legal <url>", false)
+		}
+		return wpbridge.DiscoverWordPressLegalPages(context.Background(), args[1])
 	default:
-		return nil, ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Unknown wp subcommand %q.", args[0]), "Use: diagnose, discover, fetch-preview, or local-press.", false)
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Unknown wp subcommand %q.", args[0]), "Use: diagnose, discover, fetch-preview, detect-legal, or local-press.", false)
+	}
+}
+
+func cmdKits(args []string) (any, error) {
+	if len(args) == 0 {
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, "Missing kits subcommand.", "Use: catalog, list, save <app-slug> --name <name>, export <kit-slug> [--out <path>], or import <file>.", false)
+	}
+	if err := ensureDaemonRunning(false); err != nil {
+		return nil, err
+	}
+	var res any
+	switch args[0] {
+	case "catalog", "builtins":
+		if err := callRPC(10*time.Second, ipc.OpStarterList, nil, &res); err != nil {
+			return nil, err
+		}
+		return res, nil
+	case "list":
+		if err := callRPC(10*time.Second, ipc.OpTemplateList, nil, &res); err != nil {
+			return nil, err
+		}
+		return res, nil
+	case "save":
+		if len(args) < 2 {
+			return nil, ipc.NewError(ipc.CodeInvalidArgument, "Missing app slug.", "Usage: slpress2app kits save <app-slug> --name <name> [--category <cat>]", false)
+		}
+		p := ipc.TemplateSaveParams{AppSlug: args[1]}
+		fs := flag.NewFlagSet("kits save", flag.ContinueOnError)
+		fs.StringVar(&p.Name, "name", "", "Custom starter kit name")
+		fs.StringVar(&p.Description, "desc", "", "Short description")
+		fs.StringVar(&p.Category, "category", "Commerce", "Kit category")
+		fs.StringVar(&p.OverwriteSlug, "overwrite", "", "Optional existing kit slug to update")
+		if err := fs.Parse(args[2:]); err != nil {
+			return nil, ipc.NewError(ipc.CodeInvalidArgument, err.Error(), "", false)
+		}
+		if err := callRPC(15*time.Second, ipc.OpTemplateSave, p, &res); err != nil {
+			return nil, err
+		}
+		return res, nil
+	case "export":
+		if len(args) < 2 {
+			return nil, ipc.NewError(ipc.CodeInvalidArgument, "Missing kit slug.", "Usage: slpress2app kits export <kit-slug> [--out <path>]", false)
+		}
+		outPath := ""
+		fs := flag.NewFlagSet("kits export", flag.ContinueOnError)
+		fs.StringVar(&outPath, "out", "", "Optional output .p2akit.json path")
+		if err := fs.Parse(args[2:]); err != nil {
+			return nil, ipc.NewError(ipc.CodeInvalidArgument, err.Error(), "", false)
+		}
+		if err := callRPC(15*time.Second, ipc.OpTemplateExportFile, ipc.TemplateExportFileParams{Slug: args[1], OutputPath: outPath}, &res); err != nil {
+			return nil, err
+		}
+		return res, nil
+	case "import":
+		if len(args) < 2 {
+			return nil, ipc.NewError(ipc.CodeInvalidArgument, "Missing .p2akit.json file path.", "Usage: slpress2app kits import <file-path>", false)
+		}
+		if err := callRPC(15*time.Second, ipc.OpTemplateImportFile, ipc.TemplateImportFileParams{SourcePath: args[1]}, &res); err != nil {
+			return nil, err
+		}
+		return res, nil
+	default:
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Unknown kits subcommand %q.", args[0]), "Use catalog, list, save, export, or import.", false)
 	}
 }
 
@@ -356,7 +461,9 @@ func cmdExport(args []string) (any, error) {
 	fs.StringVar(&outDir, "out", "", "Output directory")
 	fs.BoolVar(&includeCI, "ci", true, "Include GitHub Actions workflow")
 	fs.BoolVar(&includeEAS, "eas", true, "Include Expo EAS config")
-	_ = fs.Parse(args[1:])
+	if err := fs.Parse(args[1:]); err != nil {
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, err.Error(), "Usage: slpress2app export <slug> [--out <dir>] [--ci=true|false] [--eas=true|false]", false)
+	}
 	var res any
 	if err := callRPC(30*time.Second, ipc.OpExportExpo, ipc.ExportExpoParams{
 		Slug:       slug,
@@ -403,6 +510,9 @@ func cmdBridge(args []string) (any, error) {
 }
 
 func cmdCompliance(args []string) (any, error) {
+	if len(args) >= 2 && args[0] == "check" && isHelpFlag(args[1]) {
+		return map[string]any{"usage": "slpress2app compliance check <slug> [--dir <export_dir>]"}, nil
+	}
 	if len(args) < 2 || args[0] != "check" {
 		return nil, ipc.NewError(ipc.CodeInvalidArgument, "Invalid compliance command.", "Usage: slpress2app compliance check <slug> [--dir <export_dir>]", false)
 	}
@@ -413,7 +523,9 @@ func cmdCompliance(args []string) (any, error) {
 	var exportDir string
 	fs := flag.NewFlagSet("compliance check", flag.ContinueOnError)
 	fs.StringVar(&exportDir, "dir", "", "Optional exported Expo project directory to inspect")
-	_ = fs.Parse(args[2:])
+	if err := fs.Parse(args[2:]); err != nil {
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, err.Error(), "Usage: slpress2app compliance check <slug> [--dir <export_dir>]", false)
+	}
 	var res any
 	if err := callRPC(15*time.Second, ipc.OpAppComplianceCheck, ipc.ComplianceCheckParams{
 		Slug:      slug,
@@ -614,6 +726,78 @@ func cmdUpdate(args []string) (any, error) {
 	return res, nil
 }
 
+func cmdCloud(args []string) (any, error) {
+	if len(args) == 0 {
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, "Usage: slpress2app cloud <status|login|logout|build <slug> [--platform android|ios] [--profile preview|production]|refresh|cancel>", "", false)
+	}
+	if err := ensureDaemonRunning(false); err != nil {
+		return nil, err
+	}
+	switch args[0] {
+	case "status":
+		var force bool
+		fs := flag.NewFlagSet("cloud status", flag.ContinueOnError)
+		fs.BoolVar(&force, "verify", false, "Force live verification with Expo Cloud")
+		if err := fs.Parse(args[1:]); err != nil {
+			return nil, ipc.NewError(ipc.CodeInvalidArgument, err.Error(), "Usage: slpress2app cloud status [--verify]", false)
+		}
+		var acct map[string]any
+		if err := callRPC(35*time.Second, ipc.OpCloudAccountStatus, ipc.CloudAccountStatusParams{Force: force}, &acct); err != nil {
+			return nil, err
+		}
+		var build map[string]any
+		_ = callRPC(10*time.Second, ipc.OpCloudBuildStatus, nil, &build)
+		return map[string]any{"account": acct, "build": build}, nil
+	case "login":
+		var res map[string]any
+		if err := callRPC(15*time.Second, ipc.OpCloudAccountLogin, nil, &res); err != nil {
+			return nil, err
+		}
+		return res, nil
+	case "logout":
+		var res map[string]any
+		if err := callRPC(20*time.Second, ipc.OpCloudAccountLogout, nil, &res); err != nil {
+			return nil, err
+		}
+		return res, nil
+	case "refresh":
+		var res map[string]any
+		if err := callRPC(30*time.Second, ipc.OpCloudBuildRefresh, nil, &res); err != nil {
+			return nil, err
+		}
+		return res, nil
+	case "cancel":
+		var res map[string]any
+		if err := callRPC(15*time.Second, ipc.OpCloudBuildCancel, nil, &res); err != nil {
+			return nil, err
+		}
+		return res, nil
+	case "build":
+		if len(args) < 2 {
+			return nil, ipc.NewError(ipc.CodeInvalidArgument, "Usage: slpress2app cloud build <slug> [--platform android|ios] [--profile preview|production]", "", false)
+		}
+		slug := args[1]
+		var platform, profile string
+		fs := flag.NewFlagSet("cloud build", flag.ContinueOnError)
+		fs.StringVar(&platform, "platform", "android", "Target platform: android or ios")
+		fs.StringVar(&profile, "profile", "", "Build profile: preview or production")
+		if err := fs.Parse(args[2:]); err != nil {
+			return nil, ipc.NewError(ipc.CodeInvalidArgument, err.Error(), "", false)
+		}
+		var res map[string]any
+		if err := callRPC(20*time.Second, ipc.OpCloudBuildStart, ipc.CloudBuildStartParams{
+			Slug:     slug,
+			Platform: platform,
+			Profile:  profile,
+		}, &res); err != nil {
+			return nil, err
+		}
+		return res, nil
+	default:
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Unknown cloud subcommand %q.", args[0]), "Use status, login, logout, build, refresh, or cancel.", false)
+	}
+}
+
 func findSiblingBinary(name string) string {
 	if self, err := os.Executable(); err == nil {
 		candidate := filepath.Join(filepath.Dir(self), name)
@@ -698,14 +882,59 @@ Commands:
   init [--home <dir>] Initialize portable data home (prefers D:\)
   doctor Check workspace, daemon RAM, and local SleekLocal Press sites
   daemon <start|stop|status> Manage slpress2appd background service
-  apps <list|create|get|delete|lock> Manage mobile app projects
-  wp <diagnose|discover|local-press> Run Connection Doctor or discover WordPress APIs
-  export <slug> [--out <dir>] Export clean React Native + Expo SDK 58 TypeScript project
+  apps <list|create|get|delete|lock> Manage mobile app projects (20 curated starter kits + custom kits)
+  theme set <slug> [--drawer-style ...] Update app colors, navigation, tab bar, or slide-out drawer style
+  kits <catalog|list|save|export|import> Inspect built-in kits/blocks/presets or manage custom kits (.p2akit.json)
+  wp <diagnose|discover|fetch-preview|detect-legal|local-press> Diagnose WordPress sites, APIs, and legal pages
+  export <slug> [--out <dir>] Export optimized React Native + Expo SDK 58 TypeScript project
+  preview <start|stop|status|restart-clean> Control live Expo Go Wi-Fi QR preview server
+  icon set <slug> <image_path> Set and resize custom 1024x1024 app icon
   bridge <generate|install-local> Generate MIT sleeklocal-press2app-bridge.zip or install locally
-  compliance check <slug> Run App Store, Play Store & Native Fidelity pre-flight check
+  compliance check <slug> Run 22-point App Store, Play Store & Global Legal pre-flight check
   android <check|build|status|cancel> Check offline Android SDK/JDK or run throttled local build
+  cloud <status|login|logout|build|refresh|cancel> Connect Free Expo Cloud & build Android/iOS apps with 0%% local CPU
   update --check [--channel...] Check GitHub Releases (Stable/Beta) for Press2App updates
-  mcp Start thin stdio MCP server for AI coding editors
+  mcp Start thin stdio MCP server (%d typed tools) for AI coding editors
   version Show CLI version
-`, Version)
+`, Version, len(mcp.AllTools()))
+}
+
+func isHelpFlag(arg string) bool {
+	a := strings.ToLower(strings.TrimSpace(arg))
+	return a == "-h" || a == "--help" || a == "help"
+}
+
+func printSubcommandUsage(w io.Writer, cmd string) {
+	switch cmd {
+	case "init":
+		fmt.Fprintln(w, "Usage: slpress2app init [--home <dir>]")
+	case "daemon":
+		fmt.Fprintln(w, "Usage: slpress2app daemon <start|stop|status>")
+	case "apps":
+		fmt.Fprintln(w, "Usage: slpress2app apps <list|create|get|delete|lock> [args]")
+	case "theme":
+		fmt.Fprintln(w, "Usage: slpress2app theme set <slug> [--mode light|dark|system] [--primary #RRGGBB] [--nav-mode tabs|tabs_drawer|drawer_only] [--tab-style ...] [--drawer-style slide_over|floating_card|scale_reveal] [--drawer-side left|right]")
+	case "kits", "templates":
+		fmt.Fprintln(w, "Usage: slpress2app kits <catalog|list|save <app-slug> --name <name>|export <kit-slug> [--out <path>]|import <file>>")
+	case "wp":
+		fmt.Fprintln(w, "Usage: slpress2app wp <diagnose <url>|discover <url>|fetch-preview <url>|detect-legal <url>|local-press>")
+	case "export":
+		fmt.Fprintln(w, "Usage: slpress2app export <slug> [--out <dir>] [--ci=true|false] [--eas=true|false]")
+	case "bridge":
+		fmt.Fprintln(w, "Usage: slpress2app bridge <generate [--out <path>]|install-local <press-slug>>")
+	case "compliance":
+		fmt.Fprintln(w, "Usage: slpress2app compliance check <slug> [--dir <export_dir>]")
+	case "preview":
+		fmt.Fprintln(w, "Usage: slpress2app preview <start <slug>|stop|status|restart-clean <slug>>")
+	case "icon":
+		fmt.Fprintln(w, "Usage: slpress2app icon set <slug> <image_path>")
+	case "android":
+		fmt.Fprintln(w, "Usage: slpress2app android <check|build <slug> [--format apk|aab] [--debug]|status|cancel>")
+	case "cloud":
+		fmt.Fprintln(w, "Usage: slpress2app cloud <status [--verify]|login|logout|build <slug> [--platform android|ios] [--profile preview|production]|refresh|cancel>")
+	case "update":
+		fmt.Fprintln(w, "Usage: slpress2app update --check [--force] [--channel stable|beta] | --set-channel <stable|beta>")
+	default:
+		printUsage(w)
+	}
 }

@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 function sleek_p2a_get_jwt_secret() {
 	$secret = get_option( 'sleek_p2a_jwt_secret', '' );
 	if ( ! is_string( $secret ) || strlen( $secret ) < 32 ) {
-		$secret = wp_generate_password( 64, true, true );
+		$secret = bin2hex( random_bytes( 32 ) );
 		update_option( 'sleek_p2a_jwt_secret', $secret, false );
 	}
 	return $secret;
@@ -54,7 +54,7 @@ function sleek_p2a_rest_post_dispatch_nocache( $result, $server, $request ) {
 	if ( 0 !== strpos( $route, '/sleek/v1/' ) ) {
 		return $result;
 	}
-	foreach ( array( '/sleek/v1/auth/', '/sleek/v1/account', '/sleek/v1/checkout/', '/sleek/v1/cart/', '/sleek/v1/push/', '/sleek/v1/ugc/', '/sleek/v1/contact' ) as $dyn_prefix ) {
+	foreach ( array( '/sleek/v1/auth/', '/sleek/v1/account', '/sleek/v1/checkout/', '/sleek/v1/cart/', '/sleek/v1/push/', '/sleek/v1/ugc/', '/sleek/v1/contact', '/sleek/v1/comments' ) as $dyn_prefix ) {
 		if ( 0 === strpos( $route, $dyn_prefix ) ) {
 			return sleek_p2a_nocache_headers( $result );
 		}
@@ -134,12 +134,13 @@ function sleek_p2a_has_forbidden_query_auth( WP_REST_Request $request ) {
 
 
 /**
- * Check whether an IP address matches an optional comma/newline-separated allowlist (exact IP or IPv4/IPv6 CIDR).
+ * Check whether an IP address matches a required comma/newline-separated allowlist (exact IP or IPv4/IPv6 CIDR).
+ * Fails closed (returns false) whenever the allowlist is empty so forwarded headers are never blindly trusted.
  */
 function sleek_p2a_ip_in_allowlist( $ip, $raw_list ) {
 	$entries = preg_split( '/[\r\n,]+/', trim( (string) $raw_list ) );
 	if ( ! is_array( $entries ) ) {
-		return true;
+		return false;
 	}
 	$clean = array();
 	foreach ( $entries as $e ) {
@@ -149,7 +150,7 @@ function sleek_p2a_ip_in_allowlist( $ip, $raw_list ) {
 		}
 	}
 	if ( empty( $clean ) ) {
-		return true;
+		return false;
 	}
 	$ip_bin = @inet_pton( (string) $ip );
 	foreach ( $clean as $rule ) {
@@ -213,7 +214,17 @@ function sleek_p2a_get_client_ip() {
 			$candidate = trim( sanitize_text_field( wp_unslash( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) );
 		} elseif ( 'xff' === $proxy_mode && ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
 			$xff_parts = explode( ',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) );
-			$candidate = trim( (string) ( $xff_parts[0] ?? '' ) );
+			foreach ( array_reverse( $xff_parts ) as $raw_hop ) {
+				$hop = trim( (string) $raw_hop );
+				if ( '' === $hop || false === filter_var( $hop, FILTER_VALIDATE_IP ) ) {
+					continue;
+				}
+				if ( sleek_p2a_ip_in_allowlist( $hop, $trusted_proxies ) ) {
+					continue;
+				}
+				$candidate = $hop;
+				break;
+			}
 		}
 		if ( '' !== $candidate && false !== filter_var( $candidate, FILTER_VALIDATE_IP ) ) {
 			$resolved = $candidate;
@@ -226,6 +237,42 @@ function sleek_p2a_get_client_ip() {
 	}
 	return $resolved;
 }
+
+/**
+ * Prune expired rate-limit transient pairs from wp_options in bounded batches to prevent table bloat.
+ */
+function sleek_p2a_cleanup_expired_rate_limits() {
+	if ( wp_using_ext_object_cache() ) {
+		return;
+	}
+	global $wpdb;
+	$now           = time();
+	$timeout_like  = $wpdb->esc_like( '_transient_timeout_sleek_rl_' ) . '%';
+	$expired_names = $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s AND CAST(option_value AS UNSIGNED) < %d LIMIT 200",
+			$timeout_like,
+			$now
+		)
+	);
+	if ( ! is_array( $expired_names ) || empty( $expired_names ) ) {
+		return;
+	}
+	$to_delete = array();
+	foreach ( $expired_names as $timeout_opt ) {
+		$timeout_opt = (string) $timeout_opt;
+		if ( 0 !== strpos( $timeout_opt, '_transient_timeout_sleek_rl_' ) ) {
+			continue;
+		}
+		$to_delete[] = $timeout_opt;
+		$to_delete[] = '_transient_' . substr( $timeout_opt, strlen( '_transient_timeout_' ) );
+	}
+	if ( ! empty( $to_delete ) ) {
+		$placeholders = implode( ', ', array_fill( 0, count( $to_delete ), '%s' ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN ({$placeholders})", ...$to_delete ) );
+	}
+}
+add_action( 'sleek_p2a_cleanup_rl_cron', 'sleek_p2a_cleanup_expired_rate_limits' );
 
 /**
  * Fixed-window atomic rate limiter using wp_cache_incr() when an external object cache is active,
@@ -272,6 +319,9 @@ function sleek_p2a_rate_limit_check( $bucket, $max_requests = 60, $window_second
 				$opt_name
 			)
 		);
+		if ( 1 === wp_rand( 1, 50 ) ) {
+			sleek_p2a_cleanup_expired_rate_limits();
+		}
 		if ( $count > $max_requests ) {
 			return new WP_Error( 'sleek_rate_limited', 'Too many requests. Please slow down.', array( 'status' => 429 ) );
 		}
@@ -313,20 +363,24 @@ function sleek_p2a_perm_auth_public_post( WP_REST_Request $request ) {
 }
 
 /**
- * Dedicated per-token rate limit bucket for POST /sleek/v1/auth/refresh (60/min per token SHA-256)
- * so Cloudflare/carrier-NAT users never share the IP login bucket.
+ * Dual-bucket rate limit for POST /sleek/v1/auth/refresh:
+ * enforces both a per-IP ceiling (preventing random-string option-flood DoS) and a per-token SHA-256 ceiling.
  */
 function sleek_p2a_perm_auth_refresh( WP_REST_Request $request ) {
 	sleek_p2a_reset_request_auth_state();
 	if ( sleek_p2a_has_forbidden_query_auth( $request ) ) {
 		return new WP_Error( 'sleek_query_token_forbidden', 'Auth secrets in query strings or internal parameter overrides are forbidden.', array( 'status' => 400 ) );
 	}
+	$ip_rl = sleek_p2a_rate_limit_check( 'auth_refresh_ip', 120, 60 );
+	if ( is_wp_error( $ip_rl ) ) {
+		return $ip_rl;
+	}
 	$body = (array) $request->get_json_params();
 	$raw  = (string) ( $body['refresh_token'] ?? '' );
 	if ( strlen( $raw ) >= 32 ) {
 		return sleek_p2a_rate_limit_check( 'auth_refresh_tok', 60, 60, hash( 'sha256', $raw ) );
 	}
-	return sleek_p2a_rate_limit_check( 'auth_refresh_ip', 30, 60 );
+	return sleek_p2a_rate_limit_check( 'auth_refresh_short_ip', 30, 60 );
 }
 
 function sleek_p2a_perm_contact_post( WP_REST_Request $request ) {
@@ -349,11 +403,15 @@ function sleek_p2a_perm_jwt_auth( WP_REST_Request $request ) {
 
 /**
  * Detect whether the incoming REST request explicitly supplied an Authorization: Bearer header.
+ * Supports Apache/cPanel REDIRECT_HTTP_AUTHORIZATION fallback when HTTP_AUTHORIZATION is stripped.
  */
 function sleek_p2a_request_has_bearer_header( WP_REST_Request $request ) {
 	$auth = $request->get_header( 'authorization' );
 	if ( empty( $auth ) && isset( $_SERVER['HTTP_AUTHORIZATION'] ) ) {
 		$auth = sanitize_text_field( wp_unslash( $_SERVER['HTTP_AUTHORIZATION'] ) );
+	}
+	if ( empty( $auth ) && isset( $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ) ) {
+		$auth = sanitize_text_field( wp_unslash( $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ) );
 	}
 	return is_string( $auth ) && 0 === stripos( trim( $auth ), 'Bearer ' );
 }
@@ -437,4 +495,17 @@ function sleek_p2a_perm_ugc_report( WP_REST_Request $request ) {
 	// Allow strictly rate-limited guest UGC reports so unauthenticated readers can flag abusive content (Apple Guideline 1.2).
 	sleek_p2a_set_auth_user_id( 0 );
 	return sleek_p2a_rate_limit_check( 'ugc_report_guest', 8, 300 );
+}
+
+function sleek_p2a_perm_comment_post( WP_REST_Request $request ) {
+	sleek_p2a_reset_request_auth_state();
+	if ( sleek_p2a_has_forbidden_query_auth( $request ) ) {
+		return new WP_Error( 'sleek_query_token_forbidden', 'Auth secrets in query strings or internal parameter overrides are forbidden.', array( 'status' => 400 ) );
+	}
+	$user = sleek_p2a_verify_bearer_jwt( $request );
+	if ( is_wp_error( $user ) ) {
+		return $user;
+	}
+	sleek_p2a_set_auth_user_id( (int) $user->ID );
+	return sleek_p2a_rate_limit_check( 'comment_post_u_' . (int) $user->ID, 10, 60 );
 }

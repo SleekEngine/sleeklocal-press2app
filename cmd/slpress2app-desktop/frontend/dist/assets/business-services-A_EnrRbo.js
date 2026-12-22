@@ -1,0 +1,1 @@
+var e=new URL(`business-services-tVkIJwwi.jpg`,import.meta.url).href;export{e as default};

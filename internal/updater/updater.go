@@ -32,7 +32,39 @@ const (
 	CheckTimeout                       = 5 * time.Second
 	CacheTTL                           = 6 * time.Hour
 	MaxAssetDownloadBytes        int64 = 100 << 20 // 100 MiB download cap
+	MaxUpdaterRedirects                = 5
 )
+
+func updaterCheckRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= MaxUpdaterRedirects {
+		return fmt.Errorf("too many redirects (%d) while contacting update server", len(via))
+	}
+	if !AllowInsecureBaseURLForTest && !strings.EqualFold(req.URL.Scheme, "https") {
+		return fmt.Errorf("refused insecure redirect to %s://%s", req.URL.Scheme, req.URL.Host)
+	}
+	return nil
+}
+
+func hardenUpdaterHTTPClient(client *http.Client, timeout time.Duration) *http.Client {
+	if client == nil {
+		return &http.Client{
+			Timeout:       timeout,
+			CheckRedirect: updaterCheckRedirect,
+		}
+	}
+	cloned := *client
+	prev := cloned.CheckRedirect
+	cloned.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := updaterCheckRedirect(req, via); err != nil {
+			return err
+		}
+		if prev != nil {
+			return prev(req, via)
+		}
+		return nil
+	}
+	return &cloned
+}
 
 // AllowInsecureBaseURLForTest is strictly a test-only override hook for httptest.Server unit tests.
 // Production binaries NEVER set this to true.
@@ -152,9 +184,7 @@ func CheckGitHubRelease(
 	reqCtx, cancel := context.WithTimeout(ctx, CheckTimeout)
 	defer cancel()
 
-	if client == nil {
-		client = &http.Client{Timeout: CheckTimeout}
-	}
+	client = hardenUpdaterHTTPClient(client, CheckTimeout)
 
 	var endpoint string
 	if ch == "beta" {
@@ -256,7 +286,11 @@ func CheckGitHubRelease(
 	minisignSigned := checksumsURL != "" && sigURL != ""
 	statusMsg := "You are up to date."
 	if available {
-		statusMsg = fmt.Sprintf("Version %s is ready (%s channel).", latestVer, ch)
+		if ch == "beta" {
+			statusMsg = fmt.Sprintf("Version %s is ready (Early Access).", latestVer)
+		} else {
+			statusMsg = fmt.Sprintf("Version %s is ready.", latestVer)
+		}
 	}
 
 	return UpdateCheckResult{
@@ -473,9 +507,7 @@ func VerifyAndStageUpdateForVersion(
 	if len(pubKeys) == 0 {
 		pubKeys = DefaultTrustedPublicKeys
 	}
-	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Minute}
-	}
+	client = hardenUpdaterHTTPClient(client, 5*time.Minute)
 
 	checksumsName := "SHA256SUMS.txt"
 	checksumsURL := base + "/" + checksumsName
@@ -488,8 +520,8 @@ func VerifyAndStageUpdateForVersion(
 	if err != nil {
 		return StagedUpdateResult{}, ipc.NewError(
 			ipc.CodeOffline,
-			fmt.Sprintf("Failed to download %s from %s: %v", checksumsName, checksumsURL, err),
-			"Check your internet connection and retry.",
+			"Could not download the update verification file. Please check your internet connection.",
+			"Check your internet connection and try again.",
 			true,
 		)
 	}
@@ -499,8 +531,8 @@ func VerifyAndStageUpdateForVersion(
 	if err != nil {
 		return StagedUpdateResult{}, ipc.NewError(
 			ipc.CodeSignatureInvalid,
-			fmt.Sprintf("Failed to download Minisign signature from %s: %v", sigURL, err),
-			fmt.Sprintf("Releases must include a signed %s.minisig file.", checksumsName),
+			"Could not download the official SleekLocal update signature.",
+			"Update stopped for your safety. Please try again later.",
 			true,
 		)
 	}
@@ -509,8 +541,8 @@ func VerifyAndStageUpdateForVersion(
 	if err != nil {
 		return StagedUpdateResult{}, ipc.NewError(
 			ipc.CodeSignatureInvalid,
-			fmt.Sprintf("Release %s Minisign verification failed: %v", checksumsName, err),
-			"Staging aborted. Only Minisign-verified SleekEngine releases are trusted.",
+			"Could not verify the official SleekLocal digital signature for this update.",
+			"Update stopped for your safety. Only official verified updates can be installed.",
 			false,
 		)
 	}
@@ -519,8 +551,8 @@ func VerifyAndStageUpdateForVersion(
 	if err != nil {
 		return StagedUpdateResult{}, ipc.NewError(
 			ipc.CodeSignatureInvalid,
-			fmt.Sprintf("Failed to parse verified %s: %v", checksumsName, err),
-			"Release checksum manifest is malformed.",
+			"The update verification file could not be read safely.",
+			"Please try again later or download the update directly from the releases page.",
 			false,
 		)
 	}
@@ -533,8 +565,8 @@ func VerifyAndStageUpdateForVersion(
 	if !ok {
 		return StagedUpdateResult{}, ipc.NewError(
 			ipc.CodeInvalidArgument,
-			fmt.Sprintf("Asset %q is not listed in verified %s.", chosenAsset, checksumsName),
-			"Choose an asset listed in the signed release checksums.",
+			fmt.Sprintf("Installer %q was not found in the verified update list.", chosenAsset),
+			"Please check for updates again to refresh the release list.",
 			false,
 		)
 	}
@@ -556,8 +588,8 @@ func VerifyAndStageUpdateForVersion(
 		if !matchesComment && !matchesAsset {
 			return StagedUpdateResult{}, ipc.NewError(
 				ipc.CodeSignatureInvalid,
-				fmt.Sprintf("Signed manifest does not match requested release tag %q.", urlTag),
-				"Refused mismatched or replayed release manifest.",
+				"This update does not match the expected version and was stopped for your safety.",
+				"Please check for updates again.",
 				false,
 			)
 		}
@@ -573,16 +605,16 @@ func VerifyAndStageUpdateForVersion(
 		if effectiveVer == "" {
 			return StagedUpdateResult{}, ipc.NewError(
 				ipc.CodeSignatureInvalid,
-				"Signed release manifest does not declare a verifiable version.",
-				"Refusing to stage an unversioned update.",
+				"This update is missing required version information and was stopped for your safety.",
+				"Please try again later.",
 				false,
 			)
 		}
 		if !IsNewerVersion(effectiveVer, currentVersion) {
 			return StagedUpdateResult{}, ipc.NewError(
 				ipc.CodeSignatureInvalid,
-				fmt.Sprintf("Refused update downgrade/replay: signed release v%s is not newer than current v%s.", effectiveVer, NormalizeVersion(currentVersion)),
-				"Only releases strictly newer than the installed version can be staged.",
+				fmt.Sprintf("Version v%s is not newer than your installed version (v%s).", effectiveVer, NormalizeVersion(currentVersion)),
+				"Only newer versions of Press2App can be installed.",
 				false,
 			)
 		}
@@ -601,8 +633,8 @@ func VerifyAndStageUpdateForVersion(
 		_ = os.Remove(tmpPath)
 		return StagedUpdateResult{}, ipc.NewError(
 			ipc.CodeOffline,
-			fmt.Sprintf("Failed to download %s: %v", chosenAsset, dlErr),
-			"Check connectivity and retry.",
+			"Could not download the update installer. Please check your internet connection.",
+			"Check your internet connection and try again.",
 			true,
 		)
 	}
@@ -610,8 +642,8 @@ func VerifyAndStageUpdateForVersion(
 		_ = os.Remove(tmpPath)
 		return StagedUpdateResult{}, ipc.NewError(
 			ipc.CodeSignatureInvalid,
-			fmt.Sprintf("SHA-256 mismatch for %s (got %s, expected %s).", chosenAsset, actualSHA, expectedSHA),
-			"Downloaded release file did not match signed SHA256SUMS.txt; discarded.",
+			"The downloaded update file failed its safety check and was discarded.",
+			"Please try downloading the update again.",
 			false,
 		)
 	}

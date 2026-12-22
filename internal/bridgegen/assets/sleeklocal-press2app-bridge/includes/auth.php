@@ -80,6 +80,9 @@ function sleek_p2a_verify_bearer_jwt( WP_REST_Request $request ) {
 	if ( empty( $auth ) && isset( $_SERVER['HTTP_AUTHORIZATION'] ) ) {
 		$auth = sanitize_text_field( wp_unslash( $_SERVER['HTTP_AUTHORIZATION'] ) );
 	}
+	if ( empty( $auth ) && isset( $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ) ) {
+		$auth = sanitize_text_field( wp_unslash( $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ) );
+	}
 	if ( ! is_string( $auth ) || 0 !== stripos( trim( $auth ), 'Bearer ' ) ) {
 		return new WP_Error( 'sleek_missing_bearer', 'Missing Authorization: Bearer token.', array( 'status' => 401 ) );
 	}
@@ -179,6 +182,66 @@ function sleek_p2a_revoke_refresh_token( $user_id ) {
 }
 
 /**
+ * Record an 8-second refresh rotation grace window keyed by (user_id, previous_hash) and bound
+ * to the user's current token_version so parallel mobile requests arriving right after 15m JWT
+ * expiry receive the freshly rotated token pair instead of tripping false-positive reuse revocation.
+ */
+function sleek_p2a_record_refresh_grace( $user_id, $old_hash, $access_token, $refresh_token, $ttl = 8 ) {
+	$uid = (int) $user_id;
+	if ( $uid <= 0 || '' === (string) $old_hash ) {
+		return;
+	}
+	$window    = max( 1, min( 15, (int) $ttl ) );
+	$grace_key = 'sleek_rfg_' . substr( hash( 'sha256', $uid . '|' . (string) $old_hash ), 0, 24 );
+	set_transient(
+		$grace_key,
+		array(
+			'user_id'       => $uid,
+			'old_hash'      => (string) $old_hash,
+			'ver'           => sleek_p2a_get_token_version( $uid ),
+			'access_token'  => (string) $access_token,
+			'refresh_token' => (string) $refresh_token,
+			'expires_at'    => time() + $window,
+		),
+		$window
+	);
+}
+
+/**
+ * Look up a still-valid 8-second refresh rotation grace record for a just-rotated token hash.
+ */
+function sleek_p2a_find_refresh_grace( $user_id, $candidate_hash ) {
+	$uid = (int) $user_id;
+	if ( $uid <= 0 || '' === (string) $candidate_hash ) {
+		return null;
+	}
+	$grace_key = 'sleek_rfg_' . substr( hash( 'sha256', $uid . '|' . (string) $candidate_hash ), 0, 24 );
+	$grace     = get_transient( $grace_key );
+	if ( ! is_array( $grace ) ) {
+		return null;
+	}
+	if ( (int) ( $grace['user_id'] ?? 0 ) !== $uid ) {
+		return null;
+	}
+	if ( (int) ( $grace['ver'] ?? 0 ) !== sleek_p2a_get_token_version( $uid ) ) {
+		delete_transient( $grace_key );
+		return null;
+	}
+	if ( time() > (int) ( $grace['expires_at'] ?? 0 ) ) {
+		delete_transient( $grace_key );
+		return null;
+	}
+	$stored_old = (string) ( $grace['old_hash'] ?? '' );
+	if ( '' === $stored_old || ! hash_equals( $stored_old, (string) $candidate_hash ) ) {
+		return null;
+	}
+	if ( empty( $grace['access_token'] ) || empty( $grace['refresh_token'] ) ) {
+		return null;
+	}
+	return $grace;
+}
+
+/**
  * Detect replay of a previously rotated refresh token; if replayed, revoke all sessions for that user.
  * Unauthenticated random guesses never match rotated hashes and therefore cannot trigger logout DoS.
  */
@@ -266,8 +329,10 @@ function sleek_p2a_route_auth_login( WP_REST_Request $request ) {
 	$cart_token    = sanitize_text_field( (string) $request->get_header( 'cart-token' ) );
 	$guest_items   = isset( $body['items'] ) && is_array( $body['items'] ) ? sleek_p2a_sanitize_checkout_items( $body['items'] ) : array();
 	$guest_coupons = isset( $body['coupons'] ) && is_array( $body['coupons'] ) ? sleek_p2a_sanitize_checkout_coupons( $body['coupons'] ) : array();
+	$cart_merged   = false;
 	if ( ( '' !== $cart_token || ! empty( $guest_items ) ) && sleek_p2a_woo_active() ) {
 		do_action( 'sleek_merge_guest_cart', $user->ID, $cart_token, $guest_items, $guest_coupons );
+		$cart_merged = ! empty( $guest_items );
 	}
 
 	return sleek_p2a_nocache_headers( new WP_REST_Response( array(
@@ -276,6 +341,7 @@ function sleek_p2a_route_auth_login( WP_REST_Request $request ) {
 		'token_type'    => 'Bearer',
 		'expires_in'    => SLEEK_P2A_JWT_TTL,
 		'user'          => sleek_p2a_format_user( $user ),
+		'cart_merged'   => $cart_merged,
 	), 200 ) );
 }
 
@@ -306,8 +372,24 @@ function sleek_p2a_route_auth_register( WP_REST_Request $request ) {
 		return new WP_Error( 'sleek_registration_failed', 'Unable to complete registration with the provided details. If you already have an account, please sign in or reset your password.', array( 'status' => 400 ) );
 	}
 
-	$role     = sleek_p2a_woo_active() ? 'customer' : 'subscriber';
-	$username = sanitize_user( current( explode( '@', $email ) ) . '_' . wp_rand( 1000, 9999 ), true );
+	$role        = sleek_p2a_woo_active() ? 'customer' : 'subscriber';
+	$email_parts = explode( '@', $email );
+	$local       = isset( $email_parts[0] ) && '' !== trim( (string) $email_parts[0] ) ? (string) $email_parts[0] : 'user';
+	$base_user   = sanitize_user( $local, true );
+	if ( '' === $base_user ) {
+		$base_user = 'user';
+	}
+	$username = '';
+	for ( $attempt = 0; $attempt < 6; $attempt++ ) {
+		$candidate_user = sanitize_user( $base_user . '_' . wp_rand( 1000, 99999 ), true );
+		if ( '' !== $candidate_user && ! username_exists( $candidate_user ) ) {
+			$username = $candidate_user;
+			break;
+		}
+	}
+	if ( '' === $username ) {
+		$username = sanitize_user( $base_user . '_' . bin2hex( random_bytes( 4 ) ), true );
+	}
 	if ( sleek_p2a_woo_active() && function_exists( 'wc_create_new_customer' ) ) {
 		$user_id = wc_create_new_customer( $email, $username, $password );
 		if ( ! is_wp_error( $user_id ) && '' !== $name ) {
@@ -368,6 +450,18 @@ function sleek_p2a_route_auth_refresh( WP_REST_Request $request ) {
 		}
 	}
 	if ( '' === $matched_hash ) {
+		$grace = sleek_p2a_find_refresh_grace( $user_id, $candidate_hash );
+		if ( is_array( $grace ) ) {
+			if ( sleek_p2a_user_has_2fa_enabled( $user_id ) ) {
+				return new WP_Error( 'sleek_2fa_required', 'Two-factor authentication is enabled on this account. Mobile token refresh is disabled for 2FA accounts.', array( 'status' => 403 ) );
+			}
+			return sleek_p2a_nocache_headers( new WP_REST_Response( array(
+				'access_token'  => (string) $grace['access_token'],
+				'refresh_token' => (string) $grace['refresh_token'],
+				'token_type'    => 'Bearer',
+				'expires_in'    => SLEEK_P2A_JWT_TTL,
+			), 200 ) );
+		}
 		if ( sleek_p2a_handle_refresh_reuse( $user_id, $candidate_hash ) ) {
 			return new WP_Error( 'sleek_refresh_reused', 'Refresh token reuse detected. All sessions have been revoked for security. Please log in again.', array( 'status' => 401 ) );
 		}
@@ -378,10 +472,17 @@ function sleek_p2a_route_auth_refresh( WP_REST_Request $request ) {
 	if ( ! $user ) {
 		return new WP_Error( 'sleek_user_missing', 'Account not found.', array( 'status' => 401 ) );
 	}
+	if ( sleek_p2a_user_has_2fa_enabled( $user->ID ) ) {
+		return new WP_Error( 'sleek_2fa_required', 'Two-factor authentication is enabled on this account. Mobile token refresh is disabled for 2FA accounts.', array( 'status' => 403 ) );
+	}
+
+	$new_access  = sleek_p2a_issue_jwt( $user->ID );
+	$new_refresh = sleek_p2a_issue_refresh_token( $user->ID, $matched_hash );
+	sleek_p2a_record_refresh_grace( $user->ID, $matched_hash, $new_access, $new_refresh, 8 );
 
 	return sleek_p2a_nocache_headers( new WP_REST_Response( array(
-		'access_token'  => sleek_p2a_issue_jwt( $user->ID ),
-		'refresh_token' => sleek_p2a_issue_refresh_token( $user->ID, $matched_hash ),
+		'access_token'  => $new_access,
+		'refresh_token' => $new_refresh,
 		'token_type'    => 'Bearer',
 		'expires_in'    => SLEEK_P2A_JWT_TTL,
 	), 200 ) );
@@ -436,6 +537,22 @@ function sleek_p2a_allowed_shipping_fields() {
 	return array( 'first_name', 'last_name', 'company', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country', 'phone' );
 }
 
+function sleek_p2a_count_completed_orders( $uid ) {
+	$uid = absint( $uid );
+	if ( $uid <= 0 || ! sleek_p2a_woo_active() || ! function_exists( 'wc_get_orders' ) ) {
+		return 0;
+	}
+	$ids = wc_get_orders(
+		array(
+			'customer_id' => $uid,
+			'status'      => array( 'wc-completed' ),
+			'return'      => 'ids',
+			'limit'       => 500,
+		)
+	);
+	return is_array( $ids ) ? count( $ids ) : 0;
+}
+
 function sleek_p2a_build_profile_payload( WP_User $user ) {
 	$uid      = (int) $user->ID;
 	$billing  = array();
@@ -450,15 +567,16 @@ function sleek_p2a_build_profile_payload( WP_User $user ) {
 		$shipping[ $field ] = (string) get_user_meta( $uid, 'shipping_' . $field, true );
 	}
 	return array(
-		'id'           => $uid,
-		'username'     => (string) $user->user_login,
-		'email'        => (string) $user->user_email,
-		'first_name'   => (string) get_user_meta( $uid, 'first_name', true ),
-		'last_name'    => (string) get_user_meta( $uid, 'last_name', true ),
-		'display_name' => (string) $user->display_name,
-		'roles'        => array_values( (array) $user->roles ),
-		'billing'      => $billing,
-		'shipping'     => $shipping,
+		'id'                     => $uid,
+		'username'               => (string) $user->user_login,
+		'email'                  => (string) $user->user_email,
+		'first_name'             => (string) get_user_meta( $uid, 'first_name', true ),
+		'last_name'              => (string) get_user_meta( $uid, 'last_name', true ),
+		'display_name'           => (string) $user->display_name,
+		'roles'                  => array_values( (array) $user->roles ),
+		'billing'                => $billing,
+		'shipping'               => $shipping,
+		'completed_orders_count' => sleek_p2a_count_completed_orders( $uid ),
 	);
 }
 
@@ -676,6 +794,9 @@ function sleek_p2a_render_web_delete_account_page() {
 					if ( sleek_p2a_is_protected_from_self_delete( $user ) ) {
 						$is_error = true;
 						$message  = 'Accounts with publishing or store management privileges (Administrator, Shop Manager, Editor, Author) cannot be deleted from the public web form.';
+					} elseif ( sleek_p2a_user_has_2fa_enabled( $user->ID ) ) {
+						$is_error = true;
+						$message  = 'Two-factor authentication is enabled on this account. Please sign in to your account dashboard or contact store support to delete this account.';
 					} else {
 						sleek_p2a_bump_token_version( $user->ID );
 						sleek_p2a_revoke_refresh_token( $user->ID );

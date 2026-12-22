@@ -3,9 +3,10 @@ package project
 func buildArticleTTSPlayerTSX() string {
 	return `// SleekLocal Press2App — Multilingual 3,000-Char Chunked TTS Mini-Player (expo-speech)
 // Emitted ONLY when Article Reader TTS is enabled in Studio.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import * as Speech from "expo-speech";
+import { pickContrastInk } from "../../hooks/useThemeTokens";
 
 const MAX_CHUNK_CHARS = 3000;
 const MULTILINGUAL_SENTENCE_SPLIT = /(?<=[.!?।。])\s+/u;
@@ -46,65 +47,92 @@ export function ArticleTTSPlayer({ title, bodyText, accentHex = "#0284C7" }: Art
   const [rate, setRate] = useState(1.0);
   const [chunkIdx, setChunkIdx] = useState(0);
   const sessionIdRef = useRef(0);
-  const chunks = splitProseForSpeech(title + ". " + bodyText);
+  const mountedRef = useRef(true);
+  const chunks = useMemo(() => splitProseForSpeech(title + ". " + bodyText), [title, bodyText]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       sessionIdRef.current += 1;
-      void Speech.stop();
+      void Speech.stop().catch(() => {});
     };
   }, []);
 
   const speakFrom = (index: number, sessionId: number, speed: number) => {
-    if (sessionId !== sessionIdRef.current || index >= chunks.length) {
+    if (!mountedRef.current || sessionId !== sessionIdRef.current) {
+      return;
+    }
+    if (index >= chunks.length) {
       setPlaying(false);
       return;
     }
     setChunkIdx(index);
     Speech.speak(chunks[index], {
       rate: speed,
-      onDone: () => speakFrom(index + 1, sessionId, speed),
+      onDone: () => {
+        if (!mountedRef.current || sessionId !== sessionIdRef.current) return;
+        speakFrom(index + 1, sessionId, speed);
+      },
       onStopped: () => {
-        if (sessionId === sessionIdRef.current) setPlaying(false);
+        if (mountedRef.current && sessionId === sessionIdRef.current) setPlaying(false);
       },
       onError: () => {
-        if (sessionId === sessionIdRef.current) setPlaying(false);
+        if (mountedRef.current && sessionId === sessionIdRef.current) setPlaying(false);
       },
     });
   };
 
-  const togglePlay = () => {
+  const togglePlay = async () => {
     sessionIdRef.current += 1;
     const mySession = sessionIdRef.current;
     if (playing) {
-      void Speech.stop();
       setPlaying(false);
+      try {
+        await Speech.stop();
+      } catch {
+        // Ignore stop errors
+      }
       return;
     }
+    if (chunks.length === 0) return;
+    try {
+      await Speech.stop();
+    } catch {
+      // Ignore prior stop errors
+    }
+    if (!mountedRef.current || mySession !== sessionIdRef.current) return;
     setPlaying(true);
     speakFrom(0, mySession, rate);
   };
 
-  const cycleRate = () => {
+  const cycleRate = async () => {
     const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
     const next = speeds[(speeds.indexOf(rate) + 1) % speeds.length];
     setRate(next);
     if (playing) {
       sessionIdRef.current += 1;
-      void Speech.stop();
-      speakFrom(chunkIdx, sessionIdRef.current, next);
+      const mySession = sessionIdRef.current;
+      try {
+        await Speech.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      if (mountedRef.current && mySession === sessionIdRef.current) {
+        speakFrom(chunkIdx, mySession, next);
+      }
     }
   };
 
   return (
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 12, borderRadius: 16, borderCurve: "continuous", backgroundColor: "#111318" }}>
-      <Pressable onPress={togglePlay} style={{ backgroundColor: accentHex, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 }}>
-        <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12 }}>{playing ? "Stop Audio" : "Listen to Article"}</Text>
+      <Pressable onPress={() => void togglePlay()} style={{ backgroundColor: accentHex, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 }}>
+        <Text style={{ color: pickContrastInk(accentHex), fontWeight: "700", fontSize: 12 }}>{playing ? "Stop Audio" : "Listen to Article"}</Text>
       </Pressable>
       <Text style={{ color: "#9CA3AF", fontSize: 11, fontVariant: ["tabular-nums"] }}>
         {chunks.length > 0 ? ` + "`Part ${chunkIdx + 1}/${chunks.length}`" + ` : "Ready"}
       </Text>
-      <Pressable onPress={cycleRate} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.1)" }}>
+      <Pressable onPress={() => void cycleRate()} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.1)" }}>
         <Text style={{ color: "#F1F2F6", fontWeight: "600", fontSize: 11, fontVariant: ["tabular-nums"] }}>{rate}x</Text>
       </Pressable>
     </View>
@@ -182,10 +210,11 @@ import React from "react";
 import { Pressable, Text, View } from "react-native";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { useThemeTokens } from "../../hooks/useThemeTokens";
+import { decodeHtmlEntities } from "../utils/html";
 
 export function extractAudioUrlFromHtml(html: string): string {
   const m = (html || "").match(/https?:\/\/[^\s"'<>]+\.(?:mp3|m4a|aac|wav|ogg)(?:\?[^\s"'<>]*)?/i);
-  return m && m[0] ? m[0] : "";
+  return m && m[0] ? decodeHtmlEntities(m[0]) : "";
 }
 
 function formatClock(sec: number): string {
@@ -197,10 +226,11 @@ function formatClock(sec: number): string {
 
 export function AudioEpisodeBar({ title, audioUrl }: { title: string; audioUrl: string }) {
   const tokens = useThemeTokens();
-  const player = useAudioPlayer(audioUrl ? { uri: audioUrl } : null);
+  const cleanAudioUrl = decodeHtmlEntities(audioUrl || "").trim();
+  const player = useAudioPlayer(cleanAudioUrl ? { uri: cleanAudioUrl } : null);
   const status = useAudioPlayerStatus(player);
 
-  if (!audioUrl) return null;
+  if (!cleanAudioUrl) return null;
 
   const isPlaying = Boolean(status.playing);
   const current = typeof status.currentTime === "number" ? status.currentTime : 0;
@@ -210,6 +240,13 @@ export function AudioEpisodeBar({ title, audioUrl }: { title: string; audioUrl: 
     if (isPlaying) {
       player.pause();
     } else {
+      if (duration > 0 && current >= duration - 0.5) {
+        try {
+          player.seekTo(0);
+        } catch {
+          // Ignore seek errors on streaming sources
+        }
+      }
       player.play();
     }
   };
@@ -231,7 +268,7 @@ export function AudioEpisodeBar({ title, audioUrl }: { title: string; audioUrl: 
         onPress={togglePlay}
         style={{ backgroundColor: tokens.accent, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 }}
       >
-        <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700" }}>
+        <Text style={{ color: tokens.accentInk, fontSize: 12, fontWeight: "700" }}>
           {isPlaying ? "Pause" : "Play Audio"}
         </Text>
       </Pressable>
@@ -252,16 +289,22 @@ export function AudioEpisodeBar({ title, audioUrl }: { title: string; audioUrl: 
 // buildBiometricLockGateTSX emits src/core/components/BiometricLockGate.tsx (ONLY when EnableBiometric=true).
 func buildBiometricLockGateTSX() string {
 	return `// SleekLocal Press2App — Biometric Lock Gate (expo-local-authentication)
-import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View, type AppStateStatus } from "react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 import { useThemeTokens } from "../../hooks/useThemeTokens";
+
+const RE_LOCK_GRACE_MS = 30_000;
 
 export function BiometricLockGate({ children }: { children: React.ReactNode }) {
   const tokens = useThemeTokens();
   const [checking, setChecking] = useState(Platform.OS !== "web");
   const [unlocked, setUnlocked] = useState(Platform.OS === "web");
   const [statusMsg, setStatusMsg] = useState("");
+  const unlockedRef = useRef(unlocked);
+  const inFlightRef = useRef(false);
+  const backgroundedAtRef = useRef<number | null>(null);
+  unlockedRef.current = unlocked;
 
   const promptUnlock = useCallback(async () => {
     if (Platform.OS === "web") {
@@ -269,6 +312,8 @@ export function BiometricLockGate({ children }: { children: React.ReactNode }) {
       setChecking(false);
       return;
     }
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setChecking(true);
     setStatusMsg("");
     try {
@@ -286,11 +331,14 @@ export function BiometricLockGate({ children }: { children: React.ReactNode }) {
       if (res.success) {
         setUnlocked(true);
       } else {
-        setStatusMsg("Authentication was cancelled. Tap below to try again.");
+        setUnlocked(false);
+        setStatusMsg("Authentication was cancelled. Tap Unlock Now to try again.");
       }
     } catch {
-      setUnlocked(true);
+      setUnlocked(false);
+      setStatusMsg("Could not verify biometrics. Tap Unlock Now to try again.");
     } finally {
+      inFlightRef.current = false;
       setChecking(false);
     }
   }, []);
@@ -299,42 +347,77 @@ export function BiometricLockGate({ children }: { children: React.ReactNode }) {
     void promptUnlock();
   }, [promptUnlock]);
 
-  if (unlocked) {
-    return <>{children}</>;
-  }
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
+      if (nextState === "background") {
+        if (unlockedRef.current) {
+          backgroundedAtRef.current = Date.now();
+        }
+      } else if (nextState === "active") {
+        const bgAt = backgroundedAtRef.current;
+        backgroundedAtRef.current = null;
+        if (bgAt !== null && Date.now() - bgAt >= RE_LOCK_GRACE_MS) {
+          setUnlocked(false);
+          void promptUnlock();
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [promptUnlock]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: tokens.bg, justifyContent: "center", alignItems: "center", padding: 24, gap: 14 }}>
-      <Text style={{ fontSize: 20, fontWeight: "800", color: tokens.text }}>App Locked</Text>
-      <Text style={{ fontSize: 13.5, color: tokens.muted, textAlign: "center", maxWidth: 320 }}>
-        Verify with Face ID, Fingerprint, or your device passcode to continue.
-      </Text>
-      {checking ? (
-        <ActivityIndicator size="large" color={tokens.accent} />
-): (
-        <Pressable
-          onPress={() => void promptUnlock()}
-          style={{ backgroundColor: tokens.accent, paddingHorizontal: 22, paddingVertical: 13, borderRadius: 12, borderCurve: "continuous" }}
+    <View style={{ flex: 1 }}>
+      {children}
+      {!unlocked && (
+        <View
+          accessibilityViewIsModal
+          style={[
+            StyleSheet.absoluteFillObject,
+            {
+              zIndex: 9999,
+              elevation: 20,
+              backgroundColor: tokens.bg,
+              justifyContent: "center",
+              alignItems: "center",
+              padding: 24,
+              gap: 14,
+            },
+          ]}
         >
-          <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 14.5 }}>Unlock Now</Text>
-        </Pressable>
-)}
-      {statusMsg !== "" && <Text style={{ fontSize: 12.5, color: tokens.muted, textAlign: "center" }}>{statusMsg}</Text>}
+          <Text style={{ fontSize: 20, fontWeight: "800", color: tokens.text }}>App Locked</Text>
+          <Text style={{ fontSize: 13.5, color: tokens.muted, textAlign: "center", maxWidth: 320 }}>
+            Verify with Face ID, Fingerprint, or your device passcode to continue.
+          </Text>
+          {checking ? (
+            <ActivityIndicator size="large" color={tokens.accent} />
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void promptUnlock()}
+              style={{ backgroundColor: tokens.accent, paddingHorizontal: 22, paddingVertical: 13, borderRadius: 12, borderCurve: "continuous" }}
+            >
+              <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 14.5 }}>Unlock Now</Text>
+            </Pressable>
+          )}
+          {statusMsg !== "" && <Text style={{ fontSize: 12.5, color: tokens.muted, textAlign: "center" }}>{statusMsg}</Text>}
+        </View>
+      )}
     </View>
-);
+  );
 }
 `
 }
 
 // buildBarcodeScannerModalTSX emits src/core/components/BarcodeScannerModal.tsx (ONLY when EnableBarcode=true).
-// Gates OS camera permission behind PermissionDisclosureModal (Google Play Prominent Disclosure).
+// Renders camera prominent disclosure as an inline overlay View inside the scanner Modal (avoids nested <Modal> iOS freeze).
 func buildBarcodeScannerModalTSX() string {
 	return `// SleekLocal Press2App — Live Camera SKU / Barcode Scanner Modal (expo-camera SDK 58)
 import React, { useEffect, useRef, useState } from "react";
-import { Modal, Pressable, Text, View } from "react-native";
+import { Linking, Modal, Pressable, Text, View } from "react-native";
 import { BarcodeScanningResult, CameraView, useCameraPermissions } from "expo-camera";
 import { PermissionDisclosureModal } from "../compliance/PermissionDisclosureModal";
-import { useThemeTokens } from "../../hooks/useThemeTokens";
+import { pickContrastInk, useThemeTokens } from "../../hooks/useThemeTokens";
 
 export interface BarcodeScannerModalProps {
   visible: boolean;
@@ -348,6 +431,8 @@ export function BarcodeScannerModal({ visible, accentHex, onClose, onScanned }: 
   const [permission, requestPermission] = useCameraPermissions();
   const [showDisclosure, setShowDisclosure] = useState(false);
   const handledRef = useRef(false);
+  const btnBg = accentHex || tokens.accent;
+  const btnInk = pickContrastInk(btnBg);
 
   useEffect(() => {
     if (visible) {
@@ -365,6 +450,8 @@ export function BarcodeScannerModal({ visible, accentHex, onClose, onScanned }: 
     onScanned(data);
   };
 
+  const blockedPermanently = Boolean(permission && !permission.granted && permission.canAskAgain === false);
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: "#08090C" }}>
@@ -381,16 +468,29 @@ export function BarcodeScannerModal({ visible, accentHex, onClose, onScanned }: 
               Camera Access Needed
             </Text>
             <Text style={{ color: "#9CA3AF", fontSize: 13.5, textAlign: "center", maxWidth: 320 }}>
-              Allow camera access to scan product barcodes and look up matching WooCommerce SKUs instantly.
+              {blockedPermanently
+                ? "Camera permission was denied. Open your device settings to enable camera access for barcode scanning."
+                : "Allow camera access to scan product barcodes and look up matching WooCommerce SKUs instantly."}
             </Text>
-            <Pressable
-              onPress={() => setShowDisclosure(true)}
-              style={{ backgroundColor: accentHex || tokens.accent, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12 }}
-            >
-              <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 14 }}>Allow Camera</Text>
-            </Pressable>
+            {blockedPermanently ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void Linking.openSettings().catch(() => {})}
+                style={{ backgroundColor: btnBg, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12 }}
+              >
+                <Text style={{ color: btnInk, fontWeight: "700", fontSize: 14 }}>Open Settings</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setShowDisclosure(true)}
+                style={{ backgroundColor: btnBg, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12 }}
+              >
+                <Text style={{ color: btnInk, fontWeight: "700", fontSize: 14 }}>Allow Camera</Text>
+              </Pressable>
+            )}
           </View>
-): (
+        ) : (
           <View style={{ flex: 1, overflow: "hidden" }}>
             <CameraView
               style={{ flex: 1 }}
@@ -408,12 +508,13 @@ export function BarcodeScannerModal({ visible, accentHex, onClose, onScanned }: 
               </View>
             </View>
           </View>
-)}
+        )}
 
         <PermissionDisclosureModal
+          inline
           visible={showDisclosure}
           kind="camera"
-          accentHex={accentHex || tokens.accent}
+          accentHex={btnBg}
           onDecline={() => setShowDisclosure(false)}
           onAccept={() => {
             setShowDisclosure(false);
@@ -422,7 +523,7 @@ export function BarcodeScannerModal({ visible, accentHex, onClose, onScanned }: 
         />
       </View>
     </Modal>
-);
+  );
 }
 `
 }

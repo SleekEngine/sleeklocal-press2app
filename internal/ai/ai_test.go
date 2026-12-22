@@ -422,3 +422,214 @@ func TestAITestConnectionRejectsTruncatedJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestAIFlexibleNavigationThemeAndSystemPromptSync(t *testing.T) {
+	mgr, _ := newTestProjectManager(t)
+	eng := NewEngine(mgr, memSecrets{})
+
+	// 1. Verify system prompt reflects 39 blocks, canonical surface moods, 6 tab bar styles, and header/hero presets.
+	sp := buildSystemPrompt("build")
+	for _, needle := range []string{
+		"quick_action_grid",
+		"listing_cards",
+		"warm_paper",
+		"midnight",
+		"floating_pill",
+		"active_pill",
+		"top_line",
+		"tabs_drawer",
+		"drawer_show_categories",
+		"header_style",
+		"hero_style",
+	} {
+		if !strings.Contains(sp, needle) {
+			t.Fatalf("AI system prompt missing %q", needle)
+		}
+	}
+
+	// 2. Apply canonical mood + flexible menu + drawer options via ApplyOps.
+	showCats := true
+	drawerOn := true
+	updated, _, _, err := eng.ApplyOps("test-shop", "nav-upgrade", []PatchOp{{
+		Op:                   "update_theme",
+		SurfaceMood:          "warm_paper",
+		NavigationMode:       "tabs_drawer",
+		TabBarStyle:          "floating_pill",
+		TabBarSurface:        "dark",
+		TabBarLabels:         "active_only",
+		DrawerEnabled:        &drawerOn,
+		DrawerHeaderStyle:    "profile",
+		DrawerSide:           "right",
+		DrawerStyle:          "scale_reveal",
+		DrawerShowCategories: &showCats,
+	}})
+	if err != nil {
+		t.Fatalf("ApplyOps flexible nav update failed: %v", err)
+	}
+	if updated.Theme.SurfaceMood != "warm_paper" ||
+		updated.Theme.NavigationMode != "tabs_drawer" ||
+		updated.Theme.TabBarStyle != "floating_pill" ||
+		updated.Theme.TabBarSurface != "dark" ||
+		updated.Theme.TabBarLabels != "active_only" ||
+		!updated.Theme.DrawerEnabled ||
+		updated.Theme.DrawerHeaderStyle != "profile" ||
+		updated.Theme.DrawerSide != "right" ||
+		updated.Theme.DrawerStyle != "scale_reveal" ||
+		!updated.Theme.DrawerShowCategories {
+		t.Fatalf("unexpected theme after AI update: %+v", updated.Theme)
+	}
+
+	// 3. Regression: drawer_enabled=false must demote tabs_drawer back to tabs!
+	drawerOff := false
+	demoted, _, _, err := eng.ApplyOps("test-shop", "disable-drawer", []PatchOp{{
+		Op:            "update_theme",
+		DrawerEnabled: &drawerOff,
+	}})
+	if err != nil {
+		t.Fatalf("ApplyOps drawer_enabled=false failed: %v", err)
+	}
+	if demoted.Theme.DrawerEnabled || demoted.Theme.NavigationMode != "tabs" {
+		t.Fatalf("expected drawer_enabled=false to demote tabs_drawer -> tabs, got %+v", demoted.Theme)
+	}
+
+	// 4. Legacy alias normalization (crisp -> clean, pill -> floating_pill) still succeeds cleanly.
+	aliased, _, _, err := eng.ApplyOps("test-shop", "legacy-alias", []PatchOp{{
+		Op:          "update_theme",
+		SurfaceMood: "crisp",
+		TabBarStyle: "pill",
+	}})
+	if err != nil {
+		t.Fatalf("ApplyOps legacy alias failed: %v", err)
+	}
+	if aliased.Theme.SurfaceMood != "clean" || aliased.Theme.TabBarStyle != "floating_pill" {
+		t.Fatalf("expected crisp->clean and pill->floating_pill, got %+v", aliased.Theme)
+	}
+}
+
+func TestAIValidationParityBalancedJSONAndProviderSafety(t *testing.T) {
+	mgr, proj := newTestProjectManager(t)
+	eng := NewEngine(mgr, memSecrets{})
+
+	// 1. Resolved screenID: update_block with empty screen_id targeting a block on screen 1 (NOT screen 0) MUST update screen 1.
+	if len(proj.Screens) < 2 || len(proj.Screens[1].Blocks) == 0 {
+		t.Fatalf("expected modern-shop starter kit to have at least 2 screens with blocks")
+	}
+	targetBlockID := proj.Screens[1].Blocks[0].ID
+	updated, _, _, err := eng.ApplyOps("test-shop", "update screen 1 block", []PatchOp{
+		{Op: "update_block", ScreenID: "", BlockID: targetBlockID, Title: "Updated On Screen 1"},
+	})
+	if err != nil {
+		t.Fatalf("ApplyOps update_block on screen 1 failed: %v", err)
+	}
+	if updated.Screens[1].Blocks[0].Title != "Updated On Screen 1" {
+		t.Fatalf("expected block on screen 1 updated, got %q", updated.Screens[1].Blocks[0].Title)
+	}
+
+	// 2. Plan & Apply validation parity: reserved screen IDs & unknown modules MUST be rejected in validatePatchOps.
+	for _, reserved := range []string{"welcome", "legal", "index", "_layout", "+not-found"} {
+		if _, err := validatePatchOps(updated, []PatchOp{{Op: "add_screen", ScreenID: reserved, ScreenTitle: reserved}}, false); err == nil {
+			t.Fatalf("expected reserved screen ID %q to be rejected in Plan validation", reserved)
+		}
+	}
+	en := true
+	if _, err := validatePatchOps(updated, []PatchOp{{Op: "toggle_module", Module: "nonexistent_mod", Enabled: &en}}, false); err == nil {
+		t.Fatal("expected unknown toggle_module to be rejected in Plan validation")
+	}
+
+	// 3. Balanced string-aware JSON extraction handles leading prose, stray braces, fences, and trailing prose.
+	messy := "Sure! Note {draft}: here is your JSON:\n```json\n{\"summary\":\"Use {name} tag\",\"ops\":[]}\n```\nHope {this} helps!"
+	extracted := extractJSONBlock(messy)
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(extracted), &parsed); err != nil {
+		t.Fatalf("extractJSONBlock failed on messy output: got %q err=%v", extracted, err)
+	}
+	if parsed["summary"] != "Use {name} tag" {
+		t.Fatalf("unexpected extracted summary: %+v", parsed)
+	}
+
+	// 4. OpenAI reasoning models omit temperature, Anthropic uses max_tokens=4096, Ollama skips embedding models & scrubs Basic-Auth.
+	var sawOpenAIBody map[string]any
+	openaiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sawOpenAIBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"summary\":\"ok\",\"ops\":[]}"}}]}`))
+	}))
+	defer openaiSrv.Close()
+
+	var sawAnthropicBody map[string]any
+	anthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sawAnthropicBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"content":[{"type":"text","text":"{\"summary\":\"ok\",\"ops\":[]}"}]}`))
+	}))
+	defer anthSrv.Close()
+
+	var sawOllamaModel string
+	ollamaSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/tags" {
+			_, _ = w.Write([]byte(`{"models":[{"name":"nomic-embed-text:latest"},{"name":"bge-m3:latest"},{"name":"llama3.2:latest"}]}`))
+			return
+		}
+		var reqBody map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&reqBody)
+		sawOllamaModel, _ = reqBody["model"].(string)
+		_, _ = w.Write([]byte(`{"message":{"content":"{\"summary\":\"ok\",\"ops\":[]}"}}`))
+	}))
+	defer ollamaSrv.Close()
+
+	eng2 := NewEngine(mgr, memSecrets{
+		"openai":    "sk-test-key-1234567890abcdef",
+		"anthropic": "sk-ant-test-1234567890abcdef",
+	})
+	eng2.SetEndpointsForTest(ProviderEndpoints{
+		OpenAIBaseURL:    openaiSrv.URL,
+		AnthropicBaseURL: anthSrv.URL,
+		OllamaBaseURL:    ollamaSrv.URL,
+	})
+
+	if _, err := eng2.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "openai", Model: "o3-mini", Mode: "plan", Prompt: "Check"}); err != nil {
+		t.Fatalf("OpenAI o3-mini plan failed: %v", err)
+	}
+	if _, hasTemp := sawOpenAIBody["temperature"]; hasTemp {
+		t.Fatalf("OpenAI reasoning model o3-mini must omit temperature, got %+v", sawOpenAIBody)
+	}
+	if _, err := eng2.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "anthropic", Mode: "plan", Prompt: "Check"}); err != nil {
+		t.Fatalf("Anthropic plan failed: %v", err)
+	}
+	if mt, _ := sawAnthropicBody["max_tokens"].(float64); int(mt) != 4096 {
+		t.Fatalf("expected Anthropic max_tokens=4096, got %v", sawAnthropicBody["max_tokens"])
+	}
+	if _, err := eng2.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "ollama", Mode: "plan", Prompt: "Check"}); err != nil {
+		t.Fatalf("Ollama plan failed: %v", err)
+	}
+	if sawOllamaModel != "llama3.2:latest" {
+		t.Fatalf("expected Ollama to skip embedding models and pick llama3.2:latest, got %q", sawOllamaModel)
+	}
+
+	// 5. Literal scrubbing of API key & Ollama Basic-Auth credentials.
+	scrubbed := scrubProviderSecrets("failed calling http://alice:superSecret99@127.0.0.1:11434 with myCustomKey42", "myCustomKey42", "http://alice:superSecret99@127.0.0.1:11434")
+	if strings.Contains(scrubbed, "superSecret99") || strings.Contains(scrubbed, "myCustomKey42") {
+		t.Fatalf("provider secret leaked after scrubbing: %q", scrubbed)
+	}
+	if safeURL := sanitizeURLForDisplay("http://alice:superSecret99@127.0.0.1:11434"); strings.Contains(safeURL, "superSecret99") || strings.Contains(safeURL, "alice") {
+		t.Fatalf("Ollama Basic-Auth leaked in sanitized URL: %q", safeURL)
+	}
+
+	// 6. Distinguish context.DeadlineExceeded (timeout error) from explicit user cancellation.
+	timeoutSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(2 * time.Second):
+		case <-r.Context().Done():
+		}
+	}))
+	defer timeoutSrv.Close()
+	engTimeout := NewEngine(mgr, memSecrets{"openai": "sk-test-timeout-1234567890"})
+	engTimeout.SetEndpointsForTest(ProviderEndpoints{OpenAIBaseURL: timeoutSrv.URL})
+	tCtx, tCancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer tCancel()
+	tRes, tErr := engTimeout.Run(tCtx, ChatRequest{Slug: "test-shop", Provider: "openai", Mode: "plan", Prompt: "Timeout test"})
+	if tErr == nil || tRes.Cancelled {
+		t.Fatalf("expected timeout error (not Cancelled=true), got res=%+v err=%v", tRes, tErr)
+	}
+}

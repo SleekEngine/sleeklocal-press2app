@@ -320,6 +320,7 @@ type Paths struct {
 	AuditLog        string `json:"audit_log"`
 	AppsDir         string `json:"apps_dir"`
 	ExportsDir      string `json:"exports_dir"`
+	TemplatesDir    string `json:"templates_dir"`
 }
 
 // NewPaths constructs all portable paths anchored inside home.
@@ -347,6 +348,7 @@ func NewPaths(home string) Paths {
 		AuditLog:        filepath.Join(logsDir, "audit.log"),
 		AppsDir:         filepath.Join(cleanHome, "apps"),
 		ExportsDir:      filepath.Join(cleanHome, "exports"),
+		TemplatesDir:    filepath.Join(cleanHome, "templates"),
 	}
 }
 
@@ -366,6 +368,7 @@ func (p Paths) EnsureDirs() error {
 		p.LogsDir,
 		p.AppsDir,
 		p.ExportsDir,
+		p.TemplatesDir,
 	}
 	for _, d := range dirs {
 		if err := os.MkdirAll(d, 0o700); err != nil {

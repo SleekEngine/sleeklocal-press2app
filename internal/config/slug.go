@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/SleekEngine/sleeklocal-press2app/internal/ipc"
+	"golang.org/x/text/unicode/norm"
 )
 
 var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,38}$`)
@@ -59,9 +61,14 @@ func Slugify(raw string) string {
 	}
 	s = strings.TrimSuffix(s, ".test")
 	s = strings.TrimSuffix(s, ".local")
+	// Fold Latin diacritics (e.g. "Café Élégant" -> "cafe-elegant") before ASCII filtering.
+	s = norm.NFD.String(s)
 	var b strings.Builder
 	prevDash := false
 	for _, r := range s {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
 			prevDash = false

@@ -19,6 +19,7 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
   const [couponFeedback, setCouponFeedback] = useState("");
   const [localQty, setLocalQty] = useState<Record<string, number>>({});
   const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const pendingQtyRef = useRef<Record<string, number>>({});
   const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)": "rgba(15,23,42,0.1)";
 
   useEffect(() => {
@@ -27,12 +28,47 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
     setLocalQty(next);
   }, [cart.items]);
 
+  useEffect(() => {
+    return () => {
+      Object.values(timersRef.current).forEach((t) => clearTimeout(t));
+      timersRef.current = {};
+      pendingQtyRef.current = {};
+    };
+  }, []);
+
+  const cancelPendingQty = (key: string) => {
+    if (timersRef.current[key]) {
+      clearTimeout(timersRef.current[key]);
+      delete timersRef.current[key];
+    }
+    delete pendingQtyRef.current[key];
+  };
+
   const scheduleQty = (key: string, nextQty: number) => {
     setLocalQty((prev) => ({...prev, [key]: nextQty }));
+    pendingQtyRef.current[key] = nextQty;
     if (timersRef.current[key]) clearTimeout(timersRef.current[key]);
     timersRef.current[key] = setTimeout(() => {
+      delete timersRef.current[key];
+      delete pendingQtyRef.current[key];
       void updateQty(key, nextQty);
     }, 250);
+  };
+
+  const handleRemoveItem = async (key: string) => {
+    cancelPendingQty(key);
+    await removeItem(key);
+  };
+
+  const handleProceedCheckout = async () => {
+    const pendingEntries = Object.entries(pendingQtyRef.current);
+    for (const [k] of pendingEntries) {
+      cancelPendingQty(k);
+    }
+    for (const [k, q] of pendingEntries) {
+      await updateQty(k, q);
+    }
+    router.push("/checkout" as never);
   };
 
   const handleApplyCoupon = async () => {
@@ -56,35 +92,26 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
   }
 
   if (cart.items.length === 0) {
+    const es = (schema.system_screens as {
+      empty_states?: { cart?: { headline?: string; message?: string; cta_label?: string } };
+    } | undefined)?.empty_states?.cart;
     return (
-      <View
-        style={{
-          backgroundColor: tokens.card,
-          borderRadius: tokens.radius,
-          borderCurve: "continuous",
-          borderWidth: 1,
-          borderColor: borderCol,
-          padding: 24,
-          alignItems: "center",
-          gap: 10,
-        }}
-      >
-        <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.text }}>Your cart is empty</Text>
-        <Text style={{ fontSize: 13, color: tokens.muted, textAlign: "center" }}>
-          Add products from the catalog to start checkout.
-        </Text>
-        <Pressable
-          onPress={() => router.push("/(tabs)/shop" as never)}
-          style={{ backgroundColor: accent, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 12, borderCurve: "continuous" }}
-        >
-          <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 13 }}>Browse Catalog</Text>
-        </Pressable>
-      </View>
-);
+      <EmptyStateCard
+        icon="shopping-cart"
+        headline={es?.headline || "Your cart is empty"}
+        message={es?.message || "Add products from the catalog to start checkout."}
+        ctaLabel={es?.cta_label || "Browse Catalog"}
+        onPress={() => router.push(resolveTabRoute("shop") as never)}
+      />
+    );
   }
 
-  const unit = cart.totals.currency_minor_unit ?? 2;
+  const unit = typeof cart.totals.currency_minor_unit === "number"
+    ? Math.max(0, Math.min(6, Math.round(cart.totals.currency_minor_unit)))
+    : 2;
   const sym = cart.totals.currency_symbol || "$";
+  const cPrefix = cart.totals.currency_prefix;
+  const cSuffix = cart.totals.currency_suffix;
   const rawThreshold =
     typeof block.props?.free_shipping_threshold === "number"
       ? block.props.free_shipping_threshold
@@ -113,7 +140,7 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
             <Text style={{ fontSize: 13, fontWeight: "700", color: remainingForFreeShip <= 0 ? "#059669": tokens.text }}>
               {remainingForFreeShip <= 0
                 ? "You unlocked Free Shipping!"
-: "Add " + sym + remainingForFreeShip.toFixed(2) + " more for Free Shipping"}
+: "Add " + formatDecimalPrice(remainingForFreeShip, sym, unit, cPrefix, cSuffix) + " more for Free Shipping"}
             </Text>
             <Text style={{ fontSize: 11.5, color: tokens.muted, fontVariant: ["tabular-nums"] }}>
               {freeShipPct}%%
@@ -176,7 +203,7 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
                 </Text>
 )}
               <Text style={{ fontSize: 13.5, fontWeight: "700", color: accent, fontVariant: ["tabular-nums"] }}>
-                {formatMinorPrice(item.totals.line_total, item.totals.currency_minor_unit, item.totals.currency_symbol)}
+                {formatMinorPrice(item.totals.line_total, item.totals.currency_minor_unit, item.totals.currency_symbol, item.totals.currency_prefix, item.totals.currency_suffix)}
               </Text>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
                 {editable ? (
@@ -200,7 +227,7 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
 ): (
                   <Text style={{ fontSize: 11.5, color: tokens.muted }}>Sold individually (Qty 1)</Text>
 )}
-                <Pressable onPress={() => void removeItem(item.key)}>
+                <Pressable onPress={() => void handleRemoveItem(item.key)}>
                   <Text style={{ fontSize: 12, fontWeight: "600", color: "#DC2626" }}>Remove</Text>
                 </Pressable>
               </View>
@@ -245,7 +272,7 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
             onPress={() => void handleApplyCoupon()}
             style={{ backgroundColor: accent, borderRadius: 10, paddingHorizontal: 16, justifyContent: "center" }}
           >
-            <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12.5 }}>Apply</Text>
+            <Text style={{ color: pickContrastInk(accent), fontWeight: "700", fontSize: 12.5 }}>Apply</Text>
           </Pressable>
         </View>
         {couponFeedback !== "" && <Text style={{ fontSize: 12, color: tokens.muted }}>{couponFeedback}</Text>}
@@ -303,10 +330,10 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
                 }}
               >
                 <Text style={{ fontSize: 13, fontWeight: rate.selected ? "700": "500", color: tokens.text }}>
-                  {rate.name}
+                  {decodeHtmlEntities(rate.name)}
                 </Text>
                 <Text style={{ fontSize: 13, fontWeight: "700", color: accent, fontVariant: ["tabular-nums"] }}>
-                  {formatMinorPrice(rate.price, rate.currency_minor_unit, rate.currency_symbol)}
+                  {formatMinorPrice(rate.price, rate.currency_minor_unit, rate.currency_symbol, rate.currency_prefix, rate.currency_suffix)}
                 </Text>
               </Pressable>
 ))
@@ -331,14 +358,14 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
             Subtotal{cart.totals.display_cart_prices_including_tax ? " (incl. tax)": ""}
           </Text>
           <Text style={{ color: tokens.text, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-            {formatMinorPrice(cart.totals.total_items, unit, sym)}
+            {formatMinorPrice(cart.totals.total_items, unit, sym, cPrefix, cSuffix)}
           </Text>
         </View>
         {parseInt(cart.totals.total_discount || "0", 10) > 0 && (
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
             <Text style={{ color: "#059669", fontSize: 13 }}>Discount</Text>
             <Text style={{ color: "#059669", fontWeight: "700", fontVariant: ["tabular-nums"] }}>
-              -{formatMinorPrice(cart.totals.total_discount, unit, sym)}
+              -{formatMinorPrice(cart.totals.total_discount, unit, sym, cPrefix, cSuffix)}
             </Text>
           </View>
 )}
@@ -346,7 +373,15 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
             <Text style={{ color: tokens.muted, fontSize: 13 }}>Shipping</Text>
             <Text style={{ color: tokens.text, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-              {formatMinorPrice(cart.totals.total_shipping, unit, sym)}
+              {formatMinorPrice(cart.totals.total_shipping, unit, sym, cPrefix, cSuffix)}
+            </Text>
+          </View>
+)}
+        {parseInt(cart.totals.total_fees || "0", 10) > 0 && (
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <Text style={{ color: tokens.muted, fontSize: 13 }}>Fees</Text>
+            <Text style={{ color: tokens.text, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
+              {formatMinorPrice(cart.totals.total_fees, unit, sym, cPrefix, cSuffix)}
             </Text>
           </View>
 )}
@@ -354,7 +389,7 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
             <Text style={{ color: tokens.muted, fontSize: 13 }}>Tax</Text>
             <Text style={{ color: tokens.text, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-              {formatMinorPrice(cart.totals.total_tax, unit, sym)}
+              {formatMinorPrice(cart.totals.total_tax, unit, sym, cPrefix, cSuffix)}
             </Text>
           </View>
 )}
@@ -362,13 +397,13 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
           <Text style={{ color: tokens.text, fontSize: 15, fontWeight: "700" }}>Total</Text>
           <Text style={{ color: tokens.text, fontSize: 16, fontWeight: "800", fontVariant: ["tabular-nums"] }}>
-            {formatMinorPrice(cart.totals.total_price, unit, sym)}
+            {formatMinorPrice(cart.totals.total_price, unit, sym, cPrefix, cSuffix)}
           </Text>
         </View>
 
         <Pressable
           disabled={cartBusy}
-          onPress={() => router.push("/checkout" as never)}
+          onPress={() => void handleProceedCheckout()}
           style={{
             marginTop: 10,
             backgroundColor: accent,
@@ -378,7 +413,7 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
             alignItems: "center",
           }}
         >
-          <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 14 }}>
+          <Text style={{ color: pickContrastInk(accent), fontWeight: "700", fontSize: 14 }}>
             {cartBusy ? "Updating Cart...": "Proceed to Checkout"}
           </Text>
         </Pressable>
@@ -394,7 +429,28 @@ function ProfileHubBlock({ block, accent }: { block: ScreenBlock; accent: string
   const router = useRouter();
   const tokens = useThemeTokens();
   const { user, profile, isLoggedIn, logout, wishlist } = useStore();
+  const { gdprEnabled, ccpaEnabled, consent, openConsentPreferences, setCcpaDoNotSell } = useCompliance();
   const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)": "rgba(15,23,42,0.1)";
+
+  const legalCfg = (schema.system_screens as {
+    legal?: {
+      privacy?: { enabled?: boolean; title?: string };
+      terms?: { enabled?: boolean; title?: string };
+      refunds?: { enabled?: boolean; title?: string };
+      shipping?: { enabled?: boolean; title?: string };
+      accessibility?: { enabled?: boolean; title?: string };
+      imprint?: { enabled?: boolean; title?: string };
+    };
+  } | undefined)?.legal;
+
+  const legalRows: Array<{ label: string; route: string; enabled: boolean }> = [
+    { label: legalCfg?.privacy?.title || "Privacy Policy", route: "/legal/privacy", enabled: true },
+    { label: legalCfg?.terms?.title || "Terms of Service", route: "/legal/terms", enabled: legalCfg?.terms?.enabled !== false },
+    { label: legalCfg?.refunds?.title || "Refund & Return Policy", route: "/legal/refunds", enabled: legalCfg?.refunds?.enabled !== false },
+    { label: legalCfg?.shipping?.title || "Shipping Policy", route: "/legal/shipping", enabled: Boolean(legalCfg?.shipping?.enabled) },
+    { label: legalCfg?.accessibility?.title || "Accessibility Statement", route: "/legal/accessibility", enabled: legalCfg?.accessibility?.enabled !== false },
+    { label: legalCfg?.imprint?.title || "Business Imprint", route: "/legal/imprint", enabled: Boolean(legalCfg?.imprint?.enabled) },
+  ].filter((r) => r.enabled);
 
   const navRows: Array<{ label: string; sub: string; route: string; authOnly?: boolean }> = [
     { label: "My Orders", sub: "Track shipments, cancel pending & 1-tap re-order", route: "/account/orders", authOnly: true },
@@ -448,7 +504,7 @@ function ProfileHubBlock({ block, accent }: { block: ScreenBlock; accent: string
                 onPress={() => router.push("/account/login" as never)}
                 style={{ flex: 1, backgroundColor: accent, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
               >
-                <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 13.5 }}>Sign In</Text>
+                <Text style={{ color: pickContrastInk(accent), fontWeight: "700", fontSize: 13.5 }}>Sign In</Text>
               </Pressable>
               <Pressable
                 onPress={() => router.push("/account/register" as never)}
@@ -488,6 +544,98 @@ function ProfileHubBlock({ block, accent }: { block: ScreenBlock; accent: string
               <Text style={{ fontSize: 12, color: tokens.muted }}>{row.sub}</Text>
             </Pressable>
 ))}
+      </View>
+
+      {/* Native Legal & Privacy Center Links + GDPR Cookie Preferences + CCPA Do Not Sell/Share */}
+      <View
+        style={{
+          backgroundColor: tokens.card,
+          borderRadius: tokens.radius,
+          borderCurve: "continuous",
+          borderWidth: 1,
+          borderColor: borderCol,
+          overflow: "hidden",
+        }}
+      >
+        <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 }}>
+          <Text allowFontScaling style={{ fontSize: 11, fontWeight: "700", color: tokens.muted, textTransform: "uppercase", letterSpacing: 0.5 }}>
+            Legal &amp; Privacy
+          </Text>
+        </View>
+        {legalRows.map((row) => (
+          <Pressable
+            key={row.route}
+            accessibilityRole="button"
+            accessibilityLabel={"Open " + row.label}
+            onPress={() => router.push(row.route as never)}
+            style={{
+              minHeight: 46,
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              borderTopWidth: 1,
+              borderTopColor: borderCol,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <Text allowFontScaling style={{ fontSize: 14, fontWeight: "600", color: tokens.text }}>{row.label}</Text>
+            <Feather name="chevron-right" size={16} color={tokens.muted} />
+          </Pressable>
+        ))}
+        {gdprEnabled && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Privacy and Cookie Settings"
+            onPress={openConsentPreferences}
+            style={{
+              minHeight: 46,
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              borderTopWidth: 1,
+              borderTopColor: borderCol,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <Text allowFontScaling style={{ fontSize: 14, fontWeight: "600", color: tokens.accent }}>
+              Privacy &amp; Cookie Settings
+            </Text>
+            <Feather name="sliders" size={15} color={tokens.accent} />
+          </Pressable>
+        )}
+        {ccpaEnabled && (
+          <View
+            style={{
+              minHeight: 54,
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              borderTopWidth: 1,
+              borderTopColor: borderCol,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text allowFontScaling style={{ fontSize: 13.5, fontWeight: "600", color: tokens.text }}>
+                Do Not Sell or Share My Personal Information
+              </Text>
+              <Text allowFontScaling style={{ fontSize: 11.5, color: tokens.muted }}>
+                Sends Sec-GPC: 1 in web views and limits marketing cookies.
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="Do Not Sell or Share My Personal Information"
+              value={consent.ccpaDoNotSell}
+              onValueChange={(v) => void setCcpaDoNotSell(v)}
+              trackColor={{ false: "rgba(148,163,184,0.4)", true: accent }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+        )}
       </View>
 
       {isLoggedIn && user && block.props?.show_delete_account !== false && (
@@ -530,6 +678,8 @@ function AnnouncementBarBlock({
   const msg = typeof block.props?.message === "string" ? block.props.message: block.title || "Free shipping over $75";
   const code = typeof block.props?.code === "string" ? block.props.code: "";
   const dismissible = block.props?.dismissible !== false;
+  const ink = pickContrastInk(accent);
+  const pillBg = ink === "#FFFFFF" ? "rgba(255,255,255,0.22)" : "rgba(15,23,42,0.12)";
   return (
     <Pressable
       onPress={onPress}
@@ -545,17 +695,17 @@ function AnnouncementBarBlock({
         gap: 8,
       }}
     >
-      <Text style={{ color: "#FFFFFF", fontSize: 12.5, fontWeight: "700", flex: 1 }} numberOfLines={1}>
+      <Text style={{ color: ink, fontSize: 12.5, fontWeight: "700", flex: 1 }} numberOfLines={1}>
         {msg}
       </Text>
       {code !== "" && (
-        <View style={{ backgroundColor: "rgba(255,255,255,0.22)", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
-          <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{code}</Text>
+        <View style={{ backgroundColor: pillBg, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
+          <Text style={{ color: ink, fontSize: 11, fontWeight: "800" }}>{code}</Text>
         </View>
 )}
       {dismissible && (
         <Pressable onPress={() => setDismissed(true)} hitSlop={8}>
-          <Text style={{ color: "#FFFFFF", fontSize: 13, fontWeight: "700" }}>x</Text>
+          <Text style={{ color: ink, fontSize: 13, fontWeight: "700" }}>x</Text>
         </Pressable>
 )}
     </Pressable>
@@ -642,17 +792,20 @@ function ProductCarouselBlock({ block, accent }: { block: ScreenBlock; accent: s
               overflow: "hidden",
             }}
           >
-            {p.images?.[0]?.src ? (
-              <Image source={{ uri: p.images[0].src }} recyclingKey={"car-" + p.id} contentFit="cover" style={{ width: 152, height: 112 }} />
-): (
-              <View style={{ width: 152, height: 112, backgroundColor: borderCol }} />
-)}
+            {(() => {
+              const cardSrc = resolveBlockImageSource(p.images?.[0]?.src, p.slug, "hero-desk");
+              return cardSrc ? (
+                <Image source={cardSrc} recyclingKey={"car-" + p.id} cachePolicy="memory-disk" contentFit="cover" style={{ width: 152, height: 112 }} />
+              ) : (
+                <View style={{ width: 152, height: 112, backgroundColor: borderCol }} />
+              );
+            })()}
             <View style={{ padding: 10, gap: 3 }}>
               <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.text }} numberOfLines={1}>
                 {p.name}
               </Text>
               <Text style={{ fontSize: 13.5, fontWeight: "800", color: accent, fontVariant: ["tabular-nums"] }}>
-                {formatMinorPrice(p.prices.price, p.prices.currency_minor_unit, p.prices.currency_symbol)}
+                {formatMinorPrice(p.prices.price, p.prices.currency_minor_unit, p.prices.currency_symbol, p.prices.currency_prefix, p.prices.currency_suffix)}
               </Text>
             </View>
           </Pressable>
@@ -719,7 +872,7 @@ function StoriesBarBlock({ block, accent }: { block: ScreenBlock; accent: string
                 }}
               >
                 {thumbSrc ? (
-                  <Image source={thumbSrc} contentFit="cover" style={{ width: 50, height: 50 }} />
+                  <Image source={thumbSrc} cachePolicy="memory-disk" contentFit="cover" style={{ width: 50, height: 50 }} />
 ): (
                   <Text style={{ color: "#FFFFFF", fontSize: 10, fontWeight: "800" }} numberOfLines={1}>
                     {(st.badge || st.label).slice(0, 5)}
@@ -739,7 +892,7 @@ function StoriesBarBlock({ block, accent }: { block: ScreenBlock; accent: string
         {current && (
           <View style={{ flex: 1, backgroundColor: current.color || accent, padding: 24, justifyContent: "space-between", position: "relative" }}>
             {currentImg ? (
-              <Image source={currentImg} contentFit="cover" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.34 }} />
+              <Image source={currentImg} cachePolicy="memory-disk" contentFit="cover" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.34 }} />
 ): null}
             <View style={{ gap: 12, paddingTop: 28 }}>
               <View style={{ flexDirection: "row", gap: 6 }}>
@@ -773,7 +926,7 @@ function StoriesBarBlock({ block, accent }: { block: ScreenBlock; accent: string
                 onPress={() => {
                   const tgt = current.target || "shop";
                   setOpenIdx(null);
-                  router.push(("/(tabs)/" + (tgt === "home" ? "": tgt)) as never);
+                  router.push(resolveTabRoute(tgt) as never);
                 }}
                 style={{ backgroundColor: "#FFFFFF", paddingVertical: 14, borderRadius: 14, borderCurve: "continuous", alignItems: "center" }}
               >

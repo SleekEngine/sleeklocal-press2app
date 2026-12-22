@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/SleekEngine/sleeklocal-press2app/internal/ipc"
@@ -207,4 +208,71 @@ func (s *Store) RecordSnapshot(ctx context.Context, id, appSlug, label string, a
 		VALUES (?, ?, ?, ?, ?, ?)
 	`, id, appSlug, label, autoInt, filePath, createdAt)
 	return err
+}
+
+// DeleteSnapshot removes a deleted snapshot's index row from state.db.
+func (s *Store) DeleteSnapshot(ctx context.Context, appSlug, snapID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM snapshots WHERE id = ? AND app_slug = ?`, snapID, appSlug)
+	return err
+}
+
+// AuditEntry mirrors one redacted row in the audit_log table.
+type AuditEntry struct {
+	ID        int64  `json:"id"`
+	Actor     string `json:"actor"`
+	Action    string `json:"action"`
+	AppSlug   string `json:"app_slug"`
+	Detail    string `json:"detail"`
+	CreatedAt string `json:"created_at"`
+}
+
+// ListAudit returns the most recent redacted audit log entries (filtered by appSlug when non-empty)
+// ordered oldest-to-newest for log tail display.
+func (s *Store) ListAudit(ctx context.Context, appSlug string, limit int) ([]AuditEntry, error) {
+	if limit <= 0 || limit > 300 {
+		limit = 40
+	}
+	slug := strings.TrimSpace(appSlug)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if slug != "" {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT id, actor, action, app_slug, detail, created_at
+			FROM audit_log
+			WHERE app_slug = ?
+			ORDER BY id DESC
+			LIMIT ?
+		`, slug, limit)
+	} else {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT id, actor, action, app_slug, detail, created_at
+			FROM audit_log
+			ORDER BY id DESC
+			LIMIT ?
+		`, limit)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list audit: %w", err)
+	}
+	defer rows.Close()
+
+	entries := make([]AuditEntry, 0, limit)
+	for rows.Next() {
+		var e AuditEntry
+		if err := rows.Scan(&e.ID, &e.Actor, &e.Action, &e.AppSlug, &e.Detail, &e.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan audit: %w", err)
+		}
+		e.Detail = ipc.RedactString(e.Detail)
+		entries = append(entries, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Reverse to chronological order (oldest -> newest).
+	for i, j := 0, len(entries)-1; i < j; i, j = i+1, j-1 {
+		entries[i], entries[j] = entries[j], entries[i]
+	}
+	return entries, nil
 }

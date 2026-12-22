@@ -22,19 +22,24 @@ import {
   loginAccount,
   logoutAccount,
   mergeGuestCart,
+  onSessionExpired,
   registerAccount,
+  registerPushToken,
   removeCartCoupon,
   removeCartItem,
   selectShippingRate,
   updateAccountProfile,
   updateCartItem,
 } from "../api/storeApi";
-import { hydrateOfflineArticles } from "../storage/offlineReader";
+import { clearOfflineArticles, hydrateOfflineArticles } from "../storage/offlineReader";
 import { triggerImpact, triggerSuccess } from "../utils/haptics";
 
 const WISHLIST_KEY = "sleek_wishlist_ids_v1";
 const RECENT_PRODUCTS_KEY = "sleek_recent_products_v1";
 const RECENT_SEARCHES_KEY = "sleek_recent_searches_v1";
+const THEME_OVERRIDE_KEY = "sleek_theme_override_v1";
+const PUSH_TOKEN_KEY = "sleek_push_token_v1";
+const PUSH_DEVICE_ID_KEY = "sleek_push_device_id_v1";
 
 const EMPTY_CART: StoreCart = {
   items: [],
@@ -75,6 +80,7 @@ export interface StoreContextValue {
   register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  clearLocalUserData: () => Promise<void>;
   saveProfile: (payload: {
     first_name?: string;
     last_name?: string;
@@ -94,6 +100,8 @@ export interface StoreContextValue {
 
   lang: string;
   setLang: (code: string) => void;
+  themeOverride: "light" | "dark" | null;
+  setThemeOverride: (mode: "light" | "dark" | null) => void;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -112,6 +120,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [recentProducts, setRecentProducts] = useState<number[]>([]);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [lang, setLang] = useState("");
+  const [themeOverride, setThemeOverrideState] = useState<"light" | "dark" | null>(null);
+
+  const setThemeOverride = useCallback((mode: "light" | "dark" | null) => {
+    setThemeOverrideState(mode);
+    if (mode) {
+      void AsyncStorage.setItem(THEME_OVERRIDE_KEY, mode);
+    } else {
+      void AsyncStorage.removeItem(THEME_OVERRIDE_KEY);
+    }
+  }, []);
 
   const refreshCart = useCallback(async () => {
     if (isOfflineSource()) return;
@@ -125,6 +143,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setCartLoading(false);
     }
+  }, []);
+
+  const clearLocalUserData = useCallback(async () => {
+    setUser(null);
+    setProfile(null);
+    setCart(EMPTY_CART);
+    setCartError("");
+    setWishlist([]);
+    setRecentProducts([]);
+    setRecentSearches([]);
+    await Promise.all([
+      clearStoreCartSession().catch(() => {}),
+      clearOfflineArticles().catch(() => {}),
+      AsyncStorage.removeItem(WISHLIST_KEY).catch(() => {}),
+      AsyncStorage.removeItem(RECENT_PRODUCTS_KEY).catch(() => {}),
+      AsyncStorage.removeItem(RECENT_SEARCHES_KEY).catch(() => {}),
+    ]);
+  }, []);
+
+  useEffect(() => {
+    return onSessionExpired(() => {
+      setUser(null);
+      setProfile(null);
+    });
   }, []);
 
   const clearCart = useCallback(async () => {
@@ -158,13 +200,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const hydrate = async () => {
       try {
-        const [wRaw, rpRaw, rsRaw] = await Promise.all([
+        const [wRaw, rpRaw, rsRaw, thRaw] = await Promise.all([
           AsyncStorage.getItem(WISHLIST_KEY),
           AsyncStorage.getItem(RECENT_PRODUCTS_KEY),
           AsyncStorage.getItem(RECENT_SEARCHES_KEY),
+          AsyncStorage.getItem(THEME_OVERRIDE_KEY),
           hydrateOfflineArticles(),
         ]);
         if (!active) return;
+        if (thRaw === "light" || thRaw === "dark") {
+          setThemeOverrideState(thRaw);
+        }
         if (wRaw) {
           const parsed = JSON.parse(wRaw);
           if (Array.isArray(parsed)) setWishlist(parsed.filter((n): n is number => typeof n === "number"));
@@ -278,6 +324,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const resyncStoredPushToken = useCallback(async () => {
+    try {
+      const [token, deviceId] = await Promise.all([
+        AsyncStorage.getItem(PUSH_TOKEN_KEY),
+        AsyncStorage.getItem(PUSH_DEVICE_ID_KEY),
+      ]);
+      if (token && token.trim()) {
+        await registerPushToken(token.trim(), "expo", deviceId || "").catch(() => {});
+      }
+    } catch {
+      // Ignore push token re-sync errors
+    }
+  }, []);
+
   const login = useCallback(
     async (username: string, password: string) => {
       setAuthLoading(true);
@@ -288,19 +348,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           variation: it.variation,
         }));
         const guestCoupons = (cart.coupons || []).map((c) => c.code).filter(Boolean);
+        // Send guest items to /sleek/v1/auth/login once; only call mergeGuestCart if server explicitly reports cart_merged === false.
         const res = await loginAccount(username, password, guestItems, guestCoupons);
         setUser(res.user);
-        if (guestItems.length > 0) {
+        if (guestItems.length > 0 && res.cart_merged === false) {
           await mergeGuestCart(guestItems, guestCoupons).catch(() => {});
         }
         await refreshProfile();
         // Refresh cart while preserving Cart-Token across login
         await refreshCart();
+        void resyncStoredPushToken();
       } finally {
         setAuthLoading(false);
       }
     },
-    [cart.coupons, cart.items, refreshCart, refreshProfile]
+    [cart.coupons, cart.items, refreshCart, refreshProfile, resyncStoredPushToken]
 );
 
   const register = useCallback(
@@ -311,11 +373,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setUser(res.user);
         await refreshProfile();
         await refreshCart();
+        void resyncStoredPushToken();
       } finally {
         setAuthLoading(false);
       }
     },
-    [refreshCart, refreshProfile]
+    [refreshCart, refreshProfile, resyncStoredPushToken]
 );
 
   const logout = useCallback(async () => {
@@ -404,6 +467,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         register,
         logout,
         refreshProfile,
+        clearLocalUserData,
         saveProfile,
         wishlist,
         isWishlisted,
@@ -415,6 +479,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         clearRecentSearches,
         lang,
         setLang,
+        themeOverride,
+        setThemeOverride,
       }}
     >
       {children}
@@ -428,6 +494,11 @@ export function useStore(): StoreContextValue {
     throw new Error("useStore must be used inside StoreProvider");
   }
   return ctx;
+}
+
+export function useOptionalThemeOverride(): "light" | "dark" | null {
+  const ctx = useContext(StoreContext);
+  return ctx ? ctx.themeOverride : null;
 }
 `
 }

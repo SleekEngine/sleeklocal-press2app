@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,6 +50,10 @@ type DiagnosisResult struct {
 	BridgeVersion             string             `json:"bridge_version,omitempty"`
 	CORSAllowed               bool               `json:"cors_allowed"`
 	LatencyMS                 int64              `json:"latency_ms"`
+	ProductsCount             int                `json:"products_count"`
+	CategoriesCount           int                `json:"categories_count"`
+	PostsCount                int                `json:"posts_count"`
+	MediaCount                int                `json:"media_count"`
 	Checks                    []DoctorCheck      `json:"checks"`
 	Namespaces                []string           `json:"namespaces"`
 	DiscoveredPlugins         []DiscoveredPlugin `json:"discovered_plugins"`
@@ -72,16 +77,16 @@ type CapabilityMap struct {
 func NormalizeSiteURL(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return "", ipc.NewError(ipc.CodeInvalidArgument, "WordPress URL cannot be empty.", "Enter a site URL such as https://mystore.com or http://127.0.0.1:8080.", false)
+		return "", ipc.NewError(ipc.CodeInvalidArgument, "WordPress website URL cannot be empty.", "Enter your website URL (for example, https://mystore.com).", false)
 	}
 	if strings.ContainsAny(s, " \t\r\n") {
-		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Invalid WordPress URL %q.", raw), "Remove spaces and use a valid http:// or https:// website address.", false)
+		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Invalid WordPress URL %q.", raw), "Remove spaces and enter a valid http:// or https:// website URL.", false)
 	}
 	if ipc.ContainsWooAdminSecret(s) {
 		return "", ipc.NewError(
 			ipc.CodeSecretRejected,
-			"Refused URL containing WooCommerce Admin API secrets (ck_/cs_).",
-			"Press2App uses the safe WooCommerce Store API (/wp-json/wc/store/v1/) and never embeds admin secrets in mobile apps.",
+			"Do not paste WooCommerce admin API keys into your website URL.",
+			"Press2App connects safely through your public store feed and never stores admin keys in mobile apps.",
 			false,
 		)
 	}
@@ -130,7 +135,7 @@ func NormalizeSiteURL(raw string) (string, error) {
 		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Invalid WordPress URL %q.", raw), "Use a valid http:// or https:// website address.", false)
 	}
 	if !isValidSiteHost(host) {
-		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Invalid WordPress host %q.", raw), "Enter a valid domain (e.g. https://mystore.com) or local host (e.g. http://127.0.0.1:8080).", false)
+		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Invalid WordPress host %q.", raw), "Enter a valid website URL (for example, https://mystore.com).", false)
 	}
 	if port := u.Port(); port != "" {
 		for _, r := range port {
@@ -238,7 +243,7 @@ func DiagnoseSite(ctx context.Context, rawURL string) (DiagnosisResult, error) {
 		Namespaces:         []string{},
 		DiscoveredPlugins:  []DiscoveredPlugin{},
 		RecommendedStarter: "news-magazine",
-		SecurityNote:       "Uses WordPress REST & WooCommerce Store API — zero admin ck_/cs_ secrets embedded in your mobile app.",
+		SecurityNote:       "Connects safely through WordPress & WooCommerce public feeds — zero admin API keys embedded in your mobile app.",
 	}
 
 	client := newHTTPClient(norm, 10*time.Second)
@@ -269,7 +274,7 @@ func DiagnoseSite(ctx context.Context, rawURL string) (DiagnosisResult, error) {
 			Label:   "Site Reachability",
 			Status:  "error",
 			Summary: summary,
-			FixHint: "Start your local SleekLocal Press site (or confirm the live website is online) and click Run Doctor again.",
+			FixHint: "Start your local SleekLocal Press site (or confirm your live website is online) and click Test Connection again.",
 		})
 		return res, nil
 	}
@@ -279,18 +284,29 @@ func DiagnoseSite(ctx context.Context, rawURL string) (DiagnosisResult, error) {
 	serverHeader := strings.ToLower(resp.Header.Get("Server"))
 	cfRay := resp.Header.Get("CF-Ray")
 
+	if resp.StatusCode == http.StatusUnauthorized {
+		res.Checks = append(res.Checks, DoctorCheck{
+			ID:      "auth_required",
+			Label:   "Site Password Protection",
+			Status:  "error",
+			Summary: "Your WordPress site asked for a username and password (HTTP 401), which is common on staging or password-protected sites.",
+			FixHint: "Temporarily disable HTTP Basic Auth or site password-protection plugins for public app content, or connect your live site URL.",
+		})
+		return res, nil
+	}
+
 	if resp.StatusCode == http.StatusForbidden {
-		blocker := "Security plugin or Web Application Firewall"
-		fix := "Allowlist `/wp-json/wp/v2/*` and `/wp-json/wc/store/v1/*` in your WordPress security plugin (Wordfence, Solid Security, or iThemes)."
+		blocker := "a WordPress security plugin or firewall"
+		fix := "Allow mobile app access to `/wp-json/` in your WordPress security plugin (such as Wordfence, Solid Security, or iThemes)."
 		if strings.Contains(serverHeader, "cloudflare") || cfRay != "" {
 			blocker = "Cloudflare Firewall / Bot Fight Mode"
-			fix = "In Cloudflare Dashboard -> Security -> WAF, add a Skip rule for URI Path starting with `/wp-json/`."
+			fix = "In Cloudflare Dashboard → Security, add a rule allowing mobile app access to `/wp-json/`."
 		}
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "firewall",
 			Label:   "Firewall / Security Check",
 			Status:  "error",
-			Summary: fmt.Sprintf("HTTP 403 Forbidden returned by %s.", blocker),
+			Summary: fmt.Sprintf("Your site blocked app access via %s.", blocker),
 			FixHint: fix,
 		})
 		return res, nil
@@ -305,17 +321,17 @@ func DiagnoseSite(ctx context.Context, rawURL string) (DiagnosisResult, error) {
 				ID:      "plain_permalinks",
 				Label:   "Plain Permalinks Detected",
 				Status:  "error",
-				Summary: "WordPress is using Plain (?p=123) permalinks, so /wp-json/ is disabled.",
-				FixHint: "Open WP-Admin -> Settings -> Permalinks, select 'Post name', and click Save Changes.",
+				Summary: "WordPress is using Plain (?p=123) links, so the app content feed is turned off.",
+				FixHint: "Open WordPress Admin → Settings → Permalinks, select 'Post name', and click Save Changes.",
 			})
 			return res, nil
 		}
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "rest_index",
-			Label:   "WordPress REST API",
+			Label:   "WordPress Content Feed",
 			Status:  "error",
-			Summary: "The `/wp-json/` endpoint returned 404 Not Found.",
-			FixHint: "Open WP-Admin -> Settings -> Permalinks, select 'Post name', and click Save Changes (also ensure REST API is not disabled by a plugin).",
+			Summary: "WordPress content feed returned 404 — Page Not Found.",
+			FixHint: "Open WordPress Admin → Settings → Permalinks, select 'Post name', and click Save Changes (also make sure no plugin disables WordPress content feeds).",
 		})
 		return res, nil
 	}
@@ -323,10 +339,10 @@ func DiagnoseSite(ctx context.Context, rawURL string) (DiagnosisResult, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "rest_index",
-			Label:   "WordPress REST API",
+			Label:   "WordPress Content Feed",
 			Status:  "error",
-			Summary: fmt.Sprintf("Unexpected HTTP %d from `/wp-json/`.", resp.StatusCode),
-			FixHint: "Check your WordPress server error logs or temporarily disable maintenance mode.",
+			Summary: fmt.Sprintf("Your WordPress site returned an error (status %d).", resp.StatusCode),
+			FixHint: "Check your WordPress hosting logs or temporarily turn off maintenance mode.",
 		})
 		return res, nil
 	}
@@ -341,17 +357,17 @@ func DiagnoseSite(ctx context.Context, rawURL string) (DiagnosisResult, error) {
 				ID:      "plain_permalinks",
 				Label:   "Plain Permalinks Detected",
 				Status:  "error",
-				Summary: "WordPress is using Plain (?p=123) permalinks, so /wp-json/ is disabled.",
-				FixHint: "Open WP-Admin -> Settings -> Permalinks, select 'Post name', and click Save Changes.",
+				Summary: "WordPress is using Plain (?p=123) links, so the app content feed is turned off.",
+				FixHint: "Open WordPress Admin → Settings → Permalinks, select 'Post name', and click Save Changes.",
 			})
 			return res, nil
 		}
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "rest_index",
-			Label:   "WordPress REST API",
+			Label:   "WordPress Content Feed",
 			Status:  "error",
-			Summary: "Endpoint `/wp-json/` did not return valid WordPress JSON.",
-			FixHint: "Make sure this URL points to a WordPress site and that no coming-soon page is intercepting `/wp-json/`.",
+			Summary: "This website did not return a standard WordPress content feed.",
+			FixHint: "Make sure this URL points to a WordPress site and that no coming-soon or maintenance page is blocking app access.",
 		})
 		return res, nil
 	}
@@ -413,17 +429,17 @@ func DiagnoseSite(ctx context.Context, rawURL string) (DiagnosisResult, error) {
 	if res.WordPressRESTReady {
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "wp_rest",
-			Label:   "WordPress Content API (/wp-json/wp/v2)",
+			Label:   "WordPress Posts & Pages",
 			Status:  "ok",
-			Summary: "Posts, pages, categories, and media are ready with zero plugin setup.",
+			Summary: "Posts, pages, categories, and media are ready — no plugin setup needed.",
 		})
 	} else {
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "wp_rest",
-			Label:   "WordPress Content API",
+			Label:   "WordPress Posts & Pages",
 			Status:  "warn",
-			Summary: "Core namespace `wp/v2` was not listed in `/wp-json/`.",
-			FixHint: "Check if a plugin is restricting REST API routes for logged-out requests.",
+			Summary: "WordPress posts and pages feed is not publicly available.",
+			FixHint: "Check if a security or membership plugin is blocking logged-out visitors from reading your site content feed.",
 		})
 	}
 
@@ -441,41 +457,34 @@ func DiagnoseSite(ctx context.Context, rawURL string) (DiagnosisResult, error) {
 		if wooHeaders.Get("Cart-Token") != "" || cartHeaders.Get("Cart-Token") != "" {
 			res.StoreAPICartTokenDetected = true
 		}
-		summary := "Live products, categories, and cart API detected — zero ck_/cs_ secrets needed!"
+		summary := "Live products, categories, and shopping cart are ready — zero admin API keys needed."
 		if res.StoreAPINonceDetected || res.StoreAPICartTokenDetected {
-			parts := []string{}
-			if res.StoreAPINonceDetected {
-				parts = append(parts, "Nonce")
-			}
-			if res.StoreAPICartTokenDetected {
-				parts = append(parts, "Cart-Token")
-			}
-			summary = fmt.Sprintf("Live Store API ready (%s headers verified) — zero ck_/cs_ secrets needed!", strings.Join(parts, " + "))
+			summary = "Live products, categories, and shopping cart session are ready — zero admin API keys needed."
 		}
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "woo_store_api",
-			Label:   "WooCommerce Store API (/wp-json/wc/store/v1)",
+			Label:   "WooCommerce Products & Cart",
 			Status:  "ok",
 			Summary: summary,
 		})
 	} else if res.WooStoreAPIReady {
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "woo_store_api",
-			Label:   "WooCommerce Store API",
+			Label:   "WooCommerce Products & Cart",
 			Status:  "warn",
-			Summary: "WooCommerce namespace detected, but `/wc/store/v1/products` did not return HTTP 200.",
-			FixHint: "Ensure WooCommerce 7.0+ is active and Store API is not blocked by a firewall rule.",
+			Summary: "WooCommerce was detected, but the live product feed could not be reached.",
+			FixHint: "Make sure WooCommerce 7.0+ is active and not blocked by a security plugin.",
 		})
 	} else {
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "woo_store_api",
-			Label:   "WooCommerce Store API",
+			Label:   "WooCommerce Products & Cart",
 			Status:  "info",
 			Summary: "WooCommerce not detected — ideal for News, Magazine, Blog, or Business app kits.",
 		})
 	}
 
-	// Optional SleekLocal Press2App Bridge detection (/wp-json/sleek/v1/bootstrap)
+	// Optional SleekLocal Press2App Companion Plugin detection (/wp-json/sleek/v1/bootstrap)
 	if bootVer, bootOK := probeBridgeBootstrap(ctx, client, norm+"/wp-json/sleek/v1/bootstrap"); bootOK {
 		res.BridgePluginReady = true
 		res.BridgeVersion = bootVer
@@ -487,31 +496,101 @@ func DiagnoseSite(ctx context.Context, rawURL string) (DiagnosisResult, error) {
 		}
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "bridge_plugin",
-			Label:   "SleekLocal Press2App Bridge" + verNote,
+			Label:   "WordPress Companion Plugin" + verNote,
 			Status:  "ok",
-			Summary: "Bridge active (/wp-json/sleek/v1/bootstrap verified) — JWT login, hydrated checkout handoff, orders, account deletion, and order-status push hooks active.",
+			Summary: "Customer login, checkout sync, orders, account deletion, and order push alerts are active.",
 		})
 	} else if localSiteHasBridgeFiles(norm) {
 		res.BridgeFilesPresent = true
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "bridge_plugin",
-			Label:   "SleekLocal Press2App Bridge (Files Present — Activate in WP-Admin)",
+			Label:   "WordPress Companion Plugin (Activate in WordPress Admin)",
 			Status:  "warn",
-			Summary: "Bridge files are installed in wp-content/plugins, but the plugin is not activated yet.",
-			FixHint: "Open WP-Admin -> Plugins, click Activate on SleekLocal Press2App Bridge, then run Doctor again.",
+			Summary: "Plugin files are installed on your site, but the plugin is not activated yet.",
+			FixHint: "Open WordPress Admin → Plugins, click Activate on SleekLocal Press2App Bridge, then click Test Connection again.",
 		})
 	} else {
 		res.Checks = append(res.Checks, DoctorCheck{
 			ID:      "bridge_plugin",
-			Label:   "SleekLocal Press2App Bridge (Not Installed)",
+			Label:   "WordPress Companion Plugin (Not Installed)",
 			Status:  "warn",
-			Summary: "Browse works with zero plugins; install the free MIT Bridge zip from 3. Publish for Checkout, Accounts, Orders, Account Deletion & Store Approval.",
-			FixHint: "Download or 1-click install the free MIT Bridge plugin from 3. Publish -> Bridge Plugin.",
+			Summary: "Browsing works with zero plugins; install the free Companion Plugin (.zip) from 3. Publish for Checkout, Accounts, Orders, Account Deletion & Store Approval.",
+			FixHint: "Download or 1-click install the free Companion Plugin from 3. Publish → 4. WordPress Plugin & Updates.",
 		})
 	}
 
 	res.Healthy = res.WordPressRESTReady || res.WooStoreAPIReady
+	if res.Healthy {
+		if res.WooStoreAPIReady {
+			if n, ok := parseTotalHeader(wooHeaders); ok {
+				res.ProductsCount = n
+			} else if n, ok := probeEndpointTotal(ctx, client, norm+"/wp-json/wc/store/v1/products?per_page=1"); ok {
+				res.ProductsCount = n
+			}
+			if n, ok := probeEndpointTotal(ctx, client, norm+"/wp-json/wc/store/v1/products/categories?per_page=1"); ok {
+				res.CategoriesCount = n
+			}
+		}
+		if res.WordPressRESTReady {
+			if n, ok := probeEndpointTotal(ctx, client, norm+"/wp-json/wp/v2/posts?per_page=1"); ok {
+				res.PostsCount = n
+			}
+			if res.CategoriesCount == 0 {
+				if n, ok := probeEndpointTotal(ctx, client, norm+"/wp-json/wp/v2/categories?per_page=1"); ok {
+					res.CategoriesCount = n
+				}
+			}
+			if n, ok := probeEndpointTotal(ctx, client, norm+"/wp-json/wp/v2/media?per_page=1&media_type=image"); ok {
+				res.MediaCount = n
+			}
+		}
+	}
 	return res, nil
+}
+
+func parseTotalHeader(h http.Header) (int, bool) {
+	if h == nil {
+		return 0, false
+	}
+	raw := strings.TrimSpace(h.Get("X-WP-Total"))
+	if raw == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+func probeEndpointTotal(ctx context.Context, client *http.Client, targetURL string) (int, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return 0, false
+	}
+	req.Header.Set("User-Agent", "SleekLocal-Press2App/0.1")
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, false
+	}
+	if n, ok := parseTotalHeader(resp.Header); ok {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return n, true
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	if err != nil {
+		return 0, false
+	}
+	var arr []any
+	if json.Unmarshal(body, &arr) == nil {
+		return len(arr), true
+	}
+	return 0, false
 }
 
 func probePlainPermalinkREST(ctx context.Context, client *http.Client, norm string) (wpRootIndex, bool) {
@@ -580,11 +659,11 @@ func DiscoverAPIs(ctx context.Context, rawURL string) (CapabilityMap, error) {
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return CapabilityMap{}, ipc.NewError(ipc.CodeNetworkError, fmt.Sprintf("Could not reach %s/wp-json/: %v", norm, err), "Check that the WordPress site is running.", true)
+		return CapabilityMap{}, ipc.NewError(ipc.CodeNetworkError, fmt.Sprintf("Could not reach %s.", norm), "Check that your WordPress site is online.", true)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return CapabilityMap{}, ipc.NewError(ipc.CodeNetworkError, fmt.Sprintf("%s/wp-json/ returned HTTP %d", norm, resp.StatusCode), "Run Connection Doctor to inspect firewall or permalink issues.", true)
+		return CapabilityMap{}, ipc.NewError(ipc.CodeNetworkError, fmt.Sprintf("Your WordPress site returned status %d.", resp.StatusCode), "Run Connection Check to inspect firewall or permalink settings.", true)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
 	if err != nil {
@@ -592,7 +671,7 @@ func DiscoverAPIs(ctx context.Context, rawURL string) (CapabilityMap, error) {
 	}
 	var idx wpRootIndex
 	if err := json.Unmarshal(body, &idx); err != nil {
-		return CapabilityMap{}, ipc.NewError(ipc.CodeInvalidArgument, "Site did not return valid WordPress REST index JSON.", "Confirm this is a WordPress site.", false)
+		return CapabilityMap{}, ipc.NewError(ipc.CodeInvalidArgument, "This site did not return a standard WordPress content index.", "Confirm this URL points to a WordPress site.", false)
 	}
 
 	routes := make([]string, 0, len(idx.Routes))
@@ -677,11 +756,11 @@ func classifyNamespaces(namespaces []string) []DiscoveredPlugin {
 		lower := strings.ToLower(ns)
 		switch {
 		case lower == "wp/v2":
-			out = append(out, DiscoveredPlugin{Namespace: ns, Name: "WordPress Core REST", Category: "core", NativeFit: "Posts, Pages, Categories, Media"})
+			out = append(out, DiscoveredPlugin{Namespace: ns, Name: "WordPress Posts & Pages", Category: "core", NativeFit: "Posts, Pages, Categories, Media"})
 		case strings.HasPrefix(lower, "wc/store"):
-			out = append(out, DiscoveredPlugin{Namespace: ns, Name: "WooCommerce Store API", Category: "commerce", NativeFit: "Products, Categories, Cart & Safe Checkout"})
+			out = append(out, DiscoveredPlugin{Namespace: ns, Name: "WooCommerce Products & Cart", Category: "commerce", NativeFit: "Products, Categories, Cart & Safe Checkout"})
 		case strings.HasPrefix(lower, "sleek/") || strings.HasPrefix(lower, "press2app/"):
-			out = append(out, DiscoveredPlugin{Namespace: ns, Name: "SleekLocal Press2App Bridge", Category: "core", NativeFit: "JWT Auth, 60s Checkout Handoff, SKU Lookup & Push"})
+			out = append(out, DiscoveredPlugin{Namespace: ns, Name: "WordPress Companion Plugin", Category: "core", NativeFit: "Customer Login, Checkout Sync, Orders & Push Alerts"})
 		case strings.HasPrefix(lower, "acf/"):
 			out = append(out, DiscoveredPlugin{Namespace: ns, Name: "Advanced Custom Fields (ACF)", Category: "content", NativeFit: "Custom Post Meta & Directory Cards"})
 		case strings.HasPrefix(lower, "ldlms/"):

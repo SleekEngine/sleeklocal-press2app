@@ -45,30 +45,9 @@ func loadEmbeddedFonts() (*opentype.Font, *opentype.Font) {
 }
 
 func loadStudioPhoto(key string) image.Image {
-	fileMap := map[string]string{
-		"hero-desk":          "assets/studio/studio-hero-desk.jpg",
-		"herodesk":           "assets/studio/studio-hero-desk.jpg",
-		"modern-shop":        "assets/studio/studio-hero-desk.jpg",
-		"keyboard":           "assets/studio/studio-keyboard.jpg",
-		"headphones":         "assets/studio/studio-headphones.jpg",
-		"podcast-audio":      "assets/studio/studio-headphones.jpg",
-		"pourover":           "assets/studio/studio-pourover.jpg",
-		"restaurant-cafe":    "assets/studio/studio-pourover.jpg",
-		"sling":              "assets/studio/studio-sling.jpg",
-		"fashion":            "assets/studio/studio-fashion.jpg",
-		"boutique-fashion":   "assets/studio/studio-fashion.jpg",
-		"grocery":            "assets/studio/studio-grocery.jpg",
-		"grocery-quick-add":  "assets/studio/studio-grocery.jpg",
-		"editorial":          "assets/studio/studio-editorial.jpg",
-		"news-magazine":      "assets/studio/studio-editorial.jpg",
-		"business-services":  "assets/studio/studio-editorial.jpg",
-		"courses-lms":        "assets/studio/studio-editorial.jpg",
-		"directory-listings": "assets/studio/studio-hero-desk.jpg",
-	}
-	norm := strings.ToLower(strings.TrimSpace(key))
-	relPath, ok := fileMap[norm]
-	if !ok {
-		relPath = "assets/studio/studio-hero-desk.jpg"
+	relPath := "assets/studio/studio-commerce-hero.jpg"
+	if fname, ok := studioPhotoFilenameForKey(key); ok {
+		relPath = "assets/studio/" + fname
 	}
 
 	photoCacheMu.Lock()
@@ -95,15 +74,22 @@ func storeMarketingCopy(proj AppProject, scr Screen, platform string) (badge, he
 	badge = strings.ToUpper(appName)
 	switch strings.ToLower(scr.ID) {
 	case "home":
-		if proj.StarterKit == "news-magazine" || proj.StarterKit == "podcast-audio" {
-			headline = "Read " + appName + " natively"
-			subtitle = "Crisp stories, instant browsing, and offline reading."
-		} else if proj.StarterKit == "business-services" || proj.StarterKit == "directory-listings" {
-			headline = "Connect with " + appName
-			subtitle = "Fast native experience synced live with your site."
-		} else {
+		switch proj.StarterKit {
+		case "modern-shop", "boutique-fashion", "grocery-quick-add", "restaurant-cafe", "electronics-megastore":
 			headline = "Shop " + appName + " natively"
 			subtitle = "Curated collections, instant browsing, and offline speed."
+		case "news-magazine", "podcast-audio":
+			headline = "Read " + appName + " natively"
+			subtitle = "Crisp stories, instant browsing, and offline reading."
+		case "courses-lms":
+			headline = "Learn with " + appName
+			subtitle = "Structured courses, offline lessons, and listen-aloud audio."
+		case "salon-spa-booking", "fitness-gym-club", "events-tickets", "travel-hotel-guide", "local-services-marketplace":
+			headline = "Book with " + appName
+			subtitle = "Instant schedules, direct booking, and fast native browsing."
+		default:
+			headline = "Explore " + appName
+			subtitle = "Fast native experience synced live with your site."
 		}
 	case "shop", "catalog", "menu":
 		headline = "Browse & filter effortlessly"
@@ -763,14 +749,13 @@ func compositeRounded(dst *image.RGBA, src image.Image, x0, y0, r int) {
 			if !insideRounded(x, y, w, h, r, r2) {
 				continue
 			}
-			rr, gg, bb, aa := src.At(sb.Min.X+x, sb.Min.Y+y).RGBA()
-			alpha := float64(aa) / 65535.0
-			if alpha >= 0.999 {
-				dst.SetRGBA(dxPix, dyPix, color.RGBA{R: uint8(rr >> 8), G: uint8(gg >> 8), B: uint8(bb >> 8), A: 255})
-			} else if alpha > 0.001 {
+			c := color.NRGBAModel.Convert(src.At(sb.Min.X+x, sb.Min.Y+y)).(color.NRGBA)
+			if c.A == 255 {
+				dst.SetRGBA(dxPix, dyPix, color.RGBA{R: c.R, G: c.G, B: c.B, A: 255})
+			} else if c.A > 0 {
 				bgCol := dst.RGBAAt(dxPix, dyPix)
-				fgCol := color.RGBA{R: uint8(rr >> 8), G: uint8(gg >> 8), B: uint8(bb >> 8), A: 255}
-				dst.SetRGBA(dxPix, dyPix, blendRGBA(bgCol, fgCol, alpha))
+				fgCol := color.RGBA{R: c.R, G: c.G, B: c.B, A: 255}
+				dst.SetRGBA(dxPix, dyPix, blendRGBA(bgCol, fgCol, float64(c.A)/255.0))
 			}
 		}
 	}
@@ -789,6 +774,16 @@ func resizeCover(src image.Image, targetW, targetH int) *image.NRGBA {
 		cropW = int(math.Round(float64(sh) * dstRatio))
 	} else {
 		cropH = int(math.Round(float64(sw) / dstRatio))
+	}
+	if cropW < 1 {
+		cropW = 1
+	} else if cropW > sw {
+		cropW = sw
+	}
+	if cropH < 1 {
+		cropH = 1
+	} else if cropH > sh {
+		cropH = sh
 	}
 	cx := sb.Min.X + (sw-cropW)/2
 	cy := sb.Min.Y + (sh-cropH)/2

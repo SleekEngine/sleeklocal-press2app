@@ -1,24 +1,64 @@
-import React, { useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowUp,
+  Calendar,
+  ChevronDown,
+  ChevronRight,
+  Compass,
+  Copy,
   Eye,
   EyeOff,
+  FileText,
+  Heart,
+  Home,
+  Layers,
   Lock,
+  LogIn,
+  Mail,
+  MoreHorizontal,
+  Newspaper,
+  Package,
+  Pencil,
   Plus,
   RotateCcw,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
+  Sliders,
+  Sparkles,
+  Star,
+  Tag,
   Trash2,
-  Unlock
+  Unlock,
+  User,
+  WifiOff,
+  X
 } from 'lucide-react';
 import type {
   AppProject,
   Block,
   BlockCatalogItem,
+  ProjectMediaItem,
   Screen,
   SectionPresetMeta,
-  SnapshotMeta
+  SnapshotMeta,
+  SystemScreenId
 } from '../../types';
-import { MiniScreenThumbnail } from '../StudioArt';
+import { countEnabledLegalPolicies } from '../../utils/systemScreens';
+import { BLOCK_TYPE_NAMES } from '../phone/phoneTypes';
+import { NavGlyph } from './NavIconPicker';
+import { INNER_PAGE_TEMPLATES, instantiateInnerPageTemplate, type InnerPageTemplate } from '../../data/pageTemplates';
+
+const DesignLeftSecondaryTabs = React.lazy(() =>
+  import('./DesignLeftSecondaryTabs').then((m) => ({ default: m.DesignLeftSecondaryTabs }))
+);
+
+const PageIcon: React.FC<{ name: string; size?: number }> = ({ name, size = 13 }) => (
+  <NavGlyph name={name} size={size} />
+);
 
 function blockDotColor(type: string, primaryHex: string): string {
   if (
@@ -27,22 +67,33 @@ function blockDotColor(type: string, primaryHex: string): string {
     type === 'bento_grid' ||
     type === 'promo_banner_grid' ||
     type === 'stories_bar' ||
-    type === 'video_spotlight'
+    type === 'video_spotlight' ||
+    type === 'stats_counter'
   ) {
     return primaryHex || '#38BDF8';
   }
-  if (type === 'flash_sale_countdown' || type === 'announcement_bar') return '#EF4444';
+  if (type === 'flash_sale_countdown' || type === 'announcement_bar' || type === 'loyalty_card') return '#EF4444';
   if (
     type === 'product_grid' ||
     type === 'product_carousel' ||
     type === 'tabbed_feed' ||
     type === 'cart_summary' ||
     type === 'checkout_handoff' ||
-    type === 'brand_strip'
+    type === 'brand_strip' ||
+    type === 'pricing_tiers'
   ) {
     return '#10B981';
   }
-  if (type === 'posts_feed' || type === 'post_detail' || type === 'reviews_carousel') return '#F59E0B';
+  if (
+    type === 'posts_feed' ||
+    type === 'post_detail' ||
+    type === 'reviews_carousel' ||
+    type === 'booking_slots' ||
+    type === 'team_grid' ||
+    type === 'schedule_timeline'
+  ) {
+    return '#F59E0B';
+  }
   return '#8B909A';
 }
 
@@ -55,6 +106,10 @@ export interface DesignLeftRailProps {
   leftSection: 'screens' | 'blocks' | 'tabs' | 'backups';
   initialAddTab?: 'blocks' | 'presets';
   selectedBlockId: string | null;
+  activeSystemScreen?: SystemScreenId | null;
+  initialSystemScreensOpen?: boolean;
+  onSelectSystemScreen?: (id: SystemScreenId | null) => void;
+  onPreviewDrawer?: () => void;
   blockCatalog: BlockCatalogItem[];
   sectionPresets: SectionPresetMeta[];
   snapshots: SnapshotMeta[];
@@ -67,12 +122,23 @@ export interface DesignLeftRailProps {
   onAddBlockFromCatalog: (item: BlockCatalogItem) => void;
   onAddSectionPreset: (preset: SectionPresetMeta) => void;
   onMoveBlock: (blockId: string, delta: -1 | 1) => void;
+  onDeleteBlock?: (blockId: string) => void;
+  onDuplicatePage?: (screenId: string) => void;
+  onResetPage?: (screenId: string) => void;
+  onRenamePage?: (screenId: string, nextTitle: string) => void;
+  onMovePage?: (screenId: string, delta: -1 | 1) => void;
+  onDeletePage?: (screenId: string) => void;
   onToggleScreenLock: () => void;
   onSetLeftSection: (sec: 'screens' | 'blocks' | 'tabs' | 'backups') => void;
   onSetRightTab: (tab: 'design' | 'ai') => void;
   onCreateSnapshot: (label: string) => Promise<void>;
   onRestoreSnapshot: (id: string) => Promise<void>;
   onDeleteSnapshot: (id: string) => Promise<void>;
+  onOpenSaveKitModal?: () => void;
+  projectMedia?: ProjectMediaItem[];
+  onRefreshProjectMedia?: () => Promise<void>;
+  onGoConnect?: () => void;
+  customIconDataUrl?: string;
   notify: (msg: string) => void;
 }
 
@@ -85,6 +151,10 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
   leftSection,
   initialAddTab = 'blocks',
   selectedBlockId,
+  activeSystemScreen = null,
+  initialSystemScreensOpen = false,
+  onSelectSystemScreen,
+  onPreviewDrawer,
   blockCatalog,
   sectionPresets,
   snapshots,
@@ -97,21 +167,91 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
   onAddBlockFromCatalog,
   onAddSectionPreset,
   onMoveBlock,
+  onDeleteBlock,
+  onDuplicatePage,
+  onResetPage,
+  onRenamePage,
+  onMovePage,
+  onDeletePage,
   onToggleScreenLock,
   onSetLeftSection,
   onSetRightTab,
   onCreateSnapshot,
   onRestoreSnapshot,
   onDeleteSnapshot,
+  onOpenSaveKitModal,
+  projectMedia = [],
+  onRefreshProjectMedia,
+  onGoConnect,
+  customIconDataUrl,
   notify
 }) => {
-  const [addTab, setAddTab] = useState<'blocks' | 'presets'>(initialAddTab);
-  const [blockCategoryFilter, setBlockCategoryFilter] = useState<string>('all');
-  const [blockSearch, setBlockSearch] = useState('');
-  const [snapshotLabel, setSnapshotLabel] = useState('');
   const [addingScreen, setAddingScreen] = useState(false);
+  const [newPageMode, setNewPageMode] = useState<'blank' | 'template'>('blank');
   const [newScreenTitle, setNewScreenTitle] = useState('');
   const [newScreenError, setNewScreenError] = useState('');
+  const [pageMenu, setPageMenu] = useState<{ screenId: string; top: number; left: number; openUpward: boolean } | null>(null);
+  const [renamingScreenId, setRenamingScreenId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [sysScreensOpen, setSysScreensOpen] = useState<boolean>(initialSystemScreensOpen || Boolean(activeSystemScreen));
+  const pagesListRef = useRef<HTMLDivElement | null>(null);
+  const blocksListRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (activeSystemScreen) {
+      setSysScreensOpen(true);
+    }
+  }, [activeSystemScreen]);
+
+  // Auto-scroll newly added/selected page row & section row cleanly into view.
+  useEffect(() => {
+    if (!pagesListRef.current || activeSystemScreen) return;
+    const activeRow = pagesListRef.current.querySelector('.page-row.active') as HTMLElement | null;
+    activeRow?.scrollIntoView({ block: 'nearest' });
+  }, [screen.id, project.screens.length, activeSystemScreen]);
+
+  useEffect(() => {
+    if (!blocksListRef.current || !selectedBlockId) return;
+    const activeRow = blocksListRef.current.querySelector('.outline-item.active') as HTMLElement | null;
+    activeRow?.scrollIntoView({ block: 'nearest' });
+  }, [selectedBlockId, screen.blocks.length]);
+
+  useEffect(() => {
+    if (!addingScreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setAddingScreen(false);
+        setNewScreenError('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [addingScreen]);
+  void tabScreens;
+  void detailScreens;
+  void phoneDark;
+  void studioDark;
+
+  useEffect(() => {
+    if (!pageMenu) return;
+    const onDocClick = () => setPageMenu(null);
+    const onScroll = () => setPageMenu(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPageMenu(null);
+      }
+    };
+    window.addEventListener('click', onDocClick);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      window.removeEventListener('click', onDocClick);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [pageMenu]);
 
   const addBlockFromCatalog = onAddBlockFromCatalog;
   const addSectionPreset = onAddSectionPreset;
@@ -145,11 +285,13 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
       'report_content',
       'report-content',
       'not_found',
-      'not-found'
+      'not-found',
+      'welcome',
+      'legal'
     ]);
     // Check leading '_' or '+' and exact reserved names BEFORE slug normalization strips prefixes.
     if (rawLower.startsWith('_') || rawLower.startsWith('+') || reservedScreenIds.has(rawLower)) {
-      const msg = "Screen names starting with '_' or '+' and reserved routes like '_layout' or 'index' cannot be used.";
+      const msg = "Page names starting with '_' or '+' and built-in names like 'Home' or 'Account' cannot be used.";
       setNewScreenError(msg);
       notify(msg);
       return;
@@ -158,13 +300,13 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
       .replace(/[^a-z0-9]+/g, '_')
       .replace(/^_|_$/g, '');
     if (!id || reservedScreenIds.has(id)) {
-      const msg = "Screen names starting with '_' or '+' and reserved routes like '_layout' or 'index' cannot be used.";
+      const msg = "Page names starting with '_' or '+' and built-in names like 'Home' or 'Account' cannot be used.";
       setNewScreenError(msg);
       notify(msg);
       return;
     }
     if (project.screens.some((s) => s.id === id)) {
-      const msg = `A screen named "${title}" already exists. Choose a unique screen name.`;
+      const msg = `A page named "${title}" already exists. Choose a different page name.`;
       setNewScreenError(msg);
       notify(msg);
       return;
@@ -206,130 +348,462 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
     setAddingScreen(false);
   };
 
+  const handleAddFromTemplate = (tpl: InnerPageTemplate) => {
+    const newScreen = instantiateInnerPageTemplate(tpl, project.screens, project.name);
+    const updated: AppProject = {
+      ...project,
+      screens: [...project.screens, newScreen],
+      bottom_tabs:
+        project.bottom_tabs.length < 5
+          ? [...project.bottom_tabs, { screen_id: newScreen.id, label: newScreen.title.split(' ')[0], icon: newScreen.icon }]
+          : project.bottom_tabs
+    };
+    onUpdateProject(updated, `Added ${newScreen.title} from template`);
+    onSelectSystemScreen?.(null);
+    onSelectScreen(newScreen.id);
+    onSelectBlock(null);
+    setAddingScreen(false);
+    setNewPageMode('blank');
+    notify(`Created "${newScreen.title}" with ${newScreen.blocks.length} sections.`);
+  };
+
   return (
       <aside className="floating-left-sheet glass-panel">
         {leftSection === 'screens' && (
           <>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
               <div className="rail-header">
-                <span>Screens ({project.screens.length})</span>
+                <span>Pages ({project.screens.length})</span>
                 <button
                   className="btn btn-ghost btn-icon-sm"
-                  style={{ width: 20, height: 20 }}
+                  style={{ width: 22, height: 22 }}
                   onClick={() => setAddingScreen((v) => !v)}
-                  title="Add screen"
-                  aria-label="Add new screen"
+                  title="New page"
+                  aria-label="Add new page"
                 >
                   <Plus size={12} />
                 </button>
               </div>
 
               {addingScreen && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <form onSubmit={handleAddScreen} style={{ display: 'flex', gap: 4 }}>
-                    <input
-                      className="input"
-                      aria-label="New screen name"
-                      aria-invalid={Boolean(newScreenError)}
-                      maxLength={40}
-                      style={{ height: 26, fontSize: 11.5, padding: '2px 7px' }}
-                      placeholder="Screen name..."
-                      value={newScreenTitle}
-                      onChange={(e) => {
-                        setNewScreenTitle(e.target.value);
-                        if (newScreenError) setNewScreenError('');
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    padding: 7,
+                    borderRadius: 10,
+                    background: 'var(--recessed-bg)',
+                    border: '1px solid var(--glass-border)'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr', flex: 1 }}>
+                      <button
+                        type="button"
+                        className={newPageMode === 'blank' ? 'active' : ''}
+                        style={{ fontSize: 10.5 }}
+                        onClick={() => setNewPageMode('blank')}
+                      >
+                        Blank Page
+                      </button>
+                      <button
+                        type="button"
+                        className={newPageMode === 'template' ? 'active' : ''}
+                        style={{ fontSize: 10.5 }}
+                        onClick={() => setNewPageMode('template')}
+                      >
+                        Templates
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon-sm"
+                      style={{ width: 22, height: 22, flexShrink: 0 }}
+                      aria-label="Cancel adding page"
+                      title="Cancel (Esc)"
+                      onClick={() => {
+                        setAddingScreen(false);
+                        setNewScreenError('');
                       }}
-                      autoFocus
-                    />
-                    <button className="btn btn-soft btn-sm" style={{ height: 26 }} type="submit">
-                      Add
+                    >
+                      <X size={12} />
                     </button>
-                  </form>
-                  {newScreenError && (
-                    <div className="field-error-hint" role="alert" style={{ fontSize: 10.5, marginTop: 0 }}>
-                      {newScreenError}
+                  </div>
+                  {newPageMode === 'blank' ? (
+                    <>
+                      <form onSubmit={handleAddScreen} style={{ display: 'flex', gap: 4 }}>
+                        <input
+                          className="input"
+                          aria-label="New page name"
+                          aria-invalid={Boolean(newScreenError)}
+                          maxLength={40}
+                          style={{ height: 27, fontSize: 11.5, padding: '2px 8px' }}
+                          placeholder="Page name..."
+                          value={newScreenTitle}
+                          onChange={(e) => {
+                            setNewScreenTitle(e.target.value);
+                            if (newScreenError) setNewScreenError('');
+                          }}
+                          autoFocus
+                        />
+                        <button className="btn btn-soft btn-sm" style={{ height: 27 }} type="submit">
+                          Add
+                        </button>
+                      </form>
+                      {newScreenError && (
+                        <div className="field-error-hint" role="alert" style={{ fontSize: 10.5, marginTop: 0 }}>
+                          {newScreenError}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 340, overflowY: 'auto' }}>
+                      {INNER_PAGE_TEMPLATES.map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          className="section-wire-card"
+                          style={{ padding: '6px 8px', gap: 2, textAlign: 'left' }}
+                          onClick={() => handleAddFromTemplate(tpl)}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                            <span style={{ fontWeight: 600, fontSize: 11, color: 'var(--text)' }}>{tpl.name}</span>
+                            <span className="page-row-badge">+ Add</span>
+                          </div>
+                          <span style={{ fontSize: 9.8, color: 'var(--text-soft)', lineHeight: 1.3 }}>{tpl.description}</span>
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
               )}
 
-              {/* Live 2x2 Visual Mini-Screen Thumbnail Grid (reflects Primary Brand Color live!) */}
-              <div className="mini-screens-grid">
-                {tabScreens.slice(0, 4).map((s) => (
-                  <button
-                    key={s.id}
-                    className={`mini-screen-card ${s.id === screen.id ? 'active' : ''}`}
-                    onClick={() => {
-                      onSelectScreen(s.id);
-                      onSelectBlock(null);
-                    }}
-                  >
-                    <MiniScreenThumbnail screen={s} primaryHex={primaryHex} dark={phoneDark} studioDark={studioDark} />
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 2px' }}>
-                      <span style={{ fontSize: 10.5, fontWeight: s.id === screen.id ? 600 : 500, color: 'var(--text)' }}>
-                        {s.title}
-                      </span>
-                      {s.locked && <Lock size={9} color="var(--warn)" />}
-                    </div>
-                  </button>
-                ))}
-              </div>
-
-              {/* Any extra tab screens + detail pages in clean compact chips */}
-              {(tabScreens.length > 4 || detailScreens.length > 0) && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                  {[...tabScreens.slice(4), ...detailScreens].map((s) => {
-                    const isActive = s.id === screen.id;
-                    return (
-                      <button
-                        key={s.id}
-                        className="btn btn-sm"
-                        style={{
-                          height: 24,
-                          padding: '0 9px',
-                          fontSize: 10.5,
-                          ...(isActive
-                            ? {
-                                background: 'var(--accent-soft)',
-                                borderColor: 'var(--accent)',
-                                color: 'var(--accent-text)',
-                                boxShadow: '0 0 0 1px var(--accent-soft)',
-                                fontWeight: 600
-                              }
-                            : {})
-                        }}
+              {/* Uniform Pages List (all tab + detail pages equal citizens) */}
+              <div className="pages-list" role="list" aria-label="App pages" ref={pagesListRef}>
+                {project.screens.map((s) => {
+                  const isActive = !activeSystemScreen && s.id === screen.id;
+                  const isTab = project.bottom_tabs.some((bt) => bt.screen_id === s.id);
+                  const isRenaming = renamingScreenId === s.id;
+                  return (
+                    <div key={s.id} style={{ position: 'relative' }}>
+                      <div
+                        className={`page-row ${isActive ? 'active' : ''}`}
+                        role="button"
+                        tabIndex={0}
+                        aria-current={isActive ? 'page' : undefined}
                         onClick={() => {
+                          if (isRenaming) return;
+                          onSelectSystemScreen?.(null);
                           onSelectScreen(s.id);
                           onSelectBlock(null);
+                          setPageMenu(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget || isRenaming) return;
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onSelectSystemScreen?.(null);
+                            onSelectScreen(s.id);
+                            onSelectBlock(null);
+                            setPageMenu(null);
+                          }
                         }}
                       >
-                        {s.title}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                        <PageIcon name={s.icon || 'home'} size={13} />
+                        {isRenaming ? (
+                          <form
+                            style={{ flex: 1, display: 'flex', gap: 3, minWidth: 0 }}
+                            onClick={(e) => e.stopPropagation()}
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (renameDraft.trim() && onRenamePage) {
+                                onRenamePage(s.id, renameDraft.trim());
+                              }
+                              setRenamingScreenId(null);
+                            }}
+                          >
+                            <input
+                              className="input"
+                              aria-label={`Rename ${s.title}`}
+                              maxLength={40}
+                              autoFocus
+                              style={{ height: 22, fontSize: 11.5, padding: '1px 6px', flex: 1, minWidth: 0 }}
+                              value={renameDraft}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  setRenamingScreenId(null);
+                                }
+                              }}
+                              onBlur={() => {
+                                if (renameDraft.trim() && renameDraft.trim() !== s.title && onRenamePage) {
+                                  onRenamePage(s.id, renameDraft.trim());
+                                }
+                                setRenamingScreenId(null);
+                              }}
+                            />
+                          </form>
+                        ) : (
+                          <span
+                            style={{
+                              flex: 1,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {s.title}
+                          </span>
+                        )}
+                        {s.locked && <Lock size={10} color="var(--warn)" />}
+                        {!isRenaming && <span className="page-row-badge">{isTab ? 'Tab' : 'Page'}</span>}
+                        {(onDuplicatePage || onResetPage || onRenamePage || onMovePage || onDeletePage) && !isRenaming && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon-sm"
+                            style={{ width: 20, height: 20 }}
+                            aria-label={`Page actions for ${s.title}`}
+                            title="Page actions"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (pageMenu?.screenId === s.id) {
+                                setPageMenu(null);
+                                return;
+                              }
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const menuWidth = 172;
+                              const openUpward = window.innerHeight - rect.bottom < 220;
+                              const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+                              const top = openUpward ? Math.max(8, rect.top - 4) : rect.bottom + 4;
+                              setPageMenu({ screenId: s.id, top, left, openUpward });
+                            }}
+                          >
+                            <MoreHorizontal size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {pageMenu &&
+                (() => {
+                  const sIdx = project.screens.findIndex((x) => x.id === pageMenu.screenId);
+                  const targetScreen = sIdx >= 0 ? project.screens[sIdx] : null;
+                  if (!targetScreen) return null;
+                  const canDelete = targetScreen.id !== 'home' && project.screens.length > 1 && Boolean(onDeletePage);
+                  return createPortal(
+                    <div
+                      className="studio-select-menu"
+                      role="menu"
+                      aria-label={`Actions for ${targetScreen.title}`}
+                      style={{
+                        position: 'fixed',
+                        top: pageMenu.top,
+                        left: pageMenu.left,
+                        transform: pageMenu.openUpward ? 'translateY(-100%)' : 'none',
+                        width: 172,
+                        zIndex: 520
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {onRenamePage && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="studio-select-option"
+                          onClick={() => {
+                            setPageMenu(null);
+                            setRenameDraft(targetScreen.title);
+                            setRenamingScreenId(targetScreen.id);
+                          }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <Pencil size={11} />
+                            Rename Page
+                          </span>
+                        </button>
+                      )}
+                      {onMovePage && (
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="studio-select-option"
+                            disabled={sIdx <= 0}
+                            style={sIdx <= 0 ? { opacity: 0.45, cursor: 'default' } : undefined}
+                            onClick={() => {
+                              setPageMenu(null);
+                              onMovePage(targetScreen.id, -1);
+                            }}
+                          >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              <ArrowUp size={11} />
+                              Move Up
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="studio-select-option"
+                            disabled={sIdx >= project.screens.length - 1}
+                            style={sIdx >= project.screens.length - 1 ? { opacity: 0.45, cursor: 'default' } : undefined}
+                            onClick={() => {
+                              setPageMenu(null);
+                              onMovePage(targetScreen.id, 1);
+                            }}
+                          >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              <ArrowDown size={11} />
+                              Move Down
+                            </span>
+                          </button>
+                        </>
+                      )}
+                      {onDuplicatePage && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="studio-select-option"
+                          onClick={() => {
+                            setPageMenu(null);
+                            onDuplicatePage(targetScreen.id);
+                          }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <Copy size={11} />
+                            Duplicate Page
+                          </span>
+                        </button>
+                      )}
+                      {onResetPage && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="studio-select-option"
+                          onClick={() => {
+                            setPageMenu(null);
+                            onResetPage(targetScreen.id);
+                          }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <RotateCcw size={11} />
+                            Reset Page
+                          </span>
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="studio-select-option"
+                          style={{ color: 'var(--danger)' }}
+                          onClick={() => {
+                            setPageMenu(null);
+                            onDeletePage?.(targetScreen.id);
+                          }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <Trash2 size={11} />
+                            Delete Page
+                          </span>
+                        </button>
+                      )}
+                    </div>,
+                    document.body
+                  );
+                })()}
+              {/* Collapsed-by-default SYSTEM SCREENS Group (keeps workspace calm on first load) */}
+              {onSelectSystemScreen && (() => {
+                const welcomeOn = Boolean(project.system_screens?.welcome?.enabled);
+                const enabledLegal = countEnabledLegalPolicies(project);
+                const sysEntries: Array<{
+                  id: SystemScreenId;
+                  label: string;
+                  icon: React.ReactNode;
+                  badge?: string;
+                }> = [
+                  { id: 'splash', label: 'App Loading (Splash)', icon: <Sparkles size={12} /> },
+                  {
+                    id: 'welcome',
+                    label: 'Welcome Slides',
+                    icon: <Sliders size={12} />,
+                    badge: welcomeOn ? 'On' : 'Off'
+                  },
+                  { id: 'auth', label: 'Login & Sign-Up', icon: <LogIn size={12} /> },
+                  { id: 'empty', label: 'Empty States', icon: <Package size={12} /> },
+                  { id: 'offline', label: 'Offline & 404', icon: <WifiOff size={12} /> },
+                  {
+                    id: 'legal',
+                    label: 'Legal & Policies',
+                    icon: <ShieldCheck size={12} />,
+                    badge: String(enabledLegal)
+                  }
+                ];
+                return (
+                  <div className="inspector-accordion" style={{ marginTop: 2 }}>
+                    <button
+                      type="button"
+                      className="inspector-accordion-trigger"
+                      style={{ padding: '6px 8px', fontSize: 10.5, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-muted)' }}
+                      aria-expanded={sysScreensOpen}
+                      onClick={() => setSysScreensOpen((v) => !v)}
+                    >
+                      <span>System Screens ({sysEntries.length})</span>
+                      {sysScreensOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                    </button>
+                    {sysScreensOpen && (
+                      <div className="inspector-accordion-body" style={{ padding: '4px 5px 6px', gap: 2 }}>
+                        {sysEntries.map((item) => {
+                          const isActive = activeSystemScreen === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              className={`page-row ${isActive ? 'active' : ''}`}
+                              style={{ padding: '5px 7px', fontSize: 11.5 }}
+                              onClick={() => {
+                                onSelectBlock(null);
+                                onSelectSystemScreen(item.id);
+                                setRightTab('design');
+                              }}
+                            >
+                              {item.icon}
+                              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {item.label}
+                              </span>
+                              {item.badge && <span className="page-row-badge">{item.badge}</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             <div style={{ height: 1, background: 'var(--glass-border)' }} />
 
-            {/* Flat Blocks List on Current Screen */}
+            {/* Clean Sections / Layers List on Current Page */}
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 7 }}>
               <div className="rail-header">
-                <span>Blocks · {screen.title}</span>
+                <span>Sections · {screen.title}</span>
                 <button
                   className="btn btn-ghost btn-icon-sm"
                   style={{ width: 20, height: 20 }}
                   onClick={toggleScreenLock}
-                  title={screen.locked ? 'Unlock screen for AI' : 'AI-Lock this screen'}
-                  aria-label={screen.locked ? `Unlock ${screen.title} screen` : `AI-Lock ${screen.title} screen`}
+                  title={screen.locked ? 'Unlock page for AI' : 'Lock page against AI edits'}
+                  aria-label={screen.locked ? `Unlock ${screen.title} page` : `Lock ${screen.title} page`}
                 >
                   {screen.locked ? <Lock size={11} color="var(--warn)" /> : <Unlock size={11} />}
                 </button>
               </div>
 
-              <div className="blocks-scroll-list">
-                {screen.blocks.map((blk) => (
+              <div className="blocks-scroll-list" ref={blocksListRef}>
+                {screen.blocks.map((blk, idx) => (
                   <div
                     key={blk.id}
                     className={`outline-item ${selectedBlockId === blk.id ? 'active' : ''}`}
@@ -359,295 +833,112 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
                         opacity: blk.visible ? 1 : 0.45
                       }}
                     >
-                      {blk.title}
+                      {blk.title?.trim() || BLOCK_TYPE_NAMES[blk.type] || blk.type}
                     </span>
                     {blk.locked && <Lock size={10} color="var(--warn)" />}
-                    <button
-                      className="btn btn-ghost btn-icon-sm"
-                      style={{ width: 20, height: 20 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        mutateScreen(
-                          (blocks) => blocks.map((b) => (b.id === blk.id ? { ...b, visible: !b.visible } : b)),
-                          'Toggled block visibility'
-                        );
-                      }}
-                      title={blk.visible ? 'Hide block' : 'Show block'}
-                      aria-label={blk.visible ? `Hide ${blk.title}` : `Show ${blk.title}`}
-                    >
-                      {blk.visible ? <Eye size={11} /> : <EyeOff size={11} />}
-                    </button>
+                    <div className="outline-item-actions">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon-sm"
+                        style={{ width: 18, height: 18 }}
+                        disabled={idx === 0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveBlock(blk.id, -1);
+                        }}
+                        title="Move section up"
+                        aria-label={`Move ${blk.title} up`}
+                      >
+                        <ArrowUp size={10} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon-sm"
+                        style={{ width: 18, height: 18 }}
+                        disabled={idx === screen.blocks.length - 1}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveBlock(blk.id, 1);
+                        }}
+                        title="Move section down"
+                        aria-label={`Move ${blk.title} down`}
+                      >
+                        <ArrowDown size={10} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon-sm"
+                        style={{ width: 18, height: 18 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          mutateScreen(
+                            (blocks) => blocks.map((b) => (b.id === blk.id ? { ...b, visible: !b.visible } : b)),
+                            'Toggled section visibility'
+                          );
+                        }}
+                        title={blk.visible ? 'Hide section' : 'Show section'}
+                        aria-label={blk.visible ? `Hide ${blk.title}` : `Show ${blk.title}`}
+                      >
+                        {blk.visible ? <Eye size={10} /> : <EyeOff size={10} />}
+                      </button>
+                      {onDeleteBlock && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-icon-sm"
+                          style={{ width: 18, height: 18, color: 'var(--text-soft)' }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteBlock(blk.id);
+                          }}
+                          title="Remove section"
+                          aria-label={`Remove ${blk.title}`}
+                        >
+                          <Trash2 size={10} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
 
               <button
-                className="btn btn-sm"
+                className="btn btn-soft btn-sm"
                 style={{ width: '100%', marginTop: 4 }}
                 onClick={() => setLeftSection('blocks')}
               >
                 <Plus size={12} />
-                <span>Add Block</span>
+                <span>Add Section</span>
               </button>
             </div>
           </>
         )}
 
-        {leftSection === 'blocks' && (
-          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div className="rail-header">
-              <span>+ Add to {screen.title}</span>
-              <button className="btn btn-ghost btn-sm" style={{ height: 22 }} onClick={() => setLeftSection('screens')}>
-                Done
-              </button>
-            </div>
-            <div className="seg-control" style={{ gridTemplateColumns: '1fr 1.15fr' }}>
-              <button className={addTab === 'blocks' ? 'active' : ''} onClick={() => setAddTab('blocks')}>
-                Blocks
-              </button>
-              <button className={addTab === 'presets' ? 'active' : ''} onClick={() => setAddTab('presets')}>
-                Section Presets
-              </button>
-            </div>
-
-            {addTab === 'blocks' ? (
-              <>
-                <input
-                  className="input"
-                  aria-label="Search native blocks"
-                  style={{ height: 26, fontSize: 11, padding: '2px 8px' }}
-                  placeholder={`Search ${blockCatalog.length} native blocks...`}
-                  value={blockSearch}
-                  onChange={(e) => setBlockSearch(e.target.value)}
-                />
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                  {(['all', 'Commerce', 'Conversion & Media', 'Content & Forms', 'Layout'] as const).map((cat) => {
-                    const label =
-                      cat === 'all'
-                        ? `All (${blockCatalog.length})`
-                        : cat === 'Conversion & Media'
-                          ? 'Conversion'
-                          : cat === 'Content & Forms'
-                            ? 'Content'
-                            : cat;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        className={`filter-pill ${blockCategoryFilter === cat ? 'active' : ''}`}
-                        style={{ height: 21, padding: '0 7px', fontSize: 10 }}
-                        onClick={() => setBlockCategoryFilter(cat)}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="blocks-scroll-list" style={{ gap: 6 }}>
-                  {blockCatalog
-                    .filter((item) => {
-                      if (blockCategoryFilter !== 'all' && item.category !== blockCategoryFilter) return false;
-                      if (blockSearch.trim()) {
-                        const q = blockSearch.toLowerCase();
-                        return (
-                          item.label.toLowerCase().includes(q) ||
-                          item.description.toLowerCase().includes(q) ||
-                          item.type.toLowerCase().includes(q)
-                        );
-                      }
-                      return true;
-                    })
-                    .map((item) => (
-                      <button
-                        key={item.type}
-                        className="glass-card"
-                        style={{
-                          padding: '8px 9px',
-                          borderRadius: 11,
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 2
-                        }}
-                        onClick={() => addBlockFromCatalog(item)}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                          <span style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--text)' }}>+ {item.label}</span>
-                          <span className="cat-dot" style={{ background: blockDotColor(item.type, primaryHex) }} />
-                        </div>
-                        <div style={{ fontSize: 10, color: 'var(--text-soft)', lineHeight: 1.35 }}>{item.description}</div>
-                      </button>
-                    ))}
-                </div>
-              </>
-            ) : (
-              <div className="blocks-scroll-list" style={{ gap: 7 }}>
-                {sectionPresets.map((preset) => (
-                  <button
-                    key={preset.id}
-                    className="glass-card"
-                    style={{
-                      padding: '10px 10px',
-                      borderRadius: 11,
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 4
-                    }}
-                    onClick={() => addSectionPreset(preset)}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--text)' }}>{preset.name}</span>
-                      <span className="badge badge-accent" style={{ fontSize: 9.5, padding: '1px 6px' }}>
-                        {preset.blocks.length} {preset.blocks.length === 1 ? 'block' : 'blocks'}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 10.5, color: 'var(--text-soft)', lineHeight: 1.35 }}>{preset.description}</div>
-                    <div style={{ fontSize: 9.5, color: 'var(--accent-text)', fontWeight: 600 }}>{preset.category} · 1-click insert</div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {leftSection === 'tabs' && (
-          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div className="rail-header">
-              <span>Bottom Tab Bar</span>
-            </div>
-            <div>
-              <span className="field-label" id="tab-bar-style-label" style={{ fontSize: 10.5 }}>Tab Bar Style</span>
-              <div className="seg-control" role="group" aria-labelledby="tab-bar-style-label" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
-                {(
-                  [
-                    { id: 'standard', label: 'Standard' },
-                    { id: 'floating_pill', label: 'Pill' },
-                    { id: 'top_line', label: 'Top Line' }
-                  ] as const
-                ).map((st) => {
-                  const activeStyle = project.theme.tab_bar_style || 'standard';
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      className={activeStyle === st.id ? 'active' : ''}
-                      style={{ fontSize: 10.5, height: 24 }}
-                      onClick={() =>
-                        onUpdateProject(
-                          { ...project, theme: { ...project.theme, tab_bar_style: st.id } },
-                          `Set tab bar style to ${st.label}`
-                        )
-                      }
-                    >
-                      {st.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="blocks-scroll-list" style={{ gap: 7 }}>
-              {project.bottom_tabs.map((t, idx) => (
-                <div key={t.screen_id} className="glass-card" style={{ padding: 8, borderRadius: 11, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <input
-                    className="input"
-                    aria-label={`Tab label for ${t.screen_id}`}
-                    maxLength={24}
-                    style={{ height: 27, fontSize: 12 }}
-                    value={t.label}
-                    onChange={(e) => {
-                      const label = e.target.value.slice(0, 24);
-                      onUpdateProject(
-                        {
-                          ...project,
-                          bottom_tabs: project.bottom_tabs.map((bt, i) => (i === idx ? { ...bt, label } : bt))
-                        },
-                        'Renamed bottom tab'
-                      );
-                    }}
-                  />
-                  <span className="mono" style={{ fontSize: 10, color: 'var(--text-soft)' }}>
-                    → {t.screen_id}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {leftSection === 'backups' && (
-          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div className="rail-header">
-              <span>Backups ({snapshots.length})</span>
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const lbl = snapshotLabel.trim() || `Checkpoint (${screen.title})`;
-                setSnapshotLabel('');
-                void onCreateSnapshot(lbl).catch(() => {});
-              }}
-              style={{ display: 'flex', flexDirection: 'column', gap: 5 }}
-            >
-              <input
-                className="input"
-                aria-label="Snapshot label"
-                maxLength={80}
-                style={{ height: 27, fontSize: 11.5 }}
-                placeholder="Snapshot label (optional)..."
-                value={snapshotLabel}
-                onChange={(e) => setSnapshotLabel(e.target.value)}
-              />
-              <button className="btn btn-soft btn-sm" type="submit">
-                <Plus size={12} />
-                <span>Create Manual Snapshot</span>
-              </button>
-            </form>
-            <div className="blocks-scroll-list" style={{ gap: 7 }}>
-              {snapshots.length === 0 ? (
-                <div style={{ fontSize: 11.5, color: 'var(--text-soft)', textAlign: 'center', padding: 12 }}>
-                  No snapshots yet. Every AI edit and manual checkpoint saves a restorable backup here.
-                </div>
-              ) : (
-                snapshots.map((snap) => (
-                  <div key={snap.id} className="glass-card" style={{ padding: 9, borderRadius: 11, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                      <span style={{ fontWeight: 600, fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {snap.label}
-                      </span>
-                      <span className={`badge ${snap.auto ? '' : 'badge-accent'}`} style={{ fontSize: 9, padding: '1px 5px', flexShrink: 0 }}>
-                        {snap.auto ? 'Auto' : 'Manual'}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 10, color: 'var(--text-soft)' }}>
-                      {snap.created_at.slice(0, 19).replace('T', ' ')}
-                    </div>
-                    <div style={{ display: 'flex', gap: 5 }}>
-                      <button
-                        className="btn btn-sm"
-                        style={{ flex: 1, height: 24, fontSize: 11 }}
-                        onClick={() => void onRestoreSnapshot(snap.id).catch(() => {})}
-                      >
-                        <RotateCcw size={10} />
-                        <span>Restore</span>
-                      </button>
-                      <button
-                        className="btn btn-ghost btn-icon-sm"
-                        style={{ color: 'var(--danger)' }}
-                        onClick={() => void onDeleteSnapshot(snap.id).catch(() => {})}
-                        title="Delete snapshot"
-                        aria-label={`Delete snapshot ${snap.label}`}
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+        {leftSection !== 'screens' && (
+          <Suspense fallback={<div style={{ padding: 12, fontSize: 11.5, color: 'var(--text-soft)' }}>Loading panel…</div>}>
+            <DesignLeftSecondaryTabs
+              leftSection={leftSection}
+              setLeftSection={setLeftSection}
+              project={project}
+              screen={screen}
+              primaryHex={primaryHex}
+              blockCatalog={blockCatalog}
+              sectionPresets={sectionPresets}
+              snapshots={snapshots}
+              initialCombosOpen={initialAddTab === 'presets'}
+              onUpdateProject={onUpdateProject}
+              onAddBlockFromCatalog={addBlockFromCatalog}
+              onAddSectionPreset={addSectionPreset}
+              onCreateSnapshot={onCreateSnapshot}
+              onRestoreSnapshot={onRestoreSnapshot}
+              onDeleteSnapshot={onDeleteSnapshot}
+              onOpenSaveKitModal={onOpenSaveKitModal}
+              onPreviewDrawer={onPreviewDrawer}
+              projectMedia={projectMedia}
+              onRefreshProjectMedia={onRefreshProjectMedia}
+              onGoConnect={onGoConnect}
+              customIconDataUrl={customIconDataUrl}
+            />
+          </Suspense>
         )}
       </aside>
   );

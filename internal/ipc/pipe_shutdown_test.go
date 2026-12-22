@@ -197,3 +197,45 @@ func TestPipeConcurrent25ClientStress(t *testing.T) {
 		t.Fatalf("expected %d successful RPCs, got %d", clients*rpcsPerClient, got)
 	}
 }
+
+func TestPipeServerRecoversHandlerPanicWithoutCrashing(t *testing.T) {
+	pipeName := fmt.Sprintf(`\\.\pipe\sleeklocal-press2app-panic-%d-%d`, os.Getpid(), time.Now().UnixNano())
+	var calls atomic.Int32
+	srv, err := NewPipeServer(pipeName, func(ctx context.Context, callerPID uint32, req RPCRequest) (any, error) {
+		if calls.Add(1) == 1 {
+			panic("simulated handler panic")
+		}
+		return map[string]any{"recovered": true}, nil
+	})
+	if err != nil {
+		t.Fatalf("NewPipeServer: %v", err)
+	}
+	defer srv.Destroy()
+
+	srvCtx, srvCancel := context.WithCancel(context.Background())
+	defer srvCancel()
+	ready := make(chan struct{})
+	go func() { _ = srv.Serve(srvCtx, ready) }()
+	<-ready
+
+	// First request triggers a handler panic; connection closes cleanly without crashing server.
+	var first map[string]any
+	_, _ = CallPipe(context.Background(), ClientOptions{
+		PipeName:        pipeName,
+		DialTimeout:     2 * time.Second,
+		AllowSelfInTest: true,
+	}, OpDaemonStatus, nil, &first)
+
+	// Second request MUST succeed cleanly on the same live PipeServer.
+	var second map[string]any
+	if _, err := CallPipe(context.Background(), ClientOptions{
+		PipeName:        pipeName,
+		DialTimeout:     2 * time.Second,
+		AllowSelfInTest: true,
+	}, OpDaemonStatus, nil, &second); err != nil {
+		t.Fatalf("PipeServer failed after recovering handler panic: %v", err)
+	}
+	if ok, _ := second["recovered"].(bool); !ok {
+		t.Fatalf("expected recovered=true on subsequent request, got %+v", second)
+	}
+}

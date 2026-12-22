@@ -16,6 +16,7 @@ import (
 
 	"github.com/SleekEngine/sleeklocal-press2app/internal/ai"
 	"github.com/SleekEngine/sleeklocal-press2app/internal/androidbuild"
+	"github.com/SleekEngine/sleeklocal-press2app/internal/cloudbuild"
 	"github.com/SleekEngine/sleeklocal-press2app/internal/config"
 	"github.com/SleekEngine/sleeklocal-press2app/internal/ipc"
 	"github.com/SleekEngine/sleeklocal-press2app/internal/project"
@@ -29,6 +30,8 @@ var errUnhandledOp = errors.New("unhandled op")
 
 type daemonServer struct {
 	mu                sync.Mutex
+	slugSyncMu        sync.Mutex
+	slugSyncLocks     map[string]*slugSyncEntry
 	homeRes           config.HomeResolution
 	paths             config.Paths
 	cfg               config.GlobalConfig
@@ -39,10 +42,41 @@ type daemonServer struct {
 	job               *supervisor.Job
 	preview           *supervisor.PreviewManager
 	android           *androidbuild.BuildManager
+	cloud             *cloudbuild.Manager
 	trayMode          bool
 	startedAt         time.Time
 	cancelFn          context.CancelFunc
 	callerExeResolver func(uint32) string
+}
+
+type slugSyncEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func (s *daemonServer) lockSlugSync(slug string) func() {
+	s.slugSyncMu.Lock()
+	if s.slugSyncLocks == nil {
+		s.slugSyncLocks = map[string]*slugSyncEntry{}
+	}
+	entry, ok := s.slugSyncLocks[slug]
+	if !ok {
+		entry = &slugSyncEntry{}
+		s.slugSyncLocks[slug] = entry
+	}
+	entry.refs++
+	s.slugSyncMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		s.slugSyncMu.Lock()
+		entry.refs--
+		if entry.refs == 0 && s.slugSyncLocks[slug] == entry {
+			delete(s.slugSyncLocks, slug)
+		}
+		s.slugSyncMu.Unlock()
+	}
 }
 
 func newDaemonServer(homeRes config.HomeResolution, paths config.Paths, cfg config.GlobalConfig, store *state.Store, trayMode bool) (*daemonServer, error) {
@@ -51,6 +85,7 @@ func newDaemonServer(homeRes config.HomeResolution, paths config.Paths, cfg conf
 		return nil, err
 	}
 	projects := project.NewManager(paths.AppsDir, paths.ExportsDir)
+	projects.SetTemplatesDir(paths.TemplatesDir)
 	vault := supervisor.NewSecretVault(paths.SecretsFile)
 	aiEng := ai.NewEngine(projects, vault)
 	previewMgr := supervisor.NewPreviewManager(paths, func(slug, targetDir string, hotSyncOnly bool) error {
@@ -65,7 +100,10 @@ func newDaemonServer(homeRes config.HomeResolution, paths config.Paths, cfg conf
 		})
 		return expErr
 	})
-	androidMgr := androidbuild.NewBuildManager(paths, func(slug, targetDir string) error {
+	androidMgr := androidbuild.NewBuildManager(paths, func(ctx context.Context, slug, targetDir string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		_, expErr := projects.ExportExpoProject(ipc.ExportExpoParams{
 			Slug:       slug,
 			OutputDir:  targetDir,
@@ -74,20 +112,47 @@ func newDaemonServer(homeRes config.HomeResolution, paths config.Paths, cfg conf
 		})
 		return expErr
 	})
+	cloudMgr := cloudbuild.NewManager(
+		paths,
+		func(slug, targetDir string) error {
+			_, expErr := projects.ExportExpoProject(ipc.ExportExpoParams{
+				Slug:       slug,
+				OutputDir:  targetDir,
+				IncludeCI:  false,
+				IncludeEAS: true,
+			})
+			return expErr
+		},
+		func(slug string) string {
+			if proj, loadErr := projects.Load(slug); loadErr == nil {
+				return strings.TrimSpace(proj.Publish.EASProjectID)
+			}
+			return ""
+		},
+		func(slug, projectID string) error {
+			proj, loadErr := projects.Load(slug)
+			if loadErr != nil {
+				return loadErr
+			}
+			proj.Publish.EASProjectID = strings.TrimSpace(projectID)
+			return projects.Save(proj)
+		},
+	)
 	srv := &daemonServer{
-		homeRes:           homeRes,
-		paths:             paths,
-		cfg:               cfg,
-		store:             store,
-		projects:          projects,
-		vault:             vault,
-		aiEngine:          aiEng,
-		job:               job,
-		preview:           previewMgr,
-		android:           androidMgr,
-		trayMode:          trayMode,
-		startedAt:         time.Now(),
-		callerExeResolver: queryProcessExeFullPath,
+		slugSyncLocks: map[string]*slugSyncEntry{},
+		homeRes:       homeRes,
+		paths:         paths,
+		cfg:           cfg,
+		store:         store,
+		projects:      projects,
+		vault:         vault,
+		aiEngine:      aiEng,
+		job:           job,
+		preview:       previewMgr,
+		android:       androidMgr,
+		cloud:         cloudMgr,
+		trayMode:      trayMode,
+		startedAt:     time.Now(),
 	}
 	srv.syncDiskProjectsToDB(context.Background())
 	return srv, nil
@@ -122,18 +187,29 @@ func (s *daemonServer) callerExe(callerPID uint32) string {
 
 func (s *daemonServer) callerInSameInstallDir(fullExePath string) bool {
 	if !filepath.IsAbs(fullExePath) {
-		// Basename-only mock in unit tests.
-		return true
+		// Basename-only mock is permitted strictly when a unit-test resolver hook is installed.
+		return s.callerExeResolver != nil
 	}
 	self, err := os.Executable()
 	if err != nil {
 		return false
 	}
-	return strings.EqualFold(filepath.Clean(filepath.Dir(fullExePath)), filepath.Clean(filepath.Dir(self)))
+	resolvedCaller, err := filepath.EvalSymlinks(fullExePath)
+	if err != nil {
+		return false
+	}
+	resolvedSelf, err := filepath.EvalSymlinks(self)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(filepath.Clean(filepath.Dir(resolvedCaller)), filepath.Clean(filepath.Dir(resolvedSelf)))
 }
 
 func (s *daemonServer) callerIsTrustedStudio(callerPID uint32) bool {
-	if callerPID == 0 || callerPID == uint32(os.Getpid()) {
+	if callerPID == 0 {
+		return false
+	}
+	if callerPID == uint32(os.Getpid()) {
 		return true
 	}
 	exe := s.callerExe(callerPID)
@@ -175,6 +251,10 @@ func (s *daemonServer) syncDiskProjectsToDB(ctx context.Context) {
 				fmt.Fprintf(os.Stderr, "Warning: skipping unreadable app %q during startup sync: %v\n", e.Name(), err)
 				continue
 			}
+			if proj.Slug != e.Name() {
+				fmt.Fprintf(os.Stderr, "Warning: skipping mismatched app directory %q (manifest slug %q) during startup sync\n", e.Name(), proj.Slug)
+				continue
+			}
 			validOnDisk[proj.Slug] = true
 			_ = s.upsertProjectSummary(ctx, proj)
 		}
@@ -190,6 +270,16 @@ func (s *daemonServer) syncDiskProjectsToDB(ctx context.Context) {
 }
 
 func (s *daemonServer) upsertProjectSummary(ctx context.Context, proj project.AppProject) error {
+	unlock := s.lockSlugSync(proj.Slug)
+	defer unlock()
+	// Verify app still exists on disk under the per-slug sync lock so a concurrent delete
+	// can never be resurrected in state.db by a lagging save summary upsert.
+	if _, err := os.Stat(filepath.Join(s.paths.AppsDir, proj.Slug, "app.json")); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			_ = s.store.DeleteApp(ctx, proj.Slug)
+			return nil
+		}
+	}
 	return s.store.UpsertApp(ctx, state.AppRecord{
 		Slug:         proj.Slug,
 		Name:         proj.Name,
@@ -212,6 +302,7 @@ func (s *daemonServer) Run(parentCtx context.Context) error {
 	ctx, cancel := context.WithCancel(parentCtx)
 	s.cancelFn = cancel
 	defer cancel()
+	defer s.cloud.Close()
 	defer s.android.Close()
 	defer s.preview.Stop()
 	defer s.job.Close()
@@ -263,6 +354,9 @@ func (s *daemonServer) launchDesktopUI() {
 
 func (s *daemonServer) handleRPC(ctx context.Context, callerPID uint32, req ipc.RPCRequest) (any, error) {
 	if res, err := s.handleAppRPC(ctx, callerPID, req); !errors.Is(err, errUnhandledOp) {
+		return res, err
+	}
+	if res, err := s.handleTemplateRPC(ctx, callerPID, req); !errors.Is(err, errUnhandledOp) {
 		return res, err
 	}
 	if res, err := s.handlePreviewBuildRPC(ctx, callerPID, req); !errors.Is(err, errUnhandledOp) {

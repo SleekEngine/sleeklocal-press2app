@@ -9,9 +9,14 @@ import "fmt"
 func buildBlockRendererTSX(flags FeatureFlags) string {
 	listImport := ""
 	listTag := "FlatList"
+	listPerfProps := `initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === "android"}`
 	if flags.EnableFlashList {
 		listImport = "\nimport { FlashList } from \"@shopify/flash-list\";"
 		listTag = "FlashList"
+		listPerfProps = `drawDistance={250}`
 	}
 	pushImport := ""
 	pushJSX := ""
@@ -28,10 +33,10 @@ func buildBlockRendererTSX(flags FeatureFlags) string {
         <>
           <Text style={{ fontSize: 12, color: tokens.muted }} numberOfLines={1}>{safeTarget}</Text>
           <Pressable
-            onPress={() => void WebBrowser.openBrowserAsync(safeTarget)}
+            onPress={() => void WebBrowser.openBrowserAsync(safeTarget).catch(() => {})}
             style={{ alignSelf: "flex-start", backgroundColor: accent, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 }}
           >
-            <Text style={{ color: "#FFFFFF", fontSize: 12.5, fontWeight: "700" }}>Open Page</Text>
+            <Text style={{ color: pickContrastInk(accent), fontSize: 12.5, fontWeight: "700" }}>Open Page</Text>
           </Pressable>
         </>
 ): (
@@ -42,6 +47,7 @@ func buildBlockRendererTSX(flags FeatureFlags) string {
 	if flags.HasCommerce || flags.HasWebEmbed {
 		webViewImport = "\nimport { WebView } from \"react-native-webview\";"
 		webEmbedBody = ` const safeTarget = resolvedUrl;
+  const { shouldSendGPC, canUseMarketingCookies } = useCompliance();
   const embedHeight = typeof block.props?.height === "number" ? Math.max(220, Math.min(800, block.props.height)): 380;
   if (!safeTarget) {
     return (
@@ -57,24 +63,49 @@ func buildBlockRendererTSX(flags FeatureFlags) string {
         <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.text, fontFamily: tokens.headingFont }}>{block.title}</Text>
         <Text style={{ fontSize: 12, color: tokens.muted }} numberOfLines={1}>{safeTarget}</Text>
         <Pressable
-          onPress={() => void WebBrowser.openBrowserAsync(safeTarget)}
-          style={{ alignSelf: "flex-start", backgroundColor: accent, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 }}
+          accessibilityRole="link"
+          onPress={() => void WebBrowser.openBrowserAsync(safeTarget).catch(() => {})}
+          style={{ alignSelf: "flex-start", minHeight: 44, justifyContent: "center", backgroundColor: accent, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 }}
         >
-          <Text style={{ color: "#FFFFFF", fontSize: 12.5, fontWeight: "700" }}>Open Page</Text>
+          <Text style={{ color: pickContrastInk(accent), fontSize: 12.5, fontWeight: "700" }}>Open Page</Text>
         </Pressable>
       </View>
 );
   }
+  const webHeaders: Record<string, string> = shouldSendGPC ? { "Sec-GPC": "1" } : {};
   return (
     <View style={{ backgroundColor: tokens.card, borderRadius: tokens.radius, borderCurve: "continuous", borderWidth: 1, borderColor: borderCol, overflow: "hidden" }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 12, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: borderCol }}>
         <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.text, fontFamily: tokens.headingFont }} numberOfLines={1}>{block.title}</Text>
-        <Pressable onPress={() => void WebBrowser.openBrowserAsync(safeTarget)}>
+        <Pressable accessibilityRole="link" onPress={() => void WebBrowser.openBrowserAsync(safeTarget).catch(() => {})} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 6 }}>
           <Text style={{ fontSize: 11.5, fontWeight: "700", color: accent }}>Open</Text>
         </Pressable>
       </View>
       <View style={{ height: embedHeight }}>
-        <WebView source={{ uri: safeTarget }} style={{ flex: 1 }} startInLoadingState />
+        <WebView
+          originWhitelist={["https://*", "http://*"]}
+          source={{ uri: safeTarget, headers: webHeaders }}
+          onShouldStartLoadWithRequest={(req) => {
+            const target = (req.url || "").trim();
+            if (!target) return false;
+            if (isExternalAppScheme(target)) {
+              void handleExternalCheckoutUrl(target);
+              return false;
+            }
+            try {
+              const parsed = new URL(target);
+              if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+                return true;
+              }
+            } catch {
+              // Reject malformed URLs
+            }
+            return false;
+          }}
+          thirdPartyCookiesEnabled={canUseMarketingCookies && !shouldSendGPC}
+          style={{ flex: 1 }}
+          startInLoadingState
+        />
       </View>
     </View>
 );`
@@ -96,7 +127,7 @@ func buildBlockRendererTSX(flags FeatureFlags) string {
               paddingVertical: 11,
             }}
           >
-            <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12 }}>Scan</Text>
+            <Text style={{ color: pickContrastInk(accent), fontWeight: "700", fontSize: 12 }}>Scan</Text>
           </Pressable>`
 		barcodeModal = `
       <BarcodeScannerModal
@@ -107,7 +138,7 @@ func buildBlockRendererTSX(flags FeatureFlags) string {
           setScannerOpen(false);
           setSkuInput(code);
           void lookupBarcodeSKU(code)
-.then((hit) => router.push(("/product/" + hit.id) as never))
+.then((hit) => router.push(("/product/" + (hit.parent_id || hit.id)) as never))
 .catch((err) => setError(err instanceof Error ? err.message: "No product found for SKU " + code));
         }}
       />`
@@ -116,16 +147,18 @@ func buildBlockRendererTSX(flags FeatureFlags) string {
 	tmpl := blockRendererTmplPart1 +
 		blockRendererTmplCommerce +
 		blockRendererTmplContent +
+		blockRendererTmplBusiness +
 		blockRendererTmplSwitch +
 		blockRendererTmplTail
-	return fmt.Sprintf(tmpl, listImport, barcodeImport, pushImport, webViewImport, barcodeState, barcodeBtn, barcodeModal, pushJSX, webEmbedBody, listTag)
+	return fmt.Sprintf(tmpl, listImport, barcodeImport, pushImport, webViewImport, barcodeState, barcodeBtn, barcodeModal, pushJSX, webEmbedBody, listTag, listPerfProps)
 }
 
-const blockRendererTmplPart1 = `// SleekLocal Press2App — Production Native BlockRenderer (29 Pure-JSON Blocks, Virtualized Catalogs, Live Cart, Account Hub, Live Posts)
+const blockRendererTmplPart1 = `// SleekLocal Press2App — Production Native BlockRenderer (39 Pure-JSON Blocks, Virtualized Catalogs, Live Cart, Account Hub, Live Posts)
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
   Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -133,6 +166,9 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  Share,
+  StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -141,8 +177,13 @@ import {
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
+import Feather from "@expo/vector-icons/Feather";
 import schema from "../config/app-schema.json";
-import { useThemeTokens } from "../hooks/useThemeTokens";
+import { pickContrastInk, useThemeTokens } from "../hooks/useThemeTokens";
+import { AccentSurface } from "../core/components/AccentSurface";
+import { useAppDrawer } from "../core/components/AppDrawer";
+import { EmptyStateCard } from "../core/components/EmptyStateCard";
+import { useCompliance } from "../core/compliance/ComplianceContext";
 import { useStore } from "../core/state/StoreContext";
 import {
   ProductReview,
@@ -155,15 +196,19 @@ import {
   fetchStoreCategories,
   fetchStoreProductsPage,
   fetchWordPressCategories,
+  fetchWordPressCPTPage,
   fetchWordPressPostsPage,
   getCachedProductsPageOffline,
   isOfflineSource,
   lookupBarcodeSKU,
   submitContactInquiry,
 } from "../core/api/storeApi";
-import { computeSalePercent, estimateReadingMinutes, formatMinorPrice } from "../core/utils/html";
+import { computeSalePercent, decodeHtmlEntities, estimateReadingMinutes, formatDecimalPrice, formatMinorPrice } from "../core/utils/html";
+import { handleExternalCheckoutUrl, isExternalAppScheme, resolveTabRoute } from "../core/utils/deepLinks";
 import { triggerImpact } from "../core/utils/haptics";
 import { resolveBlockImageSource } from "../core/utils/studioPhotos";
+
+const APP_ICON_ASSET = require("../../assets/icon.png");
 
 export interface ScreenBlock {
   id: string;
@@ -196,26 +241,26 @@ const SORT_OPTIONS: SortOption[] = [
 const SAMPLE_PRODUCTS: StoreProduct[] = [
   {
     id: 1,
-    name: "Studio Mechanical Keyboard",
-    slug: "studio-keyboard",
+    name: "Signature House Special",
+    slug: "signature-special",
     type: "simple",
-    short_description: "Tactile aluminum wireless keyboard.",
+    short_description: "Sample catalog item — connect your WooCommerce store to stream live inventory.",
     average_rating: "4.9",
     on_sale: true,
     is_in_stock: true,
-    prices: { price: "14900", regular_price: "18900", currency_symbol: "$", currency_minor_unit: 2 },
+    prices: { price: "2400", regular_price: "3000", currency_symbol: "$", currency_minor_unit: 2 },
     images: [],
   },
   {
     id: 2,
-    name: "Ceramic Pour-Over Set",
-    slug: "ceramic-pour-over",
+    name: "Artisan Pour-Over Reserve",
+    slug: "pourover",
     type: "simple",
-    short_description: "Hand-glazed matte carafe & dripper.",
+    short_description: "Sample featured item — automatically replaced by your live products.",
     average_rating: "4.8",
     on_sale: false,
     is_in_stock: true,
-    prices: { price: "6400", regular_price: "6400", currency_symbol: "$", currency_minor_unit: 2 },
+    prices: { price: "1650", regular_price: "1650", currency_symbol: "$", currency_minor_unit: 2 },
     images: [],
   },
 ];
@@ -252,12 +297,19 @@ function FlashSaleCountdownBlock({
   const s = secondsLeft %% 60;
   const pad = (n: number) => (n < 10 ? "0" + n: String(n));
 
+  const isFullBleed = Boolean(
+    block.props?.spacing &&
+      typeof block.props.spacing === "object" &&
+      (block.props.spacing as { full_bleed?: boolean }).full_bleed
+  );
+  const ink = pickContrastInk(accent);
+  const isLightInk = ink === "#FFFFFF";
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => ({
         opacity: pressed ? 0.92: 1,
-        borderRadius: 16,
+        borderRadius: isFullBleed ? 0 : 16,
         borderCurve: "continuous",
         backgroundColor: accent,
         padding: 16,
@@ -265,18 +317,18 @@ function FlashSaleCountdownBlock({
       })}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Text style={{ fontSize: 10.5, fontWeight: "800", color: "rgba(255,255,255,0.9)", letterSpacing: 0.6 }}>
+        <Text style={{ fontSize: 10.5, fontWeight: "800", color: ink, opacity: 0.9, letterSpacing: 0.6 }}>
           {typeof block.props?.badge === "string" ? block.props.badge: "FLASH SALE"}
         </Text>
-        <View style={{ backgroundColor: "rgba(0,0,0,0.22)", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
-          <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
+        <View style={{ backgroundColor: isLightInk ? "rgba(0,0,0,0.22)" : "rgba(15,23,42,0.12)", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
+          <Text style={{ color: ink, fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
             {pad(h)}:{pad(m)}:{pad(s)}
           </Text>
         </View>
       </View>
-      <Text style={{ fontSize: 17, fontWeight: "700", color: "#FFFFFF" }}>{block.title}</Text>
+      <Text style={{ fontSize: 17, fontWeight: "700", color: ink }}>{block.title}</Text>
       {typeof block.props?.subtitle === "string" && (
-        <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.88)" }}>{block.props.subtitle}</Text>
+        <Text style={{ fontSize: 13, color: ink, opacity: 0.88 }}>{block.props.subtitle}</Text>
 )}
     </Pressable>
 );
@@ -330,7 +382,7 @@ function CategoriesBarBlock({
             borderColor: selectedCategory === null ? accent: borderCol,
           }}
         >
-          <Text style={{ fontSize: 12.5, fontWeight: "600", color: selectedCategory === null ? "#FFFFFF": tokens.text }}>
+          <Text style={{ fontSize: 12.5, fontWeight: "600", color: selectedCategory === null ? pickContrastInk(accent): tokens.text }}>
             All
           </Text>
         </Pressable>
@@ -349,7 +401,7 @@ function CategoriesBarBlock({
                 borderColor: active ? accent: borderCol,
               }}
             >
-              <Text style={{ fontSize: 12.5, fontWeight: "600", color: active ? "#FFFFFF": tokens.text }}>
+              <Text style={{ fontSize: 12.5, fontWeight: "600", color: active ? pickContrastInk(accent): tokens.text }}>
                 {c.name} ({c.count})
               </Text>
             </Pressable>
@@ -376,8 +428,21 @@ function SearchBarBlock({ block, accent }: { block: ScreenBlock; accent: string 
   const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)": "rgba(15,23,42,0.1)";
 
   useEffect(() => {
+    return () => {
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+      }
       setProducts([]);
       setPosts([]);
       setError("");
@@ -400,13 +465,17 @@ function SearchBarBlock({ block, accent }: { block: ScreenBlock; accent: string 
       if (!isWpOnly) {
         jobs.push(
           fetchStoreProductsPage({ search: trimmed, perPage: 12, lang, signal: ctrl.signal })
-.then((res) => setProducts(res.items))
+.then((res) => {
+              if (!ctrl.signal.aborted) setProducts(res.items);
+            })
 .catch(() => {})
 );
       }
       jobs.push(
         fetchWordPressPostsPage({ search: trimmed, perPage: 6, lang, signal: ctrl.signal })
-.then((res) => setPosts(res.items))
+.then((res) => {
+            if (!ctrl.signal.aborted) setPosts(res.items);
+          })
 .catch(() => {})
 );
       void Promise.all(jobs).finally(() => {
@@ -423,11 +492,16 @@ function SearchBarBlock({ block, accent }: { block: ScreenBlock; accent: string 
     setError("");
     try {
       const hit = await lookupBarcodeSKU(clean);
-      router.push(("/product/" + hit.id) as never);
+      router.push(("/product/" + (hit.parent_id || hit.id)) as never);
     } catch (err) {
       setError(err instanceof Error ? err.message: "No product found for SKU " + clean);
     }
   };
+
+  const searchPlaceholder =
+    typeof block.props?.placeholder === "string" && block.props.placeholder.trim()
+      ? block.props.placeholder.trim()
+      : block.title || "Search products & stories...";
 
   return (
     <View style={{ gap: 12 }}>
@@ -435,7 +509,7 @@ function SearchBarBlock({ block, accent }: { block: ScreenBlock; accent: string 
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder={block.title || "Search products & stories..."}
+          placeholder={searchPlaceholder}
           placeholderTextColor={tokens.muted}
           returnKeyType="search"
           style={{
@@ -490,7 +564,7 @@ function SearchBarBlock({ block, accent }: { block: ScreenBlock; accent: string 
             onPress={() => void handleSkuSearch()}
             style={{ backgroundColor: accent, borderRadius: 10, paddingHorizontal: 14, justifyContent: "center" }}
           >
-            <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12.5 }}>Find</Text>
+            <Text style={{ color: pickContrastInk(accent), fontWeight: "700", fontSize: 12.5 }}>Find</Text>
           </Pressable>
         </View>
 )}
@@ -527,6 +601,21 @@ function SearchBarBlock({ block, accent }: { block: ScreenBlock; accent: string 
       {loading && <ActivityIndicator color={accent} />}
       {error !== "" && <Text style={{ color: "#DC2626", fontSize: 12.5 }}>{error}</Text>}
 
+      {query.trim() !== "" && !loading && error === "" && products.length === 0 && posts.length === 0 && (() => {
+        const es = (schema.system_screens as {
+          empty_states?: { search?: { headline?: string; message?: string; cta_label?: string } };
+        } | undefined)?.empty_states?.search;
+        return (
+          <EmptyStateCard
+            icon="search"
+            headline={es?.headline || "No matching results"}
+            message={es?.message || "Try a shorter keyword or browse popular categories."}
+            ctaLabel={es?.cta_label || "Clear Search"}
+            onPress={() => setQuery("")}
+          />
+        );
+      })()}
+
       {products.length > 0 && (
         <View style={{ gap: 8 }}>
           <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.muted }}>PRODUCTS ({products.length})</Text>
@@ -561,7 +650,7 @@ function SearchBarBlock({ block, accent }: { block: ScreenBlock; accent: string 
                   {p.name}
                 </Text>
                 <Text style={{ fontSize: 13, fontWeight: "700", color: accent, fontVariant: ["tabular-nums"] }}>
-                  {formatMinorPrice(p.prices.price, p.prices.currency_minor_unit, p.prices.currency_symbol)}
+                  {formatMinorPrice(p.prices.price, p.prices.currency_minor_unit, p.prices.currency_symbol, p.prices.currency_prefix, p.prices.currency_suffix)}
                 </Text>
               </View>
             </Pressable>

@@ -79,8 +79,20 @@ func decodeSafeIconFile(path string) (image.Image, int, int, error) {
 
 // SetCustomIcon validates a local PNG/JPG image, stores a normalized PNG at <HOME>\apps\<slug>\assets\source-icon.png,
 // updates app.json, and returns live preview metadata + data URL.
-func (m *Manager) SetCustomIcon(slug, sourcePath string) (CustomIconInfo, error) {
-	proj, err := m.Load(slug)
+func (m *Manager) SetCustomIcon(slug, sourcePath string, fromAgent ...bool) (CustomIconInfo, error) {
+	if err := config.ValidateSlug(slug); err != nil {
+		return CustomIconInfo{}, err
+	}
+	isAgent := len(fromAgent) > 0 && fromAgent[0]
+	unlock := m.lockSlug(slug)
+	defer unlock()
+
+	if isAgent {
+		if err := m.checkAgentAppLockUnlocked(slug, "modified (icon set)"); err != nil {
+			return CustomIconInfo{}, err
+		}
+	}
+	proj, err := m.loadUnlocked(slug)
 	if err != nil {
 		return CustomIconInfo{}, err
 	}
@@ -127,7 +139,7 @@ func (m *Manager) SetCustomIcon(slug, sourcePath string) (CustomIconInfo, error)
 	}
 
 	proj.Publish.CustomIconPath = "assets/source-icon.png"
-	if err := m.Save(proj); err != nil {
+	if err := m.saveUnlocked(proj); err != nil {
 		return CustomIconInfo{}, err
 	}
 
@@ -174,14 +186,26 @@ func (m *Manager) GetCustomIcon(slug string) (CustomIconInfo, error) {
 }
 
 // ClearCustomIcon removes a project's uploaded source icon and reverts to the generated branded monogram icon.
-func (m *Manager) ClearCustomIcon(slug string) error {
-	proj, err := m.Load(slug)
+func (m *Manager) ClearCustomIcon(slug string, fromAgent ...bool) error {
+	if err := config.ValidateSlug(slug); err != nil {
+		return err
+	}
+	isAgent := len(fromAgent) > 0 && fromAgent[0]
+	unlock := m.lockSlug(slug)
+	defer unlock()
+
+	if isAgent {
+		if err := m.checkAgentAppLockUnlocked(slug, "modified (icon cleared)"); err != nil {
+			return err
+		}
+	}
+	proj, err := m.loadUnlocked(slug)
 	if err != nil {
 		return err
 	}
 	_ = os.Remove(m.sourceIconPath(slug))
 	proj.Publish.CustomIconPath = ""
-	return m.Save(proj)
+	return m.saveUnlocked(proj)
 }
 
 func (m *Manager) loadSourceIcon(slug string) image.Image {
@@ -333,16 +357,25 @@ func centerCropSquare(src image.Image) *image.NRGBA {
 
 // resizeCatmullRom performs pure-Go bicubic Catmull-Rom resampling for crisp app icons without CGO.
 func resizeCatmullRom(src *image.NRGBA, dstW, dstH int) *image.NRGBA {
+	if dstW <= 0 || dstH <= 0 {
+		return image.NewNRGBA(image.Rect(0, 0, maxInt(1, dstW), maxInt(1, dstH)))
+	}
+	if src == nil {
+		return image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
+	}
 	srcW := src.Bounds().Dx()
 	srcH := src.Bounds().Dy()
+	if srcW <= 0 || srcH <= 0 {
+		return image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
+	}
 	if srcW == dstW && srcH == dstH {
 		cp := image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
 		copy(cp.Pix, src.Pix)
 		return cp
 	}
 
-	// Horizontal pass: srcW x srcH -> dstW x srcH
-	tmp := image.NewNRGBA(image.Rect(0, 0, dstW, srcH))
+	// Horizontal pass in premultiplied alpha space: srcW x srcH -> dstW x srcH
+	tmp := make([]float64, dstW*srcH*4)
 	scaleX := float64(srcW) / float64(dstW)
 	for x := 0; x < dstW; x++ {
 		srcX := (float64(x)+0.5)*scaleX - 0.5
@@ -359,20 +392,22 @@ func resizeCatmullRom(src *image.NRGBA, dstW, dstH int) *image.NRGBA {
 			for k := 0; k < 4; k++ {
 				off := y*src.Stride + xs[k]*4
 				w := wx[k]
-				r += float64(src.Pix[off+0]) * w
-				g += float64(src.Pix[off+1]) * w
-				b += float64(src.Pix[off+2]) * w
-				a += float64(src.Pix[off+3]) * w
+				sa := float64(src.Pix[off+3]) / 255.0
+				wa := w * sa
+				r += float64(src.Pix[off+0]) * wa
+				g += float64(src.Pix[off+1]) * wa
+				b += float64(src.Pix[off+2]) * wa
+				a += sa * w
 			}
-			dOff := y*tmp.Stride + x*4
-			tmp.Pix[dOff+0] = clampByte(int(math.Round(r)))
-			tmp.Pix[dOff+1] = clampByte(int(math.Round(g)))
-			tmp.Pix[dOff+2] = clampByte(int(math.Round(b)))
-			tmp.Pix[dOff+3] = clampByte(int(math.Round(a)))
+			dOff := (y*dstW + x) * 4
+			tmp[dOff+0] = r
+			tmp[dOff+1] = g
+			tmp[dOff+2] = b
+			tmp[dOff+3] = a
 		}
 	}
 
-	// Vertical pass: dstW x srcH -> dstW x dstH
+	// Vertical pass in premultiplied alpha space, then un-premultiply cleanly -> dstW x dstH
 	dst := image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
 	scaleY := float64(srcH) / float64(dstH)
 	for y := 0; y < dstH; y++ {
@@ -388,18 +423,29 @@ func resizeCatmullRom(src *image.NRGBA, dstW, dstH int) *image.NRGBA {
 		for x := 0; x < dstW; x++ {
 			var r, g, b, a float64
 			for k := 0; k < 4; k++ {
-				off := ys[k]*tmp.Stride + x*4
+				off := (ys[k]*dstW + x) * 4
 				w := wy[k]
-				r += float64(tmp.Pix[off+0]) * w
-				g += float64(tmp.Pix[off+1]) * w
-				b += float64(tmp.Pix[off+2]) * w
-				a += float64(tmp.Pix[off+3]) * w
+				r += tmp[off+0] * w
+				g += tmp[off+1] * w
+				b += tmp[off+2] * w
+				a += tmp[off+3] * w
 			}
 			dOff := y*dst.Stride + x*4
-			dst.Pix[dOff+0] = clampByte(int(math.Round(r)))
-			dst.Pix[dOff+1] = clampByte(int(math.Round(g)))
-			dst.Pix[dOff+2] = clampByte(int(math.Round(b)))
-			dst.Pix[dOff+3] = clampByte(int(math.Round(a)))
+			if a <= 1e-6 {
+				dst.Pix[dOff+0] = 0
+				dst.Pix[dOff+1] = 0
+				dst.Pix[dOff+2] = 0
+				dst.Pix[dOff+3] = 0
+				continue
+			}
+			clampedA := a
+			if clampedA > 1.0 {
+				clampedA = 1.0
+			}
+			dst.Pix[dOff+0] = clampByte(int(math.Round(r / a)))
+			dst.Pix[dOff+1] = clampByte(int(math.Round(g / a)))
+			dst.Pix[dOff+2] = clampByte(int(math.Round(b / a)))
+			dst.Pix[dOff+3] = clampByte(int(math.Round(clampedA * 255.0)))
 		}
 	}
 	return dst

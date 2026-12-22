@@ -11,11 +11,15 @@ func buildDeleteAccountScreenTSX() string {
 // Calls WAF-safe POST /wp-json/sleek/v1/account/delete (so Cloudflare/ModSecurity never 403s HTTP DELETE).
 import React, { useEffect, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
+import { useRouter } from "expo-router";
 import { deleteAccount, isOfflineSource } from "../api/storeApi";
+import { useStore } from "../state/StoreContext";
 import { useThemeTokens } from "../../hooks/useThemeTokens";
 
-export function DeleteAccountScreen({ onDeleted }: { onDeleted?: () => void }) {
+export function DeleteAccountScreen({ onDeleted }: { onDeleted?: () => void | Promise<void> }) {
+  const router = useRouter();
   const tokens = useThemeTokens();
+  const { isLoggedIn } = useStore();
   const borderCol = tokens.isDark ? "rgba(255,255,255,0.16)" : "#CBD5E1";
   const [password, setPassword] = useState("");
   const [countdown, setCountdown] = useState(10);
@@ -23,10 +27,48 @@ export function DeleteAccountScreen({ onDeleted }: { onDeleted?: () => void }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (countdown <= 0) return;
+    if (!isLoggedIn || countdown <= 0) return;
     const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
     return () => clearTimeout(t);
-  }, [countdown]);
+  }, [isLoggedIn, countdown]);
+
+  if (!isLoggedIn) {
+    return (
+      <View style={{ padding: 20, gap: 12 }}>
+        <View
+          style={{
+            backgroundColor: tokens.card,
+            borderRadius: tokens.radius,
+            borderCurve: "continuous",
+            borderWidth: 1,
+            borderColor: borderCol,
+            padding: 18,
+            gap: 10,
+          }}
+        >
+          <Text style={{ fontSize: 18, fontWeight: "700", color: tokens.text }}>Sign In Required</Text>
+          <Text style={{ fontSize: 13.5, color: tokens.muted, lineHeight: 20 }}>
+            Please sign in to your customer account before requesting permanent account deletion.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push("/account/login" as never)}
+            style={{
+              alignSelf: "flex-start",
+              backgroundColor: tokens.accent,
+              paddingHorizontal: 18,
+              paddingVertical: 11,
+              borderRadius: 12,
+              borderCurve: "continuous",
+              marginTop: 4,
+            }}
+          >
+            <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 14 }}>Sign In</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
 
   const handleDelete = async () => {
     if (countdown > 0 || !password.trim() || busy) return;
@@ -39,7 +81,7 @@ export function DeleteAccountScreen({ onDeleted }: { onDeleted?: () => void }) {
     try {
       await deleteAccount(password);
       setStatus("Account permanently deleted.");
-      onDeleted?.();
+      await onDeleted?.();
     } catch (err) {
       setStatus("Could not delete account: " + (err instanceof Error ? err.message : "Request failed."));
     } finally {
@@ -106,11 +148,11 @@ export function ForceUpdateModal({
 
   const handleUpdate = () => {
     if (!targetUrl) return;
-    void Linking.openURL(targetUrl);
+    void Linking.openURL(targetUrl).catch(() => {});
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => {}}>
       <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "center", padding: 24 }}>
         <View style={{ backgroundColor: "#FFFFFF", borderRadius: 18, borderCurve: "continuous", padding: 20, gap: 12 }}>
           <Text style={{ fontSize: 17, fontWeight: "700", color: "#111318" }}>Update Required</Text>
@@ -296,8 +338,10 @@ func buildWellKnownFiles(proj AppProject) (aasaJSON string, assetLinksJSON strin
 func buildPermissionDisclosureModalTSX() string {
 	return `// Google Play Prominent Disclosure & Apple 5.1.1 Pre-Prompt Permission Modal
 // Explains clearly WHY Camera, Notifications, or Biometrics are needed BEFORE triggering the OS prompt.
+// Supports inline={true} to render as an absolute overlay View when already inside a parent Modal (prevents iOS nested Modal bugs).
 import React from "react";
-import { Modal, Pressable, Text, View } from "react-native";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { pickContrastInk } from "../../hooks/useThemeTokens";
 
 export type DisclosurePermissionKind = "camera" | "notifications" | "biometrics";
 
@@ -323,41 +367,65 @@ export function PermissionDisclosureModal({
   visible,
   kind,
   accentHex = "#0284C7",
+  inline = false,
   onAccept,
   onDecline,
 }: {
   visible: boolean;
   kind: DisclosurePermissionKind;
   accentHex?: string;
+  inline?: boolean;
   onAccept: () => void;
   onDecline: () => void;
 }) {
   const copy = PERMISSION_COPY[kind];
+  const btnInk = pickContrastInk(accentHex);
+  const card = (
+    <View style={{ backgroundColor: "#FFFFFF", borderRadius: 20, borderCurve: "continuous", padding: 22, gap: 12 }}>
+      <Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase", color: accentHex }}>
+        Permission Disclosure
+      </Text>
+      <Text style={{ fontSize: 17, fontWeight: "700", color: "#111318" }}>{copy.title}</Text>
+      <Text style={{ fontSize: 13.5, color: "#334155", lineHeight: 20 }}>{copy.reason}</Text>
+      <Text style={{ fontSize: 12, color: "#64748B", lineHeight: 18 }}>{copy.privacyNote}</Text>
+      <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onDecline}
+          style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", borderWidth: 1, borderColor: "#CBD5E1", alignItems: "center" }}
+        >
+          <Text style={{ color: "#334155", fontWeight: "600", fontSize: 13.5 }}>Not Now</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAccept}
+          style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", backgroundColor: accentHex, alignItems: "center" }}
+        >
+          <Text style={{ color: btnInk, fontWeight: "700", fontSize: 13.5 }}>Continue</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  if (inline) {
+    if (!visible) return null;
+    return (
+      <View
+        accessibilityViewIsModal
+        style={[
+          StyleSheet.absoluteFillObject,
+          { zIndex: 50, backgroundColor: "rgba(8,9,12,0.72)", justifyContent: "center", padding: 24 },
+        ]}
+      >
+        {card}
+      </View>
+    );
+  }
+
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onDecline}>
       <View style={{ flex: 1, backgroundColor: "rgba(8,9,12,0.62)", justifyContent: "center", padding: 24 }}>
-        <View style={{ backgroundColor: "#FFFFFF", borderRadius: 20, borderCurve: "continuous", padding: 22, gap: 12 }}>
-          <Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase", color: accentHex }}>
-            Permission Disclosure
-          </Text>
-          <Text style={{ fontSize: 17, fontWeight: "700", color: "#111318" }}>{copy.title}</Text>
-          <Text style={{ fontSize: 13.5, color: "#334155", lineHeight: 20 }}>{copy.reason}</Text>
-          <Text style={{ fontSize: 12, color: "#64748B", lineHeight: 18 }}>{copy.privacyNote}</Text>
-          <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
-            <Pressable
-              onPress={onDecline}
-              style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", borderWidth: 1, borderColor: "#CBD5E1", alignItems: "center" }}
-            >
-              <Text style={{ color: "#334155", fontWeight: "600", fontSize: 13.5 }}>Not Now</Text>
-            </Pressable>
-            <Pressable
-              onPress={onAccept}
-              style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", backgroundColor: accentHex, alignItems: "center" }}
-            >
-              <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 13.5 }}>Continue</Text>
-            </Pressable>
-          </View>
-        </View>
+        {card}
       </View>
     </Modal>
   );
@@ -372,6 +440,13 @@ func buildStoreSubmissionPackMD(proj AppProject, flags FeatureFlags, manifest Mo
 	}
 	webDeleteURL := siteBase + "/?sleek_delete_account=1"
 	bundleID := nonEmpty(proj.Publish.BundleID, "com.sleeklocal."+strings.ReplaceAll(proj.Slug, "-", ""))
+	sys := NormalizeSystemScreensConfig(proj.SystemScreens, proj)
+	legal := sys.Legal
+
+	privacyPublicURL := nonEmpty(legal.Privacy.PublicURL, siteBase+"/privacy-policy")
+	termsPublicURL := nonEmpty(legal.Terms.PublicURL, siteBase+"/terms")
+	refundsPublicURL := nonEmpty(legal.Refunds.PublicURL, siteBase+"/refund_returns")
+	accessPublicURL := nonEmpty(legal.Accessibility.PublicURL, siteBase+"/accessibility")
 
 	digitalGoodsSection := "- **Status:** Physical goods / local services / editorial content (exempt from Apple Guideline 3.1.1 IAP mandate).\n- Standard WooCommerce Store API + authenticated web checkout handoff is permitted."
 	if flags.IsDigitalGoods {
@@ -380,16 +455,78 @@ func buildStoreSubmissionPackMD(proj AppProject, flags FeatureFlags, manifest Mo
 
 	var enabledPerms []string
 	if flags.EnableBarcode {
-		enabledPerms = append(enabledPerms, "- **Camera (`NSCameraUsageDescription` / `CAMERA`):** Product barcode & SKU scanning only (pre-prompted via `PermissionDisclosureModal.tsx`).")
+		enabledPerms = append(enabledPerms, "- **Camera (`NSCameraUsageDescription` / `CAMERA`):** Product barcode & SKU scanning only (pre-prompted via `PermissionDisclosureModal.tsx`; processed locally on-device, never uploaded).")
 	}
 	if flags.EnableBiometric {
 		enabledPerms = append(enabledPerms, "- **Biometrics (`NSFaceIDUsageDescription` / `USE_BIOMETRIC`):** Optional on-device session lock (biometrics never leave hardware enclave).")
 	}
 	if flags.EnablePush {
-		enabledPerms = append(enabledPerms, "- **Notifications (`POST_NOTIFICATIONS`):** Order & content alerts using SHA-256 hashed external IDs (zero PII in push registry).")
+		enabledPerms = append(enabledPerms, "- **Notifications (`POST_NOTIFICATIONS`):** Order & content alerts using SHA-256 hashed external IDs (zero PII in push registry; gated by ConsentGate when GDPR is enabled).")
+	}
+	if flags.EffectiveATTEnabled {
+		enabledPerms = append(enabledPerms, "- **iOS App Tracking Transparency (`NSUserTrackingUsageDescription`):** Enabled via `expo-tracking-transparency` and strictly gated in `src/core/compliance/attGuard.ts`.")
 	}
 	if len(enabledPerms) == 0 {
 		enabledPerms = append(enabledPerms, "- **Zero sensitive OS permissions requested** (only standard `INTERNET` access).")
+	}
+
+	// Dynamic Apple Privacy Nutrition Label rows matching enabled modules.
+	trackingStr := "No"
+	nsPrivacyTracking := "false"
+	attSummary := "OFF (default — `expo-tracking-transparency` and `NSUserTrackingUsageDescription` omitted; zero unnecessary ATT prompt)."
+	if flags.EffectiveATTEnabled {
+		trackingStr = "Yes (ATT gated)"
+		nsPrivacyTracking = "true"
+		attSummary = "ON (`expo-tracking-transparency` + `NSUserTrackingUsageDescription` injected and gated behind `src/core/compliance/attGuard.ts`)."
+	} else if flags.AudienceAgeRating == "family_kids" {
+		attSummary = "BLOCKED (Family & Kids / COPPA audience strictly omits all cross-app tracking SDKs)."
+	}
+
+	appleRows := []string{
+		fmt.Sprintf("| User ID / Account Identifier | Yes | Yes | %s | App Functionality (WordPress JWT login) |", trackingStr),
+		fmt.Sprintf("| Email Address | Yes | Yes | %s | App Functionality (Account & receipts) |", trackingStr),
+		fmt.Sprintf("| Name | Yes | Yes | %s | App Functionality (Profile display) |", trackingStr),
+	}
+	playRows := []string{
+		"| Account Info (Name, Email, User ID) | Collected (Not Sold) | Yes (HTTPS) | App Functionality, Account Management |",
+	}
+	if flags.HasCommerce {
+		appleRows = append(appleRows,
+			fmt.Sprintf("| Physical Address | Yes | Yes | %s | App Functionality (Billing & shipping) |", trackingStr),
+			fmt.Sprintf("| Phone Number | Yes | Yes | %s | App Functionality (Delivery contact) |", trackingStr),
+			fmt.Sprintf("| Purchase History | Yes | Yes | %s | App Functionality (WooCommerce Orders) |", trackingStr),
+		)
+		playRows = append(playRows,
+			"| Physical Address & Phone Number | Collected (Not Sold) | Yes (HTTPS) | Order Fulfillment & Shipping |",
+			"| Purchase History | Collected (Not Sold) | Yes (HTTPS) | Order History & Re-Order |",
+		)
+	}
+	if flags.EnablePush {
+		appleRows = append(appleRows, fmt.Sprintf("| Device ID (SHA-256 Push Token) | Yes | No (Hashed) | %s | App Functionality (Order & content alerts) |", trackingStr))
+		playRows = append(playRows, "| Device or Other IDs (Hashed Push Token) | Collected (Optional Opt-In) | Yes (HTTPS) | Push Notifications |")
+	}
+	if flags.EnableBarcode {
+		appleRows = append(appleRows, "| Camera (Barcode Scanner) | No (On-device only) | No | No | Local SKU scanning only — frames never uploaded |")
+		playRows = append(playRows, "| Camera (Barcode Scanner) | Not Collected (On-device only) | N/A | Local SKU lookup only |")
+	}
+	if flags.EnableBiometric {
+		appleRows = append(appleRows, "| Biometrics (Face ID / Touch ID) | No (Hardware Enclave) | No | No | Local OS lock — never leaves device |")
+		playRows = append(playRows, "| Biometrics (Fingerprint / Face Unlock) | Not Collected (Hardware Keystore) | N/A | On-device session unlock only |")
+	}
+	if flags.EnableUGCReport {
+		playRows = append(playRows, "| User-Generated Content (Comments / Reports) | Collected when submitted | Yes (HTTPS) | App Functionality & Moderation |")
+	}
+
+	audienceLabel := "General 13+ (Standard)"
+	if flags.AudienceAgeRating == "restricted_18" {
+		audienceLabel = "18+ Restricted (Native First-Launch Age Gate active via `src/core/compliance/AgeGateModal.tsx`)"
+	} else if flags.AudienceAgeRating == "family_kids" {
+		audienceLabel = "Family & Kids / COPPA (All tracking SDKs blocked)"
+	}
+
+	grievanceLine := "Not configured (optional — add in Studio -> System Screens -> Legal if serving India under DPDP Act)."
+	if legal.GrievanceOfficerName != "" || legal.GrievanceOfficerEmail != "" {
+		grievanceLine = strings.TrimSpace(legal.GrievanceOfficerName + " " + legal.GrievanceOfficerEmail)
 	}
 
 	var depNames []string
@@ -401,11 +538,15 @@ func buildStoreSubmissionPackMD(proj AppProject, flags FeatureFlags, manifest Mo
 
 > Generated automatically by **SleekLocal Press2App** for **Expo SDK %s** (Android Target API %d / 16 KB page-size ready).
 
-## 1. App Identity
+## 1. App Identity & Public Legal URLs
 - **App Name:** %s
 - **Bundle ID / Android Package:** `+"`%s`"+`
 - **Version:** %s (Build %d)
 - **WordPress Origin:** %s
+- **Privacy Policy URL (Store Listing):** %s
+- **Terms of Service URL:** %s
+- **Refund Policy URL:** %s
+- **Accessibility Statement URL (EAA / WCAG 2.2 AA):** %s
 - **Web Account Deletion URL (Google Play Data Safety):** %s
 
 ---
@@ -422,8 +563,9 @@ Demo Customer Account (Non-Admin):
 Review Walkthrough:
 1. Launch app and browse native catalog/content tabs (offline cache enabled).
 2. Sign in with the demo customer account above (tokens stored in iOS Keychain via expo-secure-store).
-3. Test in-app Account Deletion under Profile -> Delete Account (10-second confirmation + password check).
-4. Test UGC content reporting on any article/comment via the Report option.
+3. Inspect native Legal & Privacy pages under Profile -> Legal & Privacy (Privacy Policy, Terms, Refunds, Accessibility).
+4. Test in-app Account Deletion under Profile -> Delete Account (10-second confirmation + password check).
+5. Test UGC content reporting on any article/comment via the Report option.
 `+"```"+`
 
 ---
@@ -433,20 +575,37 @@ Review Walkthrough:
 
 ---
 
-## 4. Apple Privacy Manifest (`+"`PrivacyInfo.xcprivacy`"+` / ITMS-91053)
+## 4. Apple Privacy Manifest (`+"`PrivacyInfo.xcprivacy`"+`) & Apple Privacy Nutrition Label Cheat-Sheet
 - Embedded automatically in `+"`app.json`"+` under `+"`expo.ios.privacyManifests`"+`.
-- `+"`NSPrivacyTracking`"+`: `+"`false`"+` (no cross-app ad tracking SDKs bundled).
+- `+"`NSPrivacyTracking`"+`: `+"`%s`"+` — **iOS ATT Status:** %s
 - Required Reason APIs declared: `+"`UserDefaults (CA92.1)`"+`, `+"`FileTimestamp (C617.1)`"+`, `+"`DiskSpace (E174.1)`"+`.
+
+| Data Type | Collected | Linked to User | Used for Tracking | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+%s
 
 ---
 
-## 5. Google Play Data Safety & Permissions Auto-Summary
-- **Data collected:** Account identifier / email (solely for App Functionality & login; encrypted in transit via HTTPS; never sold or used for cross-app tracking).
-- **In-app account deletion:** Wired via `+"`src/core/compliance/DeleteAccountScreen.tsx`"+` -> `+"`DELETE /wp-json/sleek/v1/account`"+`.
+## 5. Google Play Data Safety Cheat-Sheet & Permissions Auto-Summary
+- **Does your app collect or share required user data?** Yes (Account & order fields strictly for App Functionality; **never sold**).
+- **Is all user data encrypted in transit?** Yes (HTTPS / TLS required).
+- **In-app account deletion:** Wired via `+"`src/core/compliance/DeleteAccountScreen.tsx`"+` -> `+"`POST /wp-json/sleek/v1/account/delete`"+`.
 - **External Web Account Deletion URL:** `+"`%s`"+` (served publicly by the MIT `+"`sleeklocal-press2app-bridge`"+` WordPress plugin).
 - **Broad Storage Permissions:** `+"`READ_EXTERNAL_STORAGE`"+`, `+"`WRITE_EXTERNAL_STORAGE`"+`, and `+"`MANAGE_EXTERNAL_STORAGE`"+` are explicitly blocked (`+"`android.blockedPermissions`"+`).
-- **Active Permissions:**
+
+| Play Data Safety Category | Collection Status | Encrypted in Transit | Declared Purpose |
+| :--- | :--- | :--- | :--- |
 %s
+
+### Active OS Permissions
+%s
+
+### Global Privacy & Regulatory Runtime Controls
+- **GDPR / UK GDPR / ePrivacy Consent Gate (`+"`src/core/compliance/ConsentGate.tsx`"+`):** %t
+- **US CCPA / CPRA Do Not Sell Toggle + `+"`Sec-GPC: 1`"+` WebView Header:** %t
+- **India DPDP Act Registration Notice (`+"`src/app/account/register.tsx`"+`):** %t (Grievance Officer: %s)
+- **Target Audience & Age Gate (COPPA):** %s
+- **EU Accessibility Act (EAA 2025 / WCAG 2.2 AA):** Native `+"`src/app/legal/accessibility.tsx`"+`, `+"`>= 44pt`"+` touch targets, `+"`accessibilityRole`/`accessibilityLabel`"+`, and dynamic `+"`allowFontScaling`"+` enabled.
 
 ### Exact Bundled SDKs (%d Packages, Zero Unused Bloat)
 %s
@@ -454,19 +613,27 @@ Review Walkthrough:
 ---
 
 ## 6. Google Play 2026 Release Checklist
-1. **Target API 36 (Android 16):** Pre-configured in `+"`app.json`"+` via `+"`expo-build-properties`"+` (`+"`compileSdkVersion: 36`"+`, `+"`targetSdkVersion: 36`"+`).
+1. **Target API %d (Android 16):** Pre-configured in `+"`app.json`"+` via `+"`expo-build-properties`"+` (`+"`compileSdkVersion: %d`"+`, `+"`targetSdkVersion: %d`"+`).
 2. **16 KB Memory Page Size:** Pre-aligned via Expo SDK %s + React Native `+"`0.88.2`"+` + Android NDK `+"`%s`"+`.
 3. **Personal Developer Account Closed Testing Rule:** If publishing under a personal Google Play Console account created after Nov 2023, recruit **at least 12 opted-in testers continuously for 14 days** on a Closed Testing track before applying for Production access.
 4. **Verify Deep Links:** Upload `+"`server_files/.well-known/apple-app-site-association`"+` and `+"`server_files/.well-known/assetlinks.json`"+` (or paste them into WP Admin -> Settings -> SleekLocal Press2App).
 `,
 		proj.Name, TargetExpoSDK, TargetAndroidAPI,
 		proj.Name, bundleID, nonEmpty(proj.Publish.Version, "1.0.0"), proj.Publish.BuildNumber,
-		siteBase, webDeleteURL,
+		siteBase, privacyPublicURL, termsPublicURL, refundsPublicURL, accessPublicURL, webDeleteURL,
 		digitalGoodsSection,
+		nsPrivacyTracking, attSummary,
+		strings.Join(appleRows, "\n"),
 		webDeleteURL,
+		strings.Join(playRows, "\n"),
 		strings.Join(enabledPerms, "\n"),
+		flags.EnableGDPRConsent,
+		flags.EnableCCPAOptOut,
+		flags.EnableDPDPNotice, grievanceLine,
+		audienceLabel,
 		manifest.TotalDependencies,
 		strings.Join(depNames, ", "),
+		TargetAndroidAPI, CompileAndroidAPI, TargetAndroidAPI,
 		TargetExpoSDK, TargetAndroidNDK,
 	)
 }

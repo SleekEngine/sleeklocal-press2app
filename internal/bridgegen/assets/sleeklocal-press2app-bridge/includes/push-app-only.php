@@ -196,10 +196,22 @@ function sleek_p2a_on_order_status_changed( $order_id, $old_status, $new_status,
 add_action( 'woocommerce_order_status_changed', 'sleek_p2a_on_order_status_changed', 20, 4 );
 
 /**
+ * Safely extract the URL path from REQUEST_URI (handles '?'-leading URIs cleanly unlike strtok).
+ */
+function sleek_p2a_current_request_path() {
+	if ( ! isset( $_SERVER['REQUEST_URI'] ) ) {
+		return '';
+	}
+	$raw_uri = (string) wp_unslash( $_SERVER['REQUEST_URI'] );
+	$parsed  = wp_parse_url( $raw_uri, PHP_URL_PATH );
+	return is_string( $parsed ) ? $parsed : '';
+}
+
+/**
  * Parse request path relative to home_url('/') so subdirectory WordPress installs work accurately.
  */
 function sleek_p2a_relative_request_path() {
-	$req_path  = isset( $_SERVER['REQUEST_URI'] ) ? (string) strtok( wp_unslash( $_SERVER['REQUEST_URI'] ), '?' ) : '';
+	$req_path  = sleek_p2a_current_request_path();
 	$home_path = (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH );
 	$home_path = rtrim( $home_path, '/' );
 	if ( '' !== $home_path && 0 === strpos( $req_path, $home_path . '/' ) ) {
@@ -215,7 +227,7 @@ function sleek_p2a_relative_request_path() {
  * Decodes and re-encodes via wp_json_encode() to guarantee strict valid JSON output.
  */
 function sleek_p2a_serve_well_known() {
-	$req_uri  = isset( $_SERVER['REQUEST_URI'] ) ? (string) strtok( wp_unslash( $_SERVER['REQUEST_URI'] ), '?' ) : '';
+	$req_uri  = sleek_p2a_current_request_path();
 	$rel_path = sleek_p2a_relative_request_path();
 	if ( '/.well-known/apple-app-site-association' === $req_uri || '/.well-known/apple-app-site-association' === $rel_path ) {
 		$aasa = trim( (string) get_option( 'sleek_p2a_aasa_json', '' ) );

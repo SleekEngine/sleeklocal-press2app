@@ -147,6 +147,52 @@ func TestConnectionDoctor403AndSecretRejection(t *testing.T) {
 	if diag.Healthy || len(diag.Checks) == 0 || !strings.Contains(diag.Checks[0].Summary, "Cloudflare") {
 		t.Fatalf("expected Cloudflare 403 diagnostic, got %+v", diag)
 	}
+
+	// Dedicated HTTP 401 Unauthorized branch (staging / HTTP Basic Auth / password protection)
+	ts401 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="Staging"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer ts401.Close()
+
+	diag401, err := DiagnoseSite(context.Background(), ts401.URL)
+	if err != nil {
+		t.Fatalf("DiagnoseSite 401: %v", err)
+	}
+	if diag401.Healthy || len(diag401.Checks) == 0 || diag401.Checks[0].ID != "auth_required" {
+		t.Fatalf("expected dedicated auth_required check on 401, got %+v", diag401.Checks)
+	}
+	if !strings.Contains(diag401.Checks[0].FixHint, "Basic Auth") || strings.Contains(strings.ToLower(diag401.Checks[0].FixHint), "maintenance") {
+		t.Fatalf("expected staging Basic Auth hint on 401, got %q", diag401.Checks[0].FixHint)
+	}
+
+	// Missing Companion Plugin hint must reference 3. Publish → 4. WordPress Plugin & Updates
+	tsNoBridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/wp-json/" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"name":       "Plain WP Blog",
+				"namespaces": []string{"wp/v2"},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer tsNoBridge.Close()
+
+	diagNoBridge, err := DiagnoseSite(context.Background(), tsNoBridge.URL)
+	if err != nil {
+		t.Fatalf("DiagnoseSite no bridge: %v", err)
+	}
+	foundBridgeHint := false
+	for _, chk := range diagNoBridge.Checks {
+		if chk.ID == "bridge_plugin" {
+			foundBridgeHint = strings.Contains(chk.FixHint, "3. Publish → 4. WordPress Plugin & Updates")
+		}
+	}
+	if !foundBridgeHint {
+		t.Fatalf("expected bridge_plugin hint to reference 3. Publish → 4. WordPress Plugin & Updates, got %+v", diagNoBridge.Checks)
+	}
 }
 
 func TestDiscoverLocalPressSites(t *testing.T) {
@@ -207,5 +253,179 @@ func TestNormalizeSiteURLStripsForceQuery(t *testing.T) {
 	}
 	if _, err := NormalizeSiteURL("00?"); err == nil {
 		t.Fatalf("NormalizeSiteURL(%q) expected invalid host error", "00?")
+	}
+}
+
+func TestDiscoverLocalPressSitesBOMAndHTTPSPort(t *testing.T) {
+	tmp := t.TempDir()
+	pressHome := filepath.Join(tmp, "press-data")
+
+	// Site 1: BOM-prefixed manifest with HTTPSEnabled=false and Port=0 -> MUST emit http:// (never https://).
+	httpSiteDir := filepath.Join(pressHome, "sites", "plain-blog")
+	if err := os.MkdirAll(httpSiteDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	httpManifest := "\xEF\xBB\xBF" + `slug = "plain-blog"
+port = 0
+domain = "plain-blog.test"
+https_enabled = false
+`
+	if err := os.WriteFile(filepath.Join(httpSiteDir, "sleek.site.toml"), []byte(httpManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Site 2: HTTPSEnabled=true listening on a local test TCP port -> Running MUST probe HTTPSPort.
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer ts.Close()
+	portPart := ts.URL[strings.LastIndex(ts.URL, ":")+1:]
+
+	httpsSiteDir := filepath.Join(pressHome, "sites", "secure-shop")
+	if err := os.MkdirAll(httpsSiteDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	httpsManifest := "\xEF\xBB\xBF" + `slug = "secure-shop"
+port = 1
+https_port = ` + portPart + `
+domain = "secure-shop.test"
+https_enabled = true
+`
+	if err := os.WriteFile(filepath.Join(httpsSiteDir, "sleek.site.toml"), []byte(httpsManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ptrPath := filepath.Join(tmp, "press-home.toml")
+	ptrContent := "\xEF\xBB\xBF" + `home = "` + strings.ReplaceAll(pressHome, `\`, `\\`) + `"`
+	if err := os.WriteFile(ptrPath, []byte(ptrContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := PressPointerPathOverride
+	PressPointerPathOverride = ptrPath
+	defer func() { PressPointerPathOverride = old }()
+
+	disc := DiscoverLocalPressSites()
+	if !disc.Installed || len(disc.Sites) != 2 {
+		t.Fatalf("expected 2 discovered Press sites from BOM manifests, got %+v", disc)
+	}
+	bySlug := map[string]LocalPressSite{}
+	for _, s := range disc.Sites {
+		bySlug[s.Slug] = s
+	}
+	if bySlug["plain-blog"].URL != "http://plain-blog.test" {
+		t.Fatalf("expected http:// URL when https_enabled=false, got %q", bySlug["plain-blog"].URL)
+	}
+	if !bySlug["secure-shop"].Running {
+		t.Fatalf("expected secure-shop to report Running=true by probing https_port %s", portPart)
+	}
+}
+
+func TestFetchPreviewDataUsesStarterKitFallback(t *testing.T) {
+	// Empty site (returns 200 on /wp-json/ but no products/posts) -> falls back to requested starter kit.
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/wp-json/" {
+			_, _ = w.Write([]byte(`{"name":"Empty Cafe"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer ts.Close()
+
+	wantSample := SamplePreviewData("news-magazine")
+	got, err := FetchPreviewData(context.Background(), ts.URL, "news-magazine")
+	if err != nil {
+		t.Fatalf("FetchPreviewData: %v", err)
+	}
+	if got.Live {
+		t.Fatalf("expected fallback Live=false on empty site")
+	}
+	if len(got.Posts) == 0 || len(wantSample.Posts) == 0 || got.Posts[0].Title != wantSample.Posts[0].Title {
+		t.Fatalf("expected news-magazine fallback sample data, got %+v", got.Posts)
+	}
+}
+
+func TestFetchPreviewDataCurrencyMinorUnitsAndAffixes(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/wp-json/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"name": "Multi Currency Store"})
+	})
+	mux.HandleFunc("/wp-json/wc/store/v1/products", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{
+				"id":   1,
+				"name": "Matcha Tin",
+				"prices": map[string]any{
+					"price":               "1500",
+					"regular_price":       "1800",
+					"currency_symbol":     "¥",
+					"currency_prefix":     "¥",
+					"currency_suffix":     "",
+					"currency_minor_unit": 0,
+				},
+			},
+			{
+				"id":   2,
+				"name": "Oud Perfume",
+				"prices": map[string]any{
+					"price":               "12345",
+					"regular_price":       "15000",
+					"currency_symbol":     "KD",
+					"currency_prefix":     "KD ",
+					"currency_suffix":     "",
+					"currency_minor_unit": 3,
+				},
+			},
+			{
+				"id":   3,
+				"name": "French Roast",
+				"prices": map[string]any{
+					"price":               "1999",
+					"currency_symbol":     "€",
+					"currency_prefix":     "",
+					"currency_suffix":     " €",
+					"currency_minor_unit": 2,
+				},
+			},
+			{
+				"id":   4,
+				"name": "Default Minor Unit Item",
+				"prices": map[string]any{
+					"price":           "2550",
+					"currency_symbol": "$",
+				},
+			},
+		})
+	})
+	mux.HandleFunc("/wp-json/wc/store/v1/products/categories", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[]`))
+	})
+	mux.HandleFunc("/wp-json/wp/v2/posts", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[]`))
+	})
+
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	preview, err := FetchPreviewData(context.Background(), ts.URL)
+	if err != nil {
+		t.Fatalf("FetchPreviewData: %v", err)
+	}
+	if !preview.Live || len(preview.Products) != 4 {
+		t.Fatalf("expected 4 live products, got %+v", preview.Products)
+	}
+	wantPrices := []string{"¥1500", "KD 12.345", "19.99 €", "$25.50"}
+	for i, want := range wantPrices {
+		if preview.Products[i].Price != want {
+			t.Fatalf("product %d price = %q, want %q", i, preview.Products[i].Price, want)
+		}
+	}
+	if preview.Products[0].RegularPrice != "¥1800" {
+		t.Fatalf("JPY regular price = %q, want %q", preview.Products[0].RegularPrice, "¥1800")
+	}
+	if preview.Products[1].RegularPrice != "KD 15.000" {
+		t.Fatalf("KWD regular price = %q, want %q", preview.Products[1].RegularPrice, "KD 15.000")
 	}
 }

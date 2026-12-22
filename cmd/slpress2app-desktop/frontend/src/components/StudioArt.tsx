@@ -1,574 +1,194 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { Screen } from '../types';
 
-import studioKeyboard from '../assets/studio/studio-keyboard.jpg';
-import studioHeadphones from '../assets/studio/studio-headphones.jpg';
-import studioPourover from '../assets/studio/studio-pourover.jpg';
-import studioSling from '../assets/studio/studio-sling.jpg';
-import studioHeroDesk from '../assets/studio/studio-hero-desk.jpg';
-import studioFashion from '../assets/studio/studio-fashion.jpg';
-import studioGrocery from '../assets/studio/studio-grocery.jpg';
-import studioEditorial from '../assets/studio/studio-editorial.jpg';
+// Lazy-load starter kit preview JPEGs on demand so DesignStudio and shared chunks
+// never eagerly bundle or retain decoded kit gallery bitmaps in memory.
+const KIT_PREVIEW_LOADERS = import.meta.glob<{ default: string }>('../assets/kits/*.jpg');
+const kitPreviewUrlCache = new Map<string, string>();
 
-export const STUDIO_PHOTOS = {
-  keyboard: studioKeyboard,
-  headphones: studioHeadphones,
-  pourover: studioPourover,
-  sling: studioSling,
-  heroDesk: studioHeroDesk,
-  fashion: studioFashion,
-  grocery: studioGrocery,
-  editorial: studioEditorial
-} as const;
-
-export function resolveHeroPhoto(starterKit?: string): string {
-  switch (starterKit) {
-    case 'boutique-fashion':
-      return studioFashion;
-    case 'grocery-quick-add':
-      return studioGrocery;
-    case 'restaurant-cafe':
-      return studioPourover;
-    case 'podcast-audio':
-      return studioHeadphones;
-    case 'news-magazine':
-    case 'business-services':
-    case 'courses-lms':
-      return studioEditorial;
-    default:
-      return studioHeroDesk;
-  }
-}
-
-export function resolveEditorialPhoto(starterKit?: string): string {
-  if (starterKit === 'boutique-fashion') return studioFashion;
-  if (starterKit === 'grocery-quick-add') return studioGrocery;
-  return studioEditorial;
-}
-
-export function resolveProductPhoto(id: string, name: string, category: string): string | null {
-  const key = `${id} ${name} ${category}`.toLowerCase();
-  if (id === 'p1' || key.includes('keyboard') || key.includes('desk')) return studioKeyboard;
-  if (id === 'p2' || key.includes('headphone') || key.includes('audio')) return studioHeadphones;
-  if (id === 'p3' || key.includes('ceramic') || key.includes('pour') || key.includes('coffee')) return studioPourover;
-  if (id === 'p4' || key.includes('sling') || key.includes('carry') || key.includes('pack')) return studioSling;
-  if (
-    id.startsWith('f') ||
-    key.includes('trench') ||
-    key.includes('merino') ||
-    key.includes('tote') ||
-    key.includes('trouser') ||
-    key.includes('fashion') ||
-    key.includes('outerwear') ||
-    key.includes('knit')
-  ) {
-    return studioFashion;
-  }
-  if (
-    id.startsWith('g') ||
-    key.includes('avocado') ||
-    key.includes('sourdough') ||
-    key.includes('egg') ||
-    key.includes('olive') ||
-    key.includes('produce') ||
-    key.includes('bakery') ||
-    key.includes('dairy') ||
-    key.includes('pantry')
-  ) {
-    return studioGrocery;
-  }
-  if (
-    id.startsWith('n') ||
-    id.startsWith('b') ||
-    key.includes('membership') ||
-    key.includes('sprint') ||
-    key.includes('audit') ||
-    key.includes('editorial')
-  ) {
-    return studioEditorial;
-  }
-  return null;
-}
-
-interface ProductArtworkProps {
-  id: string;
-  name: string;
-  category: string;
-  accent?: string;
-}
-
-/**
- * Renders pre-optimized Nano Banana 3 studio photography (173.7 KB total, lazy + async)
- * with a clean minimal SVG fallback strictly for unknown/custom product IDs.
- */
-export const ProductArtwork: React.FC<ProductArtworkProps> = ({ id, name, category, accent = '#0284C7' }) => {
-  const photo = resolveProductPhoto(id, name, category);
-  if (photo) {
-    return (
-      <img
-        src={photo}
-        alt={name}
-        loading="lazy"
-        decoding="async"
-        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-      />
-    );
-  }
-
-  return (
-    <svg viewBox="0 0 180 112" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
-      <defs>
-        <linearGradient id="defBg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#1b2029" />
-          <stop offset="100%" stopColor="#101319" />
-        </linearGradient>
-      </defs>
-      <rect width="180" height="112" fill="url(#defBg)" />
-      <circle cx="90" cy="56" r="30" fill={accent} opacity="0.18" />
-      <rect x="64" y="34" width="52" height="44" rx="12" fill="#232936" stroke="rgba(255,255,255,0.16)" />
-      <circle cx="90" cy="56" r="11" fill={accent} opacity="0.9" />
-    </svg>
-  );
+const KIT_PREVIEW_ALTS: Record<string, string> = {
+  'modern-shop': 'Modern Shop home screen preview',
+  'boutique-fashion': 'Boutique Fashion home screen preview',
+  'grocery-quick-add': 'Grocery Quick-Add home screen preview',
+  'news-magazine': 'News & Magazine home screen preview',
+  'business-services': 'Business & Clinic home screen preview',
+  'restaurant-cafe': 'Restaurant & Cafe home screen preview',
+  'courses-lms': 'Courses & Academy home screen preview',
+  'directory-listings': 'Real Estate & Listings home screen preview',
+  'podcast-audio': 'Podcast & Audio home screen preview',
+  'salon-spa-booking': 'Salon & Spa home screen preview',
+  'fitness-gym-club': 'Fitness & Gym Club home screen preview',
+  'events-tickets': 'Events & Tickets home screen preview',
+  'travel-hotel-guide': 'Travel & Hotel home screen preview',
+  'community-club': 'Community & Club home screen preview',
+  'nonprofit-charity': 'Nonprofit & Charity home screen preview',
+  'auto-motors': 'Auto & Motors home screen preview',
+  'agency-portfolio': 'Agency & Portfolio home screen preview',
+  'electronics-megastore': 'Electronics & Mega Store home screen preview',
+  'local-services-marketplace': 'Local Services & Marketplace home screen preview'
 };
 
+function resolveKitPreviewLoader(kitId: string): (() => Promise<{ default: string }>) | undefined {
+  return (
+    KIT_PREVIEW_LOADERS[`../assets/kits/${kitId}.jpg`] ||
+    KIT_PREVIEW_LOADERS['../assets/kits/modern-shop.jpg']
+  );
+}
+
 /**
- * Photographic Studio-Lit Gradient Stages + Peeking Hardware Mini-Phones for the 6 Starter Kits.
+ * Studio-Lit Gradient Stages + Peeking Phone Frames displaying real rendered home screens for all 20 Starter Kits.
  */
 export const StarterMiniPreview: React.FC<{ kitId: string }> = ({ kitId }) => {
   const stageBackgrounds: Record<string, string> = {
-    'modern-shop': 'linear-gradient(145deg, #091d32 0%, #093b60 55%, #0284c7 100%)',
-    'boutique-fashion': 'linear-gradient(145deg, #2b211b 0%, #5c4536 55%, #b8987b 100%)',
-    'grocery-quick-add': 'linear-gradient(145deg, #07291e 0%, #0b5d44 55%, #10b981 100%)',
-    'news-magazine': 'linear-gradient(145deg, #11141c 0%, #242b38 58%, #475569 100%)',
-    'business-services': 'linear-gradient(145deg, #0e1a33 0%, #1c3d72 58%, #38bdf8 100%)',
-    'restaurant-cafe': 'linear-gradient(145deg, #2b1810 0%, #6b351e 55%, #d97706 100%)',
-    'courses-lms': 'linear-gradient(145deg, #101734 0%, #243b7a 55%, #0ea5e9 100%)',
-    'directory-listings': 'linear-gradient(145deg, #0b2429 0%, #0f5662 55%, #14b8a6 100%)',
-    'podcast-audio': 'linear-gradient(145deg, #171326 0%, #2f2552 55%, #38bdf8 100%)',
-    'blank-canvas': 'radial-gradient(circle at 50% 62%, rgba(56, 189, 248, 0.14) 0%, rgba(15, 23, 42, 0.08) 70%)'
+    'blank-canvas': 'linear-gradient(145deg, rgba(37, 99, 235, 0.14) 0%, rgba(15, 23, 42, 0.06) 100%)',
+    'modern-shop': 'linear-gradient(145deg, #172554 0%, #2563eb 55%, #7c3aed 100%)',
+    'boutique-fashion': 'linear-gradient(145deg, #4c0519 0%, #9f1239 55%, #e11d48 100%)',
+    'grocery-quick-add': 'linear-gradient(145deg, #064e3b 0%, #059669 55%, #10b981 100%)',
+    'news-magazine': 'linear-gradient(145deg, #431407 0%, #9a3412 58%, #ea580c 100%)',
+    'business-services': 'linear-gradient(145deg, #042f2e 0%, #0f766e 58%, #14b8a6 100%)',
+    'restaurant-cafe': 'linear-gradient(145deg, #451a03 0%, #b45309 55%, #f59e0b 100%)',
+    'courses-lms': 'linear-gradient(145deg, #1e1b4b 0%, #4338ca 55%, #7c3aed 100%)',
+    'directory-listings': 'linear-gradient(145deg, #082f49 0%, #0369a1 55%, #0ea5e9 100%)',
+    'podcast-audio': 'linear-gradient(145deg, #1e1038 0%, #6d28d9 55%, #e11d48 100%)',
+    'salon-spa-booking': 'linear-gradient(145deg, #500724 0%, #be185d 55%, #fb7185 100%)',
+    'fitness-gym-club': 'linear-gradient(145deg, #042f2e 0%, #059669 55%, #06b6d4 100%)',
+    'events-tickets': 'linear-gradient(145deg, #1e1b4b 0%, #4f46e5 55%, #9333ea 100%)',
+    'travel-hotel-guide': 'linear-gradient(145deg, #042f2e 0%, #0f766e 55%, #0284c7 100%)',
+    'community-club': 'linear-gradient(145deg, #172554 0%, #2563eb 55%, #38bdf8 100%)',
+    'nonprofit-charity': 'linear-gradient(145deg, #451a03 0%, #b45309 55%, #059669 100%)',
+    'auto-motors': 'linear-gradient(145deg, #0f172a 0%, #1e293b 50%, #dc2626 100%)',
+    'agency-portfolio': 'linear-gradient(145deg, #090d16 0%, #3b0764 55%, #6d28d9 100%)',
+    'electronics-megastore': 'linear-gradient(145deg, #0f172a 0%, #1d4ed8 55%, #0284c7 100%)',
+    'local-services-marketplace': 'linear-gradient(145deg, #083344 0%, #0e7490 55%, #06b6d4 100%)'
   };
 
   const bg = stageBackgrounds[kitId] || stageBackgrounds['blank-canvas'];
 
-  const phoneShellStyle: React.CSSProperties = {
-    width: 156,
-    height: 114,
-    borderRadius: '18px 18px 0 0',
-    padding: '4px 4px 0',
-    background: 'linear-gradient(145deg, #475060 0%, #161922 45%, #2b313e 100%)',
-    boxShadow: '0 14px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28)',
-    display: 'flex',
-    flexDirection: 'column'
-  };
+  const effectiveId = KIT_PREVIEW_ALTS[kitId] ? kitId : 'modern-shop';
+  const altText = KIT_PREVIEW_ALTS[effectiveId] || 'Starter kit home screen preview';
+  const [imgSrc, setImgSrc] = useState<string>(() => kitPreviewUrlCache.get(effectiveId) || '');
+
+  useEffect(() => {
+    if (kitId === 'blank-canvas') return;
+    const cached = kitPreviewUrlCache.get(effectiveId);
+    if (cached) {
+      setImgSrc(cached);
+      return;
+    }
+    const loader = resolveKitPreviewLoader(effectiveId);
+    if (!loader) return;
+    let cancelled = false;
+    void loader().then((mod) => {
+      if (!mod?.default) return;
+      kitPreviewUrlCache.set(effectiveId, mod.default);
+      if (!cancelled) setImgSrc(mod.default);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [kitId, effectiveId]);
 
   if (kitId === 'blank-canvas') {
     return (
       <div className="starter-stage" style={{ background: bg }}>
         <div
           style={{
-            width: 146,
-            height: 108,
-            borderRadius: '18px 18px 0 0',
-            border: '1.5px dashed var(--glass-border-strong)',
+            width: 190,
+            height: 158,
+            borderRadius: '22px 22px 0 0',
+            border: '1.5px dashed var(--control-border)',
             borderBottom: 'none',
             background: 'var(--recessed-bg)',
-            display: 'grid',
-            placeItems: 'center'
+            padding: '8px 10px 6px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 7
           }}
         >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 7.5, fontWeight: 700, color: 'var(--text-muted)' }}>My App</span>
+            <span style={{ width: 28, height: 4.5, borderRadius: 99, background: 'var(--control-border)', opacity: 0.45 }} />
+            <span style={{ fontSize: 6.5, color: 'var(--accent)', fontWeight: 700 }}>Clean</span>
+          </div>
           <div
             style={{
-              width: 30,
-              height: 30,
-              borderRadius: 999,
-              border: '1px solid var(--glass-border-strong)',
+              flex: 1,
+              borderRadius: 11,
+              border: '1px dashed var(--control-border)',
               background: 'var(--glass-bg)',
-              display: 'grid',
-              placeItems: 'center',
-              color: 'var(--text-muted)',
-              fontSize: 16,
-              fontWeight: 500
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 5
             }}
           >
-            +
+            <div
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: 999,
+                background: 'var(--accent-soft)',
+                color: 'var(--accent)',
+                display: 'grid',
+                placeItems: 'center',
+                fontSize: 15,
+                fontWeight: 700
+              }}
+            >
+              +
+            </div>
+            <span style={{ fontSize: 7.5, fontWeight: 700, color: 'var(--text)' }}>Start From Scratch</span>
+            <span style={{ fontSize: 6, color: 'var(--text-soft)' }}>Add any block or WordPress feed</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+            <div style={{ height: 18, borderRadius: 6, background: 'var(--glass-bg)', border: '1px dashed var(--glass-border)' }} />
+            <div style={{ height: 18, borderRadius: 6, background: 'var(--glass-bg)', border: '1px dashed var(--glass-border)' }} />
           </div>
         </div>
-        <span className="starter-use-cue">Use Kit →</span>
+        <span className="starter-use-cue">Start Blank →</span>
       </div>
     );
   }
 
   return (
     <div className="starter-stage" style={{ background: bg }}>
-      <div style={phoneShellStyle}>
-        {kitId === 'modern-shop' && (
-          <div
-            style={{
-              flex: 1,
-              borderRadius: '14px 14px 0 0',
-              background: '#f8fafc',
-              padding: '5px 6px 4px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4.5,
-              color: '#0f172a',
-              overflow: 'hidden'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 7.5, fontWeight: 800 }}>Nordic Goods</span>
-              <span style={{ width: 22, height: 5, borderRadius: 9, background: '#111318' }} />
-              <span style={{ fontSize: 6.5, fontWeight: 700, color: '#0284c7' }}>Cart</span>
-            </div>
-            <div style={{ borderRadius: 7, height: 32, position: 'relative', overflow: 'hidden' }}>
-              <img
-                src={studioHeroDesk}
-                alt="Modern Shop Hero"
-                loading="lazy"
-                decoding="async"
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: 'linear-gradient(180deg, rgba(9,14,23,0.12), rgba(9,14,23,0.75))',
-                  padding: '4px 6px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'flex-end',
-                  color: '#fff'
-                }}
-              >
-                <div style={{ fontSize: 7, fontWeight: 700, lineHeight: 1.1 }}>Everyday Calm</div>
-              </div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4.5, flex: 1 }}>
-              <div style={{ borderRadius: 6, background: '#fff', border: '1px solid #e2e8f0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                <img
-                  src={studioKeyboard}
-                  alt="Keyboard"
-                  loading="lazy"
-                  decoding="async"
-                  style={{ width: '100%', height: 28, objectFit: 'cover', display: 'block' }}
-                />
-                <div style={{ padding: '2.5px 4px', display: 'flex', justifyContent: 'space-between', fontSize: 6, fontWeight: 700 }}>
-                  <span>Keyboard</span>
-                  <span style={{ color: '#0284c7' }}>$129</span>
-                </div>
-              </div>
-              <div style={{ borderRadius: 6, background: '#fff', border: '1px solid #e2e8f0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                <img
-                  src={studioHeadphones}
-                  alt="Headphones"
-                  loading="lazy"
-                  decoding="async"
-                  style={{ width: '100%', height: 28, objectFit: 'cover', display: 'block' }}
-                />
-                <div style={{ padding: '2.5px 4px', display: 'flex', justifyContent: 'space-between', fontSize: 6, fontWeight: 700 }}>
-                  <span>Audio</span>
-                  <span style={{ color: '#0284c7' }}>$189</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {kitId === 'boutique-fashion' && (
-          <div
-            style={{
-              flex: 1,
-              borderRadius: '14px 14px 0 0',
-              background: '#faf6f0',
-              padding: '5px 6px 4px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4.5,
-              color: '#231d19',
-              overflow: 'hidden'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontFamily: 'Georgia, serif', fontSize: 7.5, fontWeight: 700, letterSpacing: '0.07em' }}>
-                ATELIER NORD
-              </span>
-              <span style={{ fontSize: 6.5, color: '#7c624f', fontWeight: 600 }}>Lookbook</span>
-            </div>
-            <div style={{ flex: 1, borderRadius: 8, position: 'relative', overflow: 'hidden' }}>
-              <img
-                src={studioFashion}
-                alt="Boutique Fashion"
-                loading="lazy"
-                decoding="async"
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: 'linear-gradient(180deg, rgba(24,18,14,0.08) 25%, rgba(24,18,14,0.78) 100%)',
-                  padding: 6,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'flex-end',
-                  color: '#fff'
-                }}
-              >
-                <span style={{ fontSize: 5.5, letterSpacing: '0.08em', opacity: 0.85 }}>AUTUMN CAPSULE</span>
-                <div style={{ fontFamily: 'Georgia, serif', fontSize: 8.5, fontWeight: 700 }}>Linen Trench · $168</div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {kitId === 'grocery-quick-add' && (
-          <div
-            style={{
-              flex: 1,
-              borderRadius: '14px 14px 0 0',
-              background: '#ffffff',
-              padding: '5px 6px 4px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4.5,
-              color: '#0f172a',
-              overflow: 'hidden'
-            }}
-          >
-            <div style={{ display: 'flex', gap: 3 }}>
-              <span style={{ padding: '1.5px 6px', borderRadius: 99, background: '#10b981', color: '#fff', fontSize: 6, fontWeight: 700 }}>
-                Fresh
-              </span>
-              <span style={{ padding: '1.5px 6px', borderRadius: 99, background: '#f1f5f9', color: '#475569', fontSize: 6, fontWeight: 600 }}>
-                Bakery
-              </span>
-              <span style={{ padding: '1.5px 6px', borderRadius: 99, background: '#f1f5f9', color: '#475569', fontSize: 6, fontWeight: 600 }}>
-                25m
-              </span>
-            </div>
-            <div style={{ height: 42, borderRadius: 7, overflow: 'hidden', position: 'relative' }}>
-              <img
-                src={studioGrocery}
-                alt="Fresh Market"
-                loading="lazy"
-                decoding="async"
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: 'linear-gradient(180deg, transparent 35%, rgba(6,24,16,0.75) 100%)',
-                  padding: '4px 6px',
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  justifyContent: 'space-between',
-                  color: '#fff',
-                  fontSize: 6.5,
-                  fontWeight: 700
-                }}
-              >
-                <span>Organic Produce</span>
-                <span>$4.99</span>
-              </div>
-            </div>
-            <div
+      <div
+        style={{
+          width: 194,
+          height: 162,
+          borderRadius: '22px 22px 0 0',
+          padding: '5px 5px 0',
+          background: 'linear-gradient(145deg, #475060 0%, #161922 45%, #2b313e 100%)',
+          boxShadow: '0 14px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28)',
+          display: 'flex',
+          flexDirection: 'column'
+        }}
+      >
+        <div
+          style={{
+            flex: 1,
+            borderRadius: '17px 17px 0 0',
+            overflow: 'hidden',
+            background: '#0f172a'
+          }}
+        >
+          {imgSrc ? (
+            <img
+              src={imgSrc}
+              alt={altText}
+              loading="lazy"
+              decoding="async"
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '3.5px 5px',
-                borderRadius: 6,
-                background: '#f8fafc',
-                border: '1px solid #edf2f7',
-                fontSize: 6.5,
-                fontWeight: 600
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                objectPosition: 'top center',
+                display: 'block'
               }}
-            >
-              <span>Sourdough Loaf</span>
-              <span style={{ color: '#059669', fontWeight: 700 }}>$6.50 +</span>
-            </div>
-          </div>
-        )}
-
-        {kitId === 'news-magazine' && (
-          <div
-            style={{
-              flex: 1,
-              borderRadius: '14px 14px 0 0',
-              background: '#ffffff',
-              padding: '5px 6px 4px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4.5,
-              color: '#111318',
-              overflow: 'hidden'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderBottom: '1px solid #e2e8f0', paddingBottom: 2 }}>
-              <span style={{ fontFamily: 'Georgia, serif', fontSize: 8.5, fontWeight: 700 }}>Signal Daily</span>
-              <span style={{ fontSize: 5.8, color: '#0284c7', fontWeight: 700 }}>TTS · Offline</span>
-            </div>
-            <div style={{ flex: 1, borderRadius: 7, position: 'relative', overflow: 'hidden' }}>
-              <img
-                src={studioEditorial}
-                alt="Editorial Lead"
-                loading="lazy"
-                decoding="async"
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: 'linear-gradient(180deg, rgba(10,14,22,0.12) 20%, rgba(10,14,22,0.85) 100%)',
-                  padding: 6,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'flex-end',
-                  color: '#fff'
-                }}
-              >
-                <span style={{ fontSize: 5.5, color: '#38bdf8', fontWeight: 700 }}>TECH · 5 MIN</span>
-                <div style={{ fontFamily: 'Georgia, serif', fontSize: 7.5, fontWeight: 700, lineHeight: 1.2 }}>
-                  Publishers Go Native
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {kitId === 'business-services' && (
-          <div
-            style={{
-              flex: 1,
-              borderRadius: '14px 14px 0 0',
-              background: '#ffffff',
-              padding: '5px 6px 4px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4.5,
-              color: '#0f172a',
-              overflow: 'hidden'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 7.5, fontWeight: 800 }}>Harbor Studio</span>
-              <span style={{ padding: '1.5px 6px', borderRadius: 99, background: '#e0f2fe', color: '#0369a1', fontSize: 6, fontWeight: 700 }}>
-                Book Call
-              </span>
-            </div>
-            <div style={{ height: 42, borderRadius: 7, overflow: 'hidden', position: 'relative' }}>
-              <img
-                src={studioEditorial}
-                alt="Studio Workspace"
-                loading="lazy"
-                decoding="async"
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: 'linear-gradient(180deg, transparent 25%, rgba(14,26,51,0.82) 100%)',
-                  padding: '4px 6px',
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  color: '#fff',
-                  fontSize: 6.5,
-                  fontWeight: 700
-                }}
-              >
-                Client Portal &amp; Sprints
-              </div>
-            </div>
-            <div style={{ borderRadius: 6, padding: '3.5px 5px', background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', fontSize: 6.5, fontWeight: 700 }}>
-              <span>UX Sprint</span>
-              <span style={{ color: '#0284c7' }}>$490</span>
-            </div>
-          </div>
-        )}
-
-        {kitId === 'restaurant-cafe' && (
-          <div style={{ flex: 1, borderRadius: '14px 14px 0 0', background: '#fffaf5', padding: '5px 6px 4px', display: 'flex', flexDirection: 'column', gap: 4, color: '#1c1917', overflow: 'hidden' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 7.5, fontWeight: 800 }}>Hearth Cafe</span>
-              <span style={{ padding: '1.5px 5px', borderRadius: 99, background: '#fef3c7', color: '#b45309', fontSize: 5.8, fontWeight: 700 }}>15m Pickup</span>
-            </div>
-            <div style={{ height: 42, borderRadius: 7, overflow: 'hidden', position: 'relative' }}>
-              <img src={studioPourover} alt="Cafe Pour Over" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 35%', display: 'block' }} />
-              <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, transparent 25%, rgba(28,15,8,0.82) 100%)', padding: '4px 6px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', color: '#fff', fontSize: 6.5, fontWeight: 700 }}>
-                <span>Single Origin</span>
-                <span>$5.50 +</span>
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 3 }}>
-              <span style={{ padding: '1.5px 5px', borderRadius: 99, background: '#d97706', color: '#fff', fontSize: 5.8, fontWeight: 700 }}>Coffee</span>
-              <span style={{ padding: '1.5px 5px', borderRadius: 99, background: '#f5f5f4', color: '#57534e', fontSize: 5.8, fontWeight: 600 }}>Brunch</span>
-              <span style={{ padding: '1.5px 5px', borderRadius: 99, background: '#f5f5f4', color: '#57534e', fontSize: 5.8, fontWeight: 600 }}>Notes</span>
-            </div>
-          </div>
-        )}
-
-        {kitId === 'courses-lms' && (
-          <div style={{ flex: 1, borderRadius: '14px 14px 0 0', background: '#f8fafc', padding: '5px 6px 4px', display: 'flex', flexDirection: 'column', gap: 4, color: '#0f172a', overflow: 'hidden' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 7.5, fontWeight: 800 }}>Academy LMS</span>
-              <span style={{ fontSize: 6, color: '#0284c7', fontWeight: 700 }}>68% Done</span>
-            </div>
-            <div style={{ height: 4, borderRadius: 99, background: '#e2e8f0', overflow: 'hidden' }}>
-              <div style={{ width: '68%', height: '100%', background: '#0284c7', borderRadius: 99 }} />
-            </div>
-            <div style={{ height: 38, borderRadius: 7, overflow: 'hidden', position: 'relative' }}>
-              <img src={studioEditorial} alt="Course Module" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center 25%', display: 'block' }} />
-              <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(15,23,42,0.15), rgba(15,23,42,0.82))', padding: '4px 6px', display: 'flex', alignItems: 'flex-end', color: '#fff', fontSize: 6.5, fontWeight: 700 }}>
-                Module 4 · Offline + TTS
-              </div>
-            </div>
-            <div style={{ borderRadius: 5, padding: '2.5px 5px', background: '#fff', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', fontSize: 6, fontWeight: 600 }}>
-              <span>14 / 20 Lessons</span>
-              <span style={{ color: '#0284c7' }}>Resume</span>
-            </div>
-          </div>
-        )}
-
-        {kitId === 'directory-listings' && (
-          <div style={{ flex: 1, borderRadius: '14px 14px 0 0', background: '#ffffff', padding: '5px 6px 4px', display: 'flex', flexDirection: 'column', gap: 4, color: '#0f172a', overflow: 'hidden' }}>
-            <div style={{ borderRadius: 6, padding: '2.5px 5px', background: '#f1f5f9', border: '1px solid #cbd5e1', fontSize: 6, color: '#64748b' }}>
-              Search studios, spaces...
-            </div>
-            <div style={{ height: 40, borderRadius: 7, overflow: 'hidden', position: 'relative' }}>
-              <img src={studioHeroDesk} alt="Directory Space" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'right center', display: 'block' }} />
-              <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, transparent 25%, rgba(11,36,41,0.84) 100%)', padding: '4px 6px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', color: '#fff', fontSize: 6.3, fontWeight: 700 }}>
-                <span>Northside Loft</span>
-                <span style={{ color: '#5eead4' }}>4.9 ★</span>
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 3 }}>
-              <span style={{ padding: '1.5px 5px', borderRadius: 99, background: '#0d9488', color: '#fff', fontSize: 5.8, fontWeight: 700 }}>Custom Fields</span>
-              <span style={{ padding: '1.5px 5px', borderRadius: 99, background: '#f1f5f9', color: '#475569', fontSize: 5.8, fontWeight: 600 }}>Inquire</span>
-            </div>
-          </div>
-        )}
-
-        {kitId === 'podcast-audio' && (
-          <div style={{ flex: 1, borderRadius: '14px 14px 0 0', background: '#0f1118', padding: '5px 6px 4px', display: 'flex', flexDirection: 'column', gap: 4, color: '#f8fafc', overflow: 'hidden' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 7.5, fontWeight: 800 }}>Calm Audio</span>
-              <span style={{ fontSize: 5.8, color: '#38bdf8', fontWeight: 700 }}>Audio</span>
-            </div>
-            <div style={{ height: 40, borderRadius: 7, overflow: 'hidden', position: 'relative' }}>
-              <img src={studioHeadphones} alt="Podcast Show" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-              <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(15,17,24,0.12), rgba(15,17,24,0.88))', padding: '4px 6px', display: 'flex', alignItems: 'flex-end', color: '#fff', fontSize: 6.4, fontWeight: 700 }}>
-                Ep. 48 · Calm Software
-              </div>
-            </div>
-            <div style={{ borderRadius: 6, padding: '3px 5px', background: 'rgba(56,189,248,0.16)', border: '1px solid rgba(56,189,248,0.32)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 6, fontWeight: 700, color: '#7dd3fc' }}>
-              <span>▶ 18:24 / 42:00</span>
-              <span>1.25×</span>
-            </div>
-          </div>
-        )}
+            />
+          ) : null}
+        </div>
       </div>
       <span className="starter-use-cue">Use Kit →</span>
     </div>

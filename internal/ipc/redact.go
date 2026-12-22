@@ -11,7 +11,19 @@ const RedactedPlaceholder = "«hidden»"
 
 var (
 	wooSecretPattern = regexp.MustCompile(`(?i)\b(ck|cs)_[a-f0-9]{20,}\b`)
-	secretPatterns   = []*regexp.Regexp{
+	// highConfidenceSecretPatterns matches only unambiguous key prefixes/formats to avoid
+	// false positives on normal coupon codes, product SKUs, or prose.
+	highConfidenceSecretPatterns = []*regexp.Regexp{
+		wooSecretPattern,
+		regexp.MustCompile(`\bsk-(?:proj|live|ant)-[A-Za-z0-9_-]{16,}\b`),
+		regexp.MustCompile(`\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b`),
+		regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`),
+		regexp.MustCompile(`\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gho_[A-Za-z0-9]{20,})\b`),
+		regexp.MustCompile(`\bexpo_[A-Za-z0-9_-]{16,}\b`),
+		regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
+		regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----`),
+	}
+	secretPatterns = []*regexp.Regexp{
 		wooSecretPattern,
 		regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}\b`),
 		regexp.MustCompile(`\bsk_(live|test)_[A-Za-z0-9]{16,}\b`),
@@ -19,10 +31,11 @@ var (
 		regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}\b`),
 		regexp.MustCompile(`\bxox[baprs]-[A-Za-z0-9-]{12,}\b`),
 		regexp.MustCompile(`\bgsk_[A-Za-z0-9]{16,}\b`),
+		regexp.MustCompile(`\bexpo_[A-Za-z0-9_-]{16,}\b`),
 		regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`),
 		regexp.MustCompile(`\b[A-Za-z0-9]{4}(?: [A-Za-z0-9]{4}){5}\b`),
 		regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{16,}`),
-		regexp.MustCompile(`(?i)((?:consumer_secret|consumer_key|x-api-key|x-goog-api-key|api_key|apikey|secret_key|access_token|refresh_token|password|private_key)\s*[:=]\s*["']?)([^\s"',}&]+)`),
+		regexp.MustCompile(`(?i)((?:consumer_secret|consumer_key|x-api-key|x-goog-api-key|api_key|apikey|secret_key|access_token|refresh_token|expo_token|password|private_key)\s*[:=]\s*["']?)([^\s"',}&]+)`),
 	}
 	sensitiveKeyFragments = []string{
 		"secret",
@@ -34,6 +47,7 @@ var (
 		"consumer_secret",
 		"access_token",
 		"refresh_token",
+		"expo_token",
 		"authorization",
 		"bearer",
 		"keystore_pass",
@@ -46,6 +60,20 @@ func ContainsWooAdminSecret(s string) bool {
 	return wooSecretPattern.MatchString(s)
 }
 
+// ContainsAnySecret reports whether input contains any high-confidence API key, access token,
+// WooCommerce admin credential, or PEM private key block.
+func ContainsAnySecret(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, pat := range highConfidenceSecretPatterns {
+		if pat.MatchString(s) {
+			return true
+		}
+	}
+	return false
+}
+
 // RedactString masks known API keys, tokens, WooCommerce ck_/cs_ credentials, and password assignments.
 func RedactString(s string) string {
 	if s == "" {
@@ -54,9 +82,9 @@ func RedactString(s string) string {
 	out := s
 	for i, pat := range secretPatterns {
 		switch i {
-		case 9: // Bearer <token>
+		case 10: // Bearer <token>
 			out = pat.ReplaceAllString(out, "${1}"+RedactedPlaceholder)
-		case 10: // key=value or header: value
+		case 11: // key=value or header: value
 			out = pat.ReplaceAllString(out, "${1}"+RedactedPlaceholder)
 		default:
 			out = pat.ReplaceAllString(out, RedactedPlaceholder)
@@ -74,6 +102,12 @@ func RedactJSONValue(v any) any {
 		out := make(map[string]any, len(t))
 		for k, val := range t {
 			if isSensitiveKey(k) {
+				if strings.EqualFold(strings.TrimSpace(k), "secrets") {
+					if childMap, ok := val.(map[string]any); ok {
+						out[k] = RedactJSONValue(childMap)
+						continue
+					}
+				}
 				if s, ok := val.(string); ok && strings.TrimSpace(s) == "" {
 					out[k] = ""
 				} else {

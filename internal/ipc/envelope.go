@@ -1,9 +1,12 @@
 package ipc
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 )
 
 // SchemaVersion is the unified JSON contract version for all CLI --json and MCP responses.
@@ -80,7 +83,7 @@ func WriteJSON(w io.Writer, data any) error {
 // WriteErrorJSON writes a schema-1 JSON error envelope.
 func WriteErrorJSON(w io.Writer, apiErr *APIError) error {
 	if apiErr == nil {
-		apiErr = NewError(CodeInternalError, "unknown error", "Run `slpress2app doctor` to inspect installation state.", false)
+		apiErr = NewError(CodeInternalError, "Something went wrong. Please try again.", "Restart Press2App if the problem continues.", false)
 	}
 	apiErr.Schema = SchemaVersion
 	apiErr.OK = false
@@ -89,7 +92,7 @@ func WriteErrorJSON(w io.Writer, apiErr *APIError) error {
 	return enc.Encode(apiErr)
 }
 
-// AsAPIError extracts an *APIError or wraps any error as INTERNAL_ERROR.
+// AsAPIError extracts an *APIError or wraps raw Go errors into calm plain-English APIErrors.
 func AsAPIError(err error) *APIError {
 	if err == nil {
 		return nil
@@ -99,5 +102,25 @@ func AsAPIError(err error) *APIError {
 		apiErr.OK = false
 		return apiErr
 	}
-	return NewError(CodeInternalError, RedactString(err.Error()), "Run `slpress2app doctor` to inspect your workspace.", false)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return NewError(CodeTimeout, "The operation timed out. Please try again.", "Wait a moment and retry.", true)
+	}
+	if errors.Is(err, context.Canceled) {
+		return NewError(CodeTimeout, "The operation was canceled.", "", true)
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return NewError(CodeInternalError, "The connection closed unexpectedly. Please try again.", "If this keeps happening, restart Press2App.", true)
+	}
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &syntaxErr) || errors.As(err, &typeErr) {
+		return NewError(CodeInvalidArgument, "Could not read app data cleanly. Please refresh and try again.", "", false)
+	}
+	if errors.Is(err, os.ErrPermission) {
+		return NewError(CodeInternalError, "Windows denied access to a required file or folder.", "Close any other apps using that folder and try again.", false)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return NewError(CodeInternalError, "A required app file could not be found.", "Refresh your workspace and try again.", false)
+	}
+	return NewError(CodeInternalError, RedactString(err.Error()), "Please try again or restart Press2App if the issue continues.", false)
 }

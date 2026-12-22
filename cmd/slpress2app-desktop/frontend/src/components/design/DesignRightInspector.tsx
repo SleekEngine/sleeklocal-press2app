@@ -1,26 +1,49 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
   ChevronDown,
   ChevronRight,
-  Copy,
-  Eye,
-  EyeOff,
+  Headphones,
   Lock,
-  Settings2,
-  Trash2,
-  Unlock
+  Pipette,
+  ShieldCheck,
+  SlidersHorizontal
 } from 'lucide-react';
-import type { AppProject, Block, Screen } from '../../types';
-import { BlockContentEditors } from '../BlockContentEditors';
+import type { AppProject, Block, PreviewData, ProjectMediaItem, Screen, SystemScreenId } from '../../types';
+import type { SystemScreenSubState } from '../phone/phoneTypes';
+const SelectedBlockInspector = React.lazy(() =>
+  import('./SelectedBlockInspector').then((m) => ({ default: m.SelectedBlockInspector }))
+);
+const SystemScreensInspector = React.lazy(() =>
+  import('./SystemScreensInspector').then((m) => ({ default: m.SystemScreensInspector }))
+);
 import { applyAppRename } from '../../utils/projectNaming';
+import {
+  deriveDarkHex,
+  GRADIENT_PRESETS,
+  SOLID_SWATCHES,
+  THEME_MOODS,
+  type ThemeMoodPreset
+} from '../../utils/themeColor';
 import { StudioSelect, ToggleSwitch } from '../StudioControls';
 
-const BRAND_SWATCHES = ['#0284C7', '#0EA5E9', '#0D9488', '#4F46E5', '#E11D48', '#D97706', '#111318'];
 const SUPPORT_PHONE_RE = /^[+\d\s().-]{7,20}$/;
 const SUPPORT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const COMMERCE_KITS = new Set([
+  'modern-shop',
+  'boutique-fashion',
+  'grocery-quick-add',
+  'restaurant-cafe',
+  'electronics-megastore'
+]);
+
+function syncPublishIconAccent(proj: AppProject, nextHex: string): AppProject['publish'] {
+  const prevPrimary = (proj.theme.primary_hex || '').toLowerCase();
+  const prevIconAccent = (proj.publish.icon_accent_hex || '').toLowerCase();
+  if (!prevIconAccent || prevIconAccent === prevPrimary) {
+    return { ...proj.publish, icon_accent_hex: nextHex };
+  }
+  return proj.publish;
+}
 
 function isValidSupportPhone(val: string): boolean {
   const s = val.trim();
@@ -39,6 +62,16 @@ function isValidSupportEmail(val: string): boolean {
 export interface DesignRightInspectorProps {
   project: AppProject;
   screen: Screen;
+  activeSystemScreen?: SystemScreenId | null;
+  systemSubState?: SystemScreenSubState;
+  onChangeSystemSubState?: (patch: Partial<SystemScreenSubState>) => void;
+  onCloseSystemScreen?: () => void;
+  onOpenNavigationPanel?: () => void;
+  previewData?: PreviewData;
+  projectMedia?: ProjectMediaItem[];
+  customIconDataUrl?: string;
+  onRefreshProjectMedia?: () => Promise<void>;
+  onGoConnect?: () => void;
   selectedBlock: Block | null;
   selectedIdx: number;
   primaryHex: string;
@@ -48,11 +81,22 @@ export interface DesignRightInspectorProps {
   onMoveBlock: (blockId: string, delta: -1 | 1) => void;
   onDuplicateBlock: (blockId: string) => void;
   onDeleteBlock: (blockId: string) => void;
+  onSyncPhoneDark?: (wantDark: boolean) => void;
 }
 
 export const DesignRightInspector: React.FC<DesignRightInspectorProps> = ({
   project,
   screen,
+  activeSystemScreen = null,
+  systemSubState,
+  onChangeSystemSubState,
+  onCloseSystemScreen,
+  onOpenNavigationPanel,
+  previewData,
+  projectMedia = [],
+  customIconDataUrl,
+  onRefreshProjectMedia,
+  onGoConnect,
   selectedBlock,
   selectedIdx,
   primaryHex,
@@ -61,9 +105,50 @@ export const DesignRightInspector: React.FC<DesignRightInspectorProps> = ({
   onUpdateSelectedBlock,
   onMoveBlock,
   onDuplicateBlock,
-  onDeleteBlock
+  onDeleteBlock,
+  onSyncPhoneDark
 }) => {
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [customGradOpen, setCustomGradOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [safetyOpen, setSafetyOpen] = useState(false);
+
+  // Capability-driven commerce visibility: true if connected site has WooCommerce Store API OR live products OR commerce starter kit
+  const hasCommerceCapability = Boolean(
+    project.source.woo_store_api_ready ||
+      (previewData?.live && previewData.products.length > 0) ||
+      COMMERCE_KITS.has(project.starter_kit)
+  );
+  const colorStyle = project.theme.color_style === 'gradient' ? 'gradient' : 'solid';
+  const gradEnd = project.theme.gradient_end_hex || '#7C3AED';
+  const gradAngle: 90 | 135 | 180 =
+    project.theme.gradient_angle === 90 || project.theme.gradient_angle === 180 ? project.theme.gradient_angle : 135;
+  const activeTabBarStyle = project.theme.tab_bar_style || 'standard';
+  const activeDensity = project.theme.density || 'balanced';
+
+  const applyThemeMood = (mood: ThemeMoodPreset) => {
+    // Theme changes MUST NEVER damage existing content, images, section ordering, or per-block custom overrides!
+    onUpdateProject(
+      {
+        ...project,
+        theme: {
+          ...project.theme,
+          primary_hex: mood.primary_hex,
+          dark_hex: mood.dark_hex,
+          color_style: mood.color_style,
+          gradient_end_hex: mood.gradient_end_hex,
+          gradient_angle: mood.gradient_angle,
+          surface_mood: mood.surface_mood,
+          mode: mood.mode,
+          font_preset: mood.font_preset,
+          radius: mood.radius,
+          density: mood.density
+        },
+        publish: syncPublishIconAccent(project, mood.primary_hex)
+      },
+      `Applied ${mood.label} mood`
+    );
+    onSyncPhoneDark?.(mood.mode === 'dark');
+  };
 
   // Validated drafts for Floating Support inputs so invalid/XSS strings never activate preview FAB or export broken links.
   const [waDraft, setWaDraft] = useState(project.publish.support_whatsapp || '');
@@ -80,424 +165,46 @@ export const DesignRightInspector: React.FC<DesignRightInspectorProps> = ({
   const phoneInvalid = !isValidSupportPhone(phoneDraft);
   const emailInvalid = !isValidSupportEmail(emailDraft);
 
-  const updateSelectedBlock = onUpdateSelectedBlock;
-  const moveBlock = onMoveBlock;
-  const duplicateBlock = onDuplicateBlock;
-  const deleteBlock = onDeleteBlock;
+  if (activeSystemScreen) {
+    return (
+      <Suspense fallback={<div style={{ padding: 14, fontSize: 12, color: 'var(--text-soft)' }}>Loading system screen editor…</div>}>
+        <SystemScreensInspector
+          project={project}
+          systemScreen={activeSystemScreen}
+          subState={systemSubState}
+          onChangeSubState={onChangeSystemSubState}
+          onUpdateProject={onUpdateProject}
+          onCloseSystemScreen={() => onCloseSystemScreen?.()}
+        />
+      </Suspense>
+    );
+  }
 
-  return selectedBlock ? (
-              <>
-                {/* Clear Beginner Context Header + Quick Block Action Bar */}
-                <div className="inspector-section">
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    style={{ width: 'fit-content', padding: '0 4px', height: 22, fontSize: 11, color: 'var(--accent-text)' }}
-                    onClick={() => onSelectBlock(null)}
-                  >
-                    <ArrowLeft size={11} />
-                    <span>App Theme</span>
-                  </button>
+  if (selectedBlock) {
+    return (
+      <Suspense fallback={<div style={{ padding: 14, fontSize: 12, color: 'var(--text-soft)' }}>Loading block inspector…</div>}>
+        <SelectedBlockInspector
+          project={project}
+          screen={screen}
+          selectedBlock={selectedBlock}
+          selectedIdx={selectedIdx}
+          hasCommerceCapability={hasCommerceCapability}
+          projectMedia={projectMedia}
+          customIconDataUrl={customIconDataUrl}
+          onRefreshProjectMedia={onRefreshProjectMedia}
+          onGoConnect={onGoConnect}
+          onSelectBlock={onSelectBlock}
+          onUpdateProject={onUpdateProject}
+          onUpdateSelectedBlock={onUpdateSelectedBlock}
+          onMoveBlock={onMoveBlock}
+          onDuplicateBlock={onDuplicateBlock}
+          onDeleteBlock={onDeleteBlock}
+        />
+      </Suspense>
+    );
+  }
 
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 13 }}>Editing: {selectedBlock.title}</div>
-                    <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-soft)' }}>
-                      {selectedBlock.type}
-                    </div>
-                  </div>
-
-                  <div className="block-action-strip">
-                    <button
-                      className="btn btn-ghost btn-icon-sm"
-                      onClick={() => moveBlock(selectedBlock.id, -1)}
-                      disabled={selectedIdx <= 0}
-                      title="Move up"
-                      aria-label="Move block up"
-                    >
-                      <ArrowUp size={12} />
-                    </button>
-                    <button
-                      className="btn btn-ghost btn-icon-sm"
-                      onClick={() => moveBlock(selectedBlock.id, 1)}
-                      disabled={selectedIdx >= screen.blocks.length - 1}
-                      title="Move down"
-                      aria-label="Move block down"
-                    >
-                      <ArrowDown size={12} />
-                    </button>
-                    <button
-                      className="btn btn-ghost btn-icon-sm"
-                      onClick={() => duplicateBlock(selectedBlock.id)}
-                      title="Duplicate block"
-                      aria-label="Duplicate block"
-                    >
-                      <Copy size={12} />
-                    </button>
-                    <button
-                      className="btn btn-ghost btn-icon-sm"
-                      onClick={() => updateSelectedBlock({ locked: !selectedBlock.locked })}
-                      title={selectedBlock.locked ? 'Unlock for AI' : 'AI-Lock block'}
-                      aria-label={selectedBlock.locked ? 'Unlock block for AI' : 'AI-Lock block'}
-                    >
-                      {selectedBlock.locked ? <Lock size={12} color="var(--warn)" /> : <Unlock size={12} />}
-                    </button>
-                    <button
-                      className="btn btn-ghost btn-icon-sm"
-                      style={{ marginLeft: 'auto', color: 'var(--danger)' }}
-                      onClick={() => deleteBlock(selectedBlock.id)}
-                      title="Delete block"
-                      aria-label="Delete block"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* CONTENT */}
-                <div className="inspector-section">
-                  <div className="micro-heading">Content</div>
-                  <div>
-                    <label className="field-label" htmlFor="block-heading-input">Heading</label>
-                    <input
-                      id="block-heading-input"
-                      className="input"
-                      maxLength={120}
-                      value={selectedBlock.title}
-                      onChange={(e) => updateSelectedBlock({ title: e.target.value.slice(0, 120) })}
-                    />
-                  </div>
-                  <div>
-                    <label className="field-label" htmlFor="block-source-select">Data Source</label>
-                    <StudioSelect
-                      id="block-source-select"
-                      ariaLabel="Block data source"
-                      value={selectedBlock.data_binding}
-                      onChange={(v) => updateSelectedBlock({ data_binding: v })}
-                      options={[
-                        { value: 'custom', label: 'Custom Static Content' },
-                        { value: 'woo:featured', label: 'WooCommerce: Featured' },
-                        { value: 'woo:newest', label: 'WooCommerce: Newest' },
-                        { value: 'woo:on_sale', label: 'WooCommerce: On Sale' },
-                        { value: 'woo:recent_viewed', label: 'WooCommerce: Recently Viewed' },
-                        { value: 'woo:all', label: 'WooCommerce: All Products' },
-                        { value: 'woo:categories', label: 'WooCommerce: Categories' },
-                        { value: 'woo:cart', label: 'WooCommerce: Live Cart' },
-                        { value: 'wp:latest_posts', label: 'WordPress: Latest Posts' },
-                        { value: 'wp:account', label: 'WordPress: Account' }
-                      ]}
-                    />
-                  </div>
-                  {selectedBlock.type === 'cart_summary' && (
-                    <div>
-                      <label className="field-label" htmlFor="free-shipping-threshold-input">Free Shipping Goal ($)</label>
-                      <input
-                        id="free-shipping-threshold-input"
-                        className="input mono"
-                        type="number"
-                        min={0}
-                        max={10000}
-                        value={Number(selectedBlock.props?.free_shipping_threshold ?? project.publish.free_shipping_threshold ?? 75)}
-                        onChange={(e) => {
-                          const val = Math.max(0, Number(e.target.value) || 0);
-                          updateSelectedBlock({
-                            props: { ...(selectedBlock.props || {}), free_shipping_threshold: val }
-                          });
-                        }}
-                      />
-                    </div>
-                  )}
-                  {selectedBlock.type === 'spacer_divider' && (
-                    <>
-                      <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
-                        {(['sm', 'md', 'lg'] as const).map((sz) => (
-                          <button
-                            key={sz}
-                            type="button"
-                            className={(selectedBlock.props?.size || 'md') === sz ? 'active' : ''}
-                            onClick={() => updateSelectedBlock({ props: { ...(selectedBlock.props || {}), size: sz } })}
-                          >
-                            {sz.toUpperCase()}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="switch-row">
-                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Hairline Divider</span>
-                        <ToggleSwitch
-                          checked={selectedBlock.props?.show_divider !== false}
-                          tone="accent"
-                          label="Show hairline divider"
-                          onChange={(next) => updateSelectedBlock({ props: { ...(selectedBlock.props || {}), show_divider: next } })}
-                        />
-                      </div>
-                    </>
-                  )}
-                  {selectedBlock.type === 'promo_banner_grid' && (
-                    <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                      {(['1-up', '2-up'] as const).map((lay) => (
-                        <button
-                          key={lay}
-                          type="button"
-                          className={(selectedBlock.props?.layout || '2-up') === lay ? 'active' : ''}
-                          onClick={() => updateSelectedBlock({ props: { ...(selectedBlock.props || {}), layout: lay } })}
-                        >
-                          {lay}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {selectedBlock.type === 'post_detail' && (
-                    <div className="switch-row">
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Listen to Article (TTS)</span>
-                      <ToggleSwitch
-                        checked={Boolean(selectedBlock.props?.enable_tts ?? project.publish.enable_tts)}
-                        tone="accent"
-                        label="Listen to Article TTS"
-                        onChange={(next) => {
-                          const updated: AppProject = {
-                            ...project,
-                            publish: { ...project.publish, enable_tts: next },
-                            screens: project.screens.map((s) =>
-                              s.id === screen.id
-                                ? {
-                                    ...s,
-                                    blocks: s.blocks.map((b) =>
-                                      b.id === selectedBlock.id ? { ...b, props: { ...(b.props || {}), enable_tts: next } } : b
-                                    )
-                                  }
-                                : s
-                            )
-                          };
-                          onUpdateProject(updated, next ? 'Enabled Article TTS' : 'Disabled Article TTS');
-                        }}
-                      />
-                    </div>
-                  )}
-                  {selectedBlock.type === 'search_bar' && (
-                    <div className="switch-row">
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Barcode / SKU Scanner</span>
-                      <ToggleSwitch
-                        checked={Boolean(selectedBlock.props?.enable_barcode ?? project.publish.enable_barcode)}
-                        tone="accent"
-                        label="Barcode SKU Scanner"
-                        onChange={(next) => {
-                          const updated: AppProject = {
-                            ...project,
-                            publish: { ...project.publish, enable_barcode: next },
-                            screens: project.screens.map((s) =>
-                              s.id === screen.id
-                                ? {
-                                    ...s,
-                                    blocks: s.blocks.map((b) =>
-                                      b.id === selectedBlock.id ? { ...b, props: { ...(b.props || {}), enable_barcode: next } } : b
-                                    )
-                                  }
-                                : s
-                            )
-                          };
-                          onUpdateProject(updated, next ? 'Enabled Barcode Scan' : 'Disabled Barcode Scan');
-                        }}
-                      />
-                    </div>
-                  )}
-                  {selectedBlock.type === 'profile_card' && (
-                    <div className="switch-row">
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Biometric Unlock</span>
-                      <ToggleSwitch
-                        checked={Boolean(selectedBlock.props?.enable_biometric ?? project.publish.enable_biometric)}
-                        tone="accent"
-                        label="Biometric Unlock"
-                        onChange={(next) => {
-                          const updated: AppProject = {
-                            ...project,
-                            publish: { ...project.publish, enable_biometric: next },
-                            screens: project.screens.map((s) =>
-                              s.id === screen.id
-                                ? {
-                                    ...s,
-                                    blocks: s.blocks.map((b) =>
-                                      b.id === selectedBlock.id ? { ...b, props: { ...(b.props || {}), enable_biometric: next } } : b
-                                    )
-                                  }
-                                : s
-                            )
-                          };
-                          onUpdateProject(updated, next ? 'Enabled Biometric Lock' : 'Disabled Biometric Lock');
-                        }}
-                      />
-                    </div>
-                  )}
-                  <BlockContentEditors
-                    block={selectedBlock}
-                    screens={project.screens}
-                    onPatchProps={(patch) =>
-                      updateSelectedBlock({
-                        props: { ...(selectedBlock.props || {}), ...patch }
-                      })
-                    }
-                    onPatchBlock={(patch) => updateSelectedBlock(patch)}
-                  />
-                </div>
-                <div className="inspector-section">
-                  <div className="micro-heading">Style</div>
-                  <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                    {['minimal', 'editorial', 'compact', 'elevated'].map((preset) => (
-                      <button
-                        key={preset}
-                        className={selectedBlock.style_preset === preset ? 'active' : ''}
-                        style={{ textTransform: 'capitalize' }}
-                        onClick={() => updateSelectedBlock({ style_preset: preset })}
-                      >
-                        {preset}
-                      </button>
-                    ))}
-                  </div>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                      <span className="field-label" style={{ marginBottom: 0 }}>Accent</span>
-                      <span className="hex-readout mono">{selectedBlock.accent || 'Inherit'}</span>
-                    </div>
-                    <div className="swatch-row">
-                      <button
-                        className="btn btn-sm"
-                        style={{ height: 22, padding: '0 7px', fontSize: 10.5 }}
-                        onClick={() => updateSelectedBlock({ accent: '' })}
-                      >
-                        Auto
-                      </button>
-                      {BRAND_SWATCHES.slice(0, 5).map((hex) => (
-                        <button
-                          key={hex}
-                          className={`swatch ${selectedBlock.accent === hex ? 'active' : ''}`}
-                          style={{ background: hex }}
-                          onClick={() => updateSelectedBlock({ accent: hex })}
-                          title={hex}
-                          aria-label={`Select block accent ${hex}`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* TAP ACTION */}
-                <div className="inspector-section">
-                  <div className="micro-heading">Tap Action</div>
-                  <StudioSelect
-                    ariaLabel="Tap action type"
-                    value={selectedBlock.action?.type || 'none'}
-                    onChange={(t) =>
-                      updateSelectedBlock({
-                        action: { type: t, target: selectedBlock.action?.target || '' }
-                      })
-                    }
-                    options={[
-                      { value: 'none', label: 'Do Nothing' },
-                      { value: 'open_screen', label: 'Open Screen' },
-                      { value: 'open_product', label: 'Open Product Detail' },
-                      { value: 'open_post', label: 'Open Article Detail' },
-                      { value: 'add_to_cart', label: 'Add to Cart' },
-                      { value: 'open_url', label: 'Open Checkout / URL' },
-                      { value: 'submit_form', label: 'Submit Form' }
-                    ]}
-                  />
-                  {selectedBlock.action?.type === 'open_screen' && (
-                    <StudioSelect
-                      ariaLabel="Target screen"
-                      value={selectedBlock.action.target}
-                      onChange={(tgt) =>
-                        updateSelectedBlock({ action: { ...selectedBlock.action, target: tgt } })
-                      }
-                      options={project.screens.map((s) => ({ value: s.id, label: `→ ${s.title}` }))}
-                    />
-                  )}
-                  {(selectedBlock.action?.type === 'open_product' ||
-                    selectedBlock.action?.type === 'open_post' ||
-                    selectedBlock.action?.type === 'add_to_cart') && (
-                    <div>
-                      <label className="field-label" htmlFor="block-action-target-id" style={{ fontSize: 10.5 }}>
-                        {selectedBlock.action.type === 'open_post' ? 'WordPress Post ID (optional)' : 'WooCommerce Product ID (optional)'}
-                      </label>
-                      <input
-                        id="block-action-target-id"
-                        className="input mono"
-                        placeholder={
-                          selectedBlock.action.type === 'open_post'
-                            ? 'Numeric post ID (blank opens News tab)'
-                            : 'Numeric product ID (blank opens Shop tab)'
-                        }
-                        value={selectedBlock.action.target}
-                        onChange={(e) =>
-                          updateSelectedBlock({
-                            action: { ...selectedBlock.action, target: e.target.value.replace(/[^0-9]/g, '').slice(0, 12) }
-                          })
-                        }
-                      />
-                    </div>
-                  )}
-                  {selectedBlock.action?.type === 'open_url' && (
-                    <input
-                      className="input"
-                      aria-label="Target URL"
-                      placeholder="/checkout or https://..."
-                      value={selectedBlock.action.target}
-                      onChange={(e) =>
-                        updateSelectedBlock({
-                          action: { ...selectedBlock.action, target: e.target.value }
-                        })
-                      }
-                    />
-                  )}
-                </div>
-
-                {/* Collapsed Advanced Drawer */}
-                <div>
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    style={{ width: '100%', justifyContent: 'space-between', padding: '0 4px' }}
-                    onClick={() => setAdvancedOpen((v) => !v)}
-                  >
-                    <span className="micro-heading">Advanced / Code</span>
-                    {advancedOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                  </button>
-                  {advancedOpen && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
-                      <div className="switch-row">
-                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Lock Block</span>
-                        <ToggleSwitch
-                          checked={selectedBlock.locked}
-                          tone="accent"
-                          label="Lock Block"
-                          onChange={(next) => updateSelectedBlock({ locked: next })}
-                        />
-                      </div>
-                      {selectedBlock.type !== 'rich_text' &&
-                        selectedBlock.type !== 'hero_slider' &&
-                        selectedBlock.type !== 'cta_banner' &&
-                        selectedBlock.type !== 'video_spotlight' &&
-                        selectedBlock.type !== 'contact_form' &&
-                        selectedBlock.type !== 'flash_sale_countdown' &&
-                        selectedBlock.type !== 'header' && (
-                          <div>
-                            <label className="field-label" htmlFor="block-subtitle-textarea">Subtitle</label>
-                            <textarea
-                              id="block-subtitle-textarea"
-                              className="textarea"
-                              rows={2}
-                              value={(selectedBlock.props?.subtitle as string) || ''}
-                              onChange={(e) =>
-                                updateSelectedBlock({
-                                  props: {
-                                    ...(selectedBlock.props || {}),
-                                    subtitle: e.target.value
-                                  }
-                                })
-                              }
-                            />
-                          </div>
-                        )}
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : (
+  return (
               /* App Theme & Brand Inspector */
               <>
                 <div className="inspector-section">
@@ -514,32 +221,342 @@ export const DesignRightInspector: React.FC<DesignRightInspectorProps> = ({
                   </div>
                 </div>
 
+                {/* 6 CURATED 1-CLICK THEME MOODS (Preserves content, images, section order & block overrides) */}
                 <div className="inspector-section">
-                  <div className="micro-heading">Style</div>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
-                      <span className="field-label" style={{ marginBottom: 0 }}>Primary Brand Color</span>
-                      <span className="hex-readout mono">{project.theme.primary_hex.toUpperCase()}</span>
-                    </div>
-                    <div className="swatch-row">
-                      {BRAND_SWATCHES.map((hex) => (
+                  <div className="micro-heading">Theme Mood</div>
+                  <div className="mood-grid" role="group" aria-label="Theme moods">
+                    {THEME_MOODS.map((mood) => {
+                      const isActive =
+                        project.theme.primary_hex.toLowerCase() === mood.primary_hex.toLowerCase() &&
+                        (project.theme.color_style || 'solid') === mood.color_style &&
+                        (project.theme.surface_mood || 'clean') === mood.surface_mood;
+                      const pillBg =
+                        mood.color_style === 'gradient'
+                          ? `linear-gradient(${mood.gradient_angle}deg, ${mood.primary_hex}, ${mood.gradient_end_hex})`
+                          : mood.primary_hex;
+                      return (
                         <button
-                          key={hex}
-                          className={`swatch ${project.theme.primary_hex.toLowerCase() === hex.toLowerCase() ? 'active' : ''}`}
-                          style={{ background: hex }}
-                          title={hex}
-                          aria-label={`Select primary brand color ${hex}`}
+                          key={mood.id}
+                          type="button"
+                          className={`mood-card ${isActive ? 'active' : ''}`}
+                          aria-pressed={isActive}
+                          onClick={() => applyThemeMood(mood)}
+                        >
+                          <div className="mood-preview-bar" style={{ background: mood.previewBg }}>
+                            <span className="mood-preview-pill" style={{ background: pillBg }} />
+                            <span
+                              style={{
+                                width: 14,
+                                height: 14,
+                                borderRadius: 4,
+                                background: mood.previewCard,
+                                border: '1px solid rgba(128,128,128,0.2)'
+                              }}
+                            />
+                          </div>
+                          <div>
+                            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text)', lineHeight: 1.2 }}>
+                              {mood.label}
+                            </div>
+                            <div style={{ fontSize: 9.5, color: 'var(--text-soft)', marginTop: 1 }}>{mood.tagline}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* COLOR STYLE: SOLID | GRADIENT + CURATED PRESETS + COLLAPSIBLE CUSTOMIZE */}
+                <div className="inspector-section">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span className="micro-heading">Brand Color</span>
+                    <span className="hex-readout mono">{project.theme.primary_hex.toUpperCase()}</span>
+                  </div>
+                  <div className="seg-control" role="group" aria-label="Color style" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                    <button
+                      type="button"
+                      className={colorStyle === 'solid' ? 'active' : ''}
+                      onClick={() =>
+                        onUpdateProject(
+                          { ...project, theme: { ...project.theme, color_style: 'solid' } },
+                          'Switched to Solid color'
+                        )
+                      }
+                    >
+                      Solid
+                    </button>
+                    <button
+                      type="button"
+                      className={colorStyle === 'gradient' ? 'active' : ''}
+                      onClick={() =>
+                        onUpdateProject(
+                          {
+                            ...project,
+                            theme: {
+                              ...project.theme,
+                              color_style: 'gradient',
+                              gradient_end_hex: project.theme.gradient_end_hex || '#7C3AED',
+                              gradient_angle: project.theme.gradient_angle || 135
+                            }
+                          },
+                          'Switched to Gradient color'
+                        )
+                      }
+                    >
+                      Gradient
+                    </button>
+                  </div>
+
+                  {colorStyle === 'solid' ? (
+                    <div className="swatch-row">
+                      {SOLID_SWATCHES.map((sw) => (
+                        <button
+                          key={sw.hex}
+                          type="button"
+                          className={`swatch ${project.theme.primary_hex.toLowerCase() === sw.hex.toLowerCase() ? 'active' : ''}`}
+                          style={{ background: sw.hex }}
+                          title={`${sw.name} (${sw.hex})`}
+                          aria-label={`Select primary brand color ${sw.name}`}
                           onClick={() =>
                             onUpdateProject(
                               {
                                 ...project,
-                                theme: { ...project.theme, primary_hex: hex },
-                                publish: { ...project.publish, icon_accent_hex: hex }
+                                theme: {
+                                  ...project.theme,
+                                  primary_hex: sw.hex,
+                                  dark_hex: sw.dark,
+                                  color_style: 'solid'
+                                },
+                                publish: syncPublishIconAccent(project, sw.hex)
                               },
-                              'Changed brand color'
+                              `Changed brand color to ${sw.name}`
                             )
                           }
                         />
+                      ))}
+                      <label className="color-picker-chip" title="Pick custom brand color">
+                        <Pipette size={11} />
+                        <input
+                          type="color"
+                          aria-label="Pick custom primary brand color"
+                          value={/^#[0-9a-fA-F]{6}$/.test(project.theme.primary_hex) ? project.theme.primary_hex : '#2563EB'}
+                          onChange={(e) => {
+                            const hex = e.target.value.toUpperCase();
+                            onUpdateProject(
+                              {
+                                ...project,
+                                theme: {
+                                  ...project.theme,
+                                  primary_hex: hex,
+                                  dark_hex: deriveDarkHex(hex),
+                                  color_style: 'solid'
+                                },
+                                publish: syncPublishIconAccent(project, hex)
+                              },
+                              'Picked custom brand color'
+                            );
+                          }}
+                        />
+                      </label>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="gradient-grid" role="group" aria-label="Gradient presets">
+                        {GRADIENT_PRESETS.map((gp) => {
+                          const isActive =
+                            project.theme.primary_hex.toLowerCase() === gp.start.toLowerCase() &&
+                            gradEnd.toLowerCase() === gp.end.toLowerCase();
+                          return (
+                            <button
+                              key={gp.id}
+                              type="button"
+                              className={`gradient-chip ${isActive ? 'active' : ''}`}
+                              style={{ background: `linear-gradient(${gp.angle}deg, ${gp.start}, ${gp.end})` }}
+                              title={`${gp.name} (${gp.start} → ${gp.end})`}
+                              aria-label={`Select ${gp.name} gradient`}
+                              onClick={() =>
+                                onUpdateProject(
+                                  {
+                                    ...project,
+                                    theme: {
+                                      ...project.theme,
+                                      primary_hex: gp.start,
+                                      dark_hex: gp.dark,
+                                      color_style: 'gradient',
+                                      gradient_end_hex: gp.end,
+                                      gradient_angle: gp.angle
+                                    },
+                                    publish: syncPublishIconAccent(project, gp.start)
+                                  },
+                                  `Applied ${gp.name} gradient`
+                                )
+                              }
+                            />
+                          );
+                        })}
+                      </div>
+
+                      {/* Advanced 2-stop gradient & angle tucked cleanly under Customize */}
+                      <div className="inspector-accordion">
+                        <button
+                          type="button"
+                          className="inspector-accordion-trigger"
+                          style={{ padding: '7px 9px', fontSize: 11 }}
+                          aria-expanded={customGradOpen}
+                          onClick={() => setCustomGradOpen((v) => !v)}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <SlidersHorizontal size={11} />
+                            <span>Customize Gradient</span>
+                          </span>
+                          {customGradOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                        </button>
+                        {customGradOpen && (
+                          <div className="inspector-accordion-body">
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 6 }}>
+                              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-muted)' }}>
+                                <input
+                                  type="color"
+                                  aria-label="Gradient start color"
+                                  value={/^#[0-9a-fA-F]{6}$/.test(project.theme.primary_hex) ? project.theme.primary_hex : '#2563EB'}
+                                  onChange={(e) => {
+                                    const hex = e.target.value.toUpperCase();
+                                    onUpdateProject(
+                                      {
+                                        ...project,
+                                        theme: {
+                                          ...project.theme,
+                                          primary_hex: hex,
+                                          dark_hex: deriveDarkHex(hex),
+                                          color_style: 'gradient'
+                                        },
+                                        publish: syncPublishIconAccent(project, hex)
+                                      },
+                                      'Updated gradient start'
+                                    );
+                                  }}
+                                />
+                                <span>Start</span>
+                              </label>
+                              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-muted)' }}>
+                                <input
+                                  type="color"
+                                  aria-label="Gradient end color"
+                                  value={/^#[0-9a-fA-F]{6}$/.test(gradEnd) ? gradEnd : '#7C3AED'}
+                                  onChange={(e) =>
+                                    onUpdateProject(
+                                      {
+                                        ...project,
+                                        theme: {
+                                          ...project.theme,
+                                          gradient_end_hex: e.target.value.toUpperCase(),
+                                          color_style: 'gradient'
+                                        }
+                                      },
+                                      'Updated gradient end'
+                                    )
+                                  }
+                                />
+                                <span>End</span>
+                              </label>
+                            </div>
+                            <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+                              {(
+                                [
+                                  { deg: 135 as const, label: 'Diagonal' },
+                                  { deg: 90 as const, label: 'Left to Right' },
+                                  { deg: 180 as const, label: 'Top to Bottom' }
+                                ]
+                              ).map((ang) => (
+                                <button
+                                  key={ang.deg}
+                                  type="button"
+                                  className={gradAngle === ang.deg ? 'active' : ''}
+                                  style={{ fontSize: 10.5, height: 24 }}
+                                  onClick={() =>
+                                    onUpdateProject(
+                                      { ...project, theme: { ...project.theme, gradient_angle: ang.deg } },
+                                      `Set gradient angle ${ang.deg}°`
+                                    )
+                                  }
+                                >
+                                  {ang.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* VISUAL TAB BAR STYLE + SPACING DENSITY + TYPOGRAPHY + RADIUS */}
+                <div className="inspector-section">
+                  <div className="micro-heading">Layout & Typography</div>
+
+                  {onOpenNavigationPanel && (() => {
+                    const navMode =
+                      project.theme.navigation_mode === 'drawer_only'
+                        ? 'Drawer Only'
+                        : project.theme.navigation_mode === 'tabs_drawer' || project.theme.drawer_enabled
+                          ? 'Tabs + Drawer'
+                          : 'Bottom Tabs';
+                    const styleMap: Record<string, string> = {
+                      standard: 'Classic',
+                      floating_pill: 'Floating Pill',
+                      active_pill: 'Active Pill',
+                      top_line: 'Top Line',
+                      dot: 'Dot',
+                      center_action: 'Center Action'
+                    };
+                    const summary =
+                      navMode === 'Drawer Only'
+                        ? 'Drawer Only'
+                        : `${navMode} · ${styleMap[activeTabBarStyle] || 'Classic'}`;
+                    return (
+                      <div className="switch-row">
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 }}>Navigation &amp; Menu</div>
+                          <div style={{ fontSize: 10.2, color: 'var(--text-soft)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {summary}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-soft btn-sm"
+                          style={{ height: 24, padding: '0 9px', fontSize: 10.5, flexShrink: 0 }}
+                          onClick={onOpenNavigationPanel}
+                        >
+                          Edit
+                        </button>
+                      </div>
+                    );
+                  })()}
+
+                  <div>
+                    <span className="field-label" id="design-density-label">Spacing Density</span>
+                    <div className="seg-control" role="group" aria-labelledby="design-density-label" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+                      {(
+                        [
+                          { id: 'compact', label: 'Compact' },
+                          { id: 'balanced', label: 'Balanced' },
+                          { id: 'airy', label: 'Airy' }
+                        ] as const
+                      ).map((d) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          className={activeDensity === d.id ? 'active' : ''}
+                          onClick={() =>
+                            onUpdateProject(
+                              { ...project, theme: { ...project.theme, density: d.id } },
+                              `Set spacing density to ${d.label}`
+                            )
+                          }
+                        >
+                          {d.label}
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -562,7 +579,7 @@ export const DesignRightInspector: React.FC<DesignRightInspectorProps> = ({
                   </div>
 
                   <div>
-                    <span className="field-label" id="design-radius-label">Card Radius</span>
+                    <span className="field-label" id="design-radius-label">Card Corners</span>
                     <div className="seg-control" role="group" aria-labelledby="design-radius-label" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
                       {[
                         { id: 'sharp', label: 'Sharp' },
@@ -571,6 +588,7 @@ export const DesignRightInspector: React.FC<DesignRightInspectorProps> = ({
                       ].map((r) => (
                         <button
                           key={r.id}
+                          type="button"
                           className={project.theme.radius === r.id ? 'active' : ''}
                           onClick={() =>
                             onUpdateProject({ ...project, theme: { ...project.theme, radius: r.id } }, 'Updated corners')
@@ -583,125 +601,167 @@ export const DesignRightInspector: React.FC<DesignRightInspectorProps> = ({
                   </div>
                 </div>
 
-                <div className="inspector-section">
-                  <div className="micro-heading">Floating Support Button</div>
-                  <div>
-                    <label className="field-label" htmlFor="design-support-wa-input">WhatsApp Number</label>
-                    <input
-                      id="design-support-wa-input"
-                      className="input mono"
-                      maxLength={24}
-                      aria-invalid={waInvalid}
-                      placeholder="e.g. +1 555 123 4567"
-                      value={waDraft}
-                      onChange={(e) => {
-                        const next = e.target.value.slice(0, 24);
-                        setWaDraft(next);
-                        if (isValidSupportPhone(next)) {
-                          onUpdateProject(
-                            { ...project, publish: { ...project.publish, support_whatsapp: next.trim() } },
-                            'Updated Support WhatsApp'
-                          );
-                        } else if (project.publish.support_whatsapp) {
-                          onUpdateProject(
-                            { ...project, publish: { ...project.publish, support_whatsapp: '' } },
-                            'Cleared invalid Support WhatsApp'
-                          );
-                        }
-                      }}
-                    />
-                    {waInvalid && (
-                      <div className="field-error-hint">
-                        Enter a valid phone number (7–20 digits, +, spaces, hyphens, or parentheses only).
+                {/* COLLAPSIBLE ACCORDION: FLOATING SUPPORT BUTTON (Progressive disclosure — zero clutter!) */}
+                <div className="inspector-accordion">
+                  <button
+                    type="button"
+                    className="inspector-accordion-trigger"
+                    aria-expanded={supportOpen}
+                    onClick={() => setSupportOpen((v) => !v)}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <Headphones size={12} color="var(--text-muted)" />
+                      <span>Floating Support Button</span>
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      {(project.publish.support_whatsapp || project.publish.support_phone || project.publish.support_email) && (
+                        <span className="badge badge-ok" style={{ fontSize: 9.5, padding: '1px 6px' }}>On</span>
+                      )}
+                      {supportOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    </span>
+                  </button>
+                  {supportOpen && (
+                    <div className="inspector-accordion-body" style={{ paddingTop: 8 }}>
+                      <div>
+                        <label className="field-label" htmlFor="design-support-wa-input">WhatsApp Number</label>
+                        <input
+                          id="design-support-wa-input"
+                          className="input mono"
+                          maxLength={24}
+                          aria-invalid={waInvalid}
+                          placeholder="e.g. +1 555 123 4567"
+                          value={waDraft}
+                          onChange={(e) => {
+                            const next = e.target.value.slice(0, 24);
+                            setWaDraft(next);
+                            if (isValidSupportPhone(next)) {
+                              onUpdateProject(
+                                { ...project, publish: { ...project.publish, support_whatsapp: next.trim() } },
+                                'Updated Support WhatsApp'
+                              );
+                            } else if (project.publish.support_whatsapp) {
+                              onUpdateProject(
+                                { ...project, publish: { ...project.publish, support_whatsapp: '' } },
+                                'Cleared invalid Support WhatsApp'
+                              );
+                            }
+                          }}
+                        />
+                        {waInvalid && (
+                          <div className="field-error-hint">
+                            Enter a valid phone number (7–20 digits, +, spaces, hyphens, or parentheses only).
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                  <div>
-                    <label className="field-label" htmlFor="design-support-phone-input">Support Phone (tel:)</label>
-                    <input
-                      id="design-support-phone-input"
-                      className="input mono"
-                      maxLength={24}
-                      aria-invalid={phoneInvalid}
-                      placeholder="e.g. +1 555 987 6543"
-                      value={phoneDraft}
-                      onChange={(e) => {
-                        const next = e.target.value.slice(0, 24);
-                        setPhoneDraft(next);
-                        if (isValidSupportPhone(next)) {
-                          onUpdateProject(
-                            { ...project, publish: { ...project.publish, support_phone: next.trim() } },
-                            'Updated Support Phone'
-                          );
-                        } else if (project.publish.support_phone) {
-                          onUpdateProject(
-                            { ...project, publish: { ...project.publish, support_phone: '' } },
-                            'Cleared invalid Support Phone'
-                          );
-                        }
-                      }}
-                    />
-                    {phoneInvalid && (
-                      <div className="field-error-hint">
-                        Enter a valid phone number (7–20 digits, +, spaces, hyphens, or parentheses only).
+                      <div>
+                        <label className="field-label" htmlFor="design-support-phone-input">Support Phone Number</label>
+                        <input
+                          id="design-support-phone-input"
+                          className="input mono"
+                          maxLength={24}
+                          aria-invalid={phoneInvalid}
+                          placeholder="e.g. +1 555 987 6543"
+                          value={phoneDraft}
+                          onChange={(e) => {
+                            const next = e.target.value.slice(0, 24);
+                            setPhoneDraft(next);
+                            if (isValidSupportPhone(next)) {
+                              onUpdateProject(
+                                { ...project, publish: { ...project.publish, support_phone: next.trim() } },
+                                'Updated Support Phone'
+                              );
+                            } else if (project.publish.support_phone) {
+                              onUpdateProject(
+                                { ...project, publish: { ...project.publish, support_phone: '' } },
+                                'Cleared invalid Support Phone'
+                              );
+                            }
+                          }}
+                        />
+                        {phoneInvalid && (
+                          <div className="field-error-hint">
+                            Enter a valid phone number (7–20 digits, +, spaces, hyphens, or parentheses only).
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                  <div>
-                    <label className="field-label" htmlFor="design-support-email-input">Support Email (mailto:)</label>
-                    <input
-                      id="design-support-email-input"
-                      className="input"
-                      type="email"
-                      maxLength={120}
-                      aria-invalid={emailInvalid}
-                      placeholder="support@yourstore.com"
-                      value={emailDraft}
-                      onChange={(e) => {
-                        const next = e.target.value.slice(0, 120);
-                        setEmailDraft(next);
-                        if (isValidSupportEmail(next)) {
-                          onUpdateProject(
-                            { ...project, publish: { ...project.publish, support_email: next.trim() } },
-                            'Updated Support Email'
-                          );
-                        } else if (project.publish.support_email) {
-                          onUpdateProject(
-                            { ...project, publish: { ...project.publish, support_email: '' } },
-                            'Cleared invalid Support Email'
-                          );
-                        }
-                      }}
-                    />
-                    {emailInvalid && (
-                      <div className="field-error-hint">
-                        Enter a valid email address (e.g. support@yourstore.com).
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="inspector-section">
-                  <div className="micro-heading">Safety</div>
-                  <div className="switch-row">
-                    <div>
-                      <div style={{ fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <Lock size={12} color={project.locked ? 'var(--accent)' : 'var(--text-soft)'} />
-                        <span>{project.locked ? 'AI Lock: On' : 'AI Lock: Off'}</span>
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-soft)', marginTop: 2 }}>
-                        {project.locked ? 'Protected from AI edits' : 'AI agents can edit'}
+                      <div>
+                        <label className="field-label" htmlFor="design-support-email-input">Support Email Address</label>
+                        <input
+                          id="design-support-email-input"
+                          className="input"
+                          type="email"
+                          maxLength={120}
+                          aria-invalid={emailInvalid}
+                          placeholder="support@yourstore.com"
+                          value={emailDraft}
+                          onChange={(e) => {
+                            const next = e.target.value.slice(0, 120);
+                            setEmailDraft(next);
+                            if (isValidSupportEmail(next)) {
+                              onUpdateProject(
+                                { ...project, publish: { ...project.publish, support_email: next.trim() } },
+                                'Updated Support Email'
+                              );
+                            } else if (project.publish.support_email) {
+                              onUpdateProject(
+                                { ...project, publish: { ...project.publish, support_email: '' } },
+                                'Cleared invalid Support Email'
+                              );
+                            }
+                          }}
+                        />
+                        {emailInvalid && (
+                          <div className="field-error-hint">
+                            Enter a valid email address (e.g. support@yourstore.com).
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <ToggleSwitch
-                      checked={project.locked}
-                      tone="accent"
-                      label="App AI Lock"
-                      onChange={(next) =>
-                        onUpdateProject({ ...project, locked: next }, next ? 'AI-Locked app' : 'Unlocked app')
-                      }
-                    />
-                  </div>
+                  )}
+                </div>
+
+                {/* COLLAPSIBLE ACCORDION: SAFETY & AI LOCK */}
+                <div className="inspector-accordion">
+                  <button
+                    type="button"
+                    className="inspector-accordion-trigger"
+                    aria-expanded={safetyOpen}
+                    onClick={() => setSafetyOpen((v) => !v)}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <ShieldCheck size={12} color={project.locked ? 'var(--accent)' : 'var(--text-muted)'} />
+                      <span>Safety & AI Lock</span>
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <span className={`badge ${project.locked ? 'badge-accent' : ''}`} style={{ fontSize: 9.5, padding: '1px 6px' }}>
+                        {project.locked ? 'Locked' : 'Open'}
+                      </span>
+                      {safetyOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    </span>
+                  </button>
+                  {safetyOpen && (
+                    <div className="inspector-accordion-body" style={{ paddingTop: 8 }}>
+                      <div className="switch-row">
+                        <div>
+                          <div style={{ fontSize: 12, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <Lock size={12} color={project.locked ? 'var(--accent)' : 'var(--text-soft)'} />
+                            <span>{project.locked ? 'AI Lock: On' : 'AI Lock: Off'}</span>
+                          </div>
+                          <div style={{ fontSize: 10.5, color: 'var(--text-soft)', marginTop: 2 }}>
+                            {project.locked ? 'Protected from external AI edits' : 'Connected AI tools can edit'}
+                          </div>
+                        </div>
+                        <ToggleSwitch
+                          checked={project.locked}
+                          tone="accent"
+                          label="App AI Lock"
+                          onChange={(next) =>
+                            onUpdateProject({ ...project, locked: next }, next ? 'Protected app from AI edits' : 'Unlocked app')
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               </>
             );

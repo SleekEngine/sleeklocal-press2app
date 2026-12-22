@@ -1,26 +1,23 @@
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import type { Block, Screen } from '../types';
+import type { Block, ProjectMediaItem, Screen } from '../types';
 import { StudioSelect, ToggleSwitch } from './StudioControls';
 import { BlockContentEditorsCards } from './design/BlockContentEditorsCards';
+import { DelimitedInput } from './design/DelimitedFields';
+import { PhotoPickerField } from './design/PhotoPickerPopover';
 
 interface BlockContentEditorsProps {
   block: Block;
   screens: Screen[];
+  projectSlug: string;
+  wpUrl?: string;
+  projectMedia: ProjectMediaItem[];
+  customIconDataUrl?: string;
+  onRefreshProjectMedia?: () => Promise<void>;
+  onGoConnect?: () => void;
   onPatchProps: (patch: Record<string, unknown>) => void;
   onPatchBlock: (patch: Partial<Block>) => void;
 }
-
-const PHOTO_OPTIONS = [
-  { value: 'heroDesk', label: 'Studio Desk' },
-  { value: 'keyboard', label: 'Keyboard' },
-  { value: 'headphones', label: 'Headphones' },
-  { value: 'pourover', label: 'Pour-Over Coffee' },
-  { value: 'sling', label: 'Everyday Carry' },
-  { value: 'fashion', label: 'Fashion Lookbook' },
-  { value: 'grocery', label: 'Fresh Market' },
-  { value: 'editorial', label: 'Editorial Feature' }
-];
 
 const CONTACT_FIELD_CHOICES = ['Name', 'Email', 'Phone', 'Message'];
 
@@ -47,11 +44,53 @@ const compactCardStyle: React.CSSProperties = {
 export const BlockContentEditors: React.FC<BlockContentEditorsProps> = ({
   block,
   screens,
+  projectSlug,
+  wpUrl = '',
+  projectMedia,
+  customIconDataUrl,
+  onRefreshProjectMedia,
+  onGoConnect,
   onPatchProps,
   onPatchBlock
 }) => {
   const props = (block.props || {}) as Record<string, unknown>;
   const str = (k: string, fb = '') => (typeof props[k] === 'string' ? (props[k] as string) : fb);
+  const refreshMedia = onRefreshProjectMedia || (async () => {});
+  const renderFitAndFocal = () => (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+      <div>
+        <span className="field-label">Image Fit</span>
+        <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
+          {(['cover', 'contain'] as const).map((fit) => (
+            <button
+              key={fit}
+              type="button"
+              className={(str('image_fit', 'cover') === fit ? 'active' : '')}
+              onClick={() => onPatchProps({ image_fit: fit })}
+            >
+              {fit === 'cover' ? 'Fill' : 'Fit'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <span className="field-label">Focal Point</span>
+        <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+          {(['top', 'center', 'bottom'] as const).map((fp) => (
+            <button
+              key={fp}
+              type="button"
+              className={(str('image_focal', 'center') === fp ? 'active' : '')}
+              style={{ padding: '0 2px', fontSize: 10.5 }}
+              onClick={() => onPatchProps({ image_focal: fp })}
+            >
+              {fp === 'top' ? 'Top' : fp === 'bottom' ? 'Bot' : 'Mid'}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 
   if (block.type === 'video_spotlight') {
     const videoUrl = str('video_url');
@@ -75,7 +114,7 @@ export const BlockContentEditors: React.FC<BlockContentEditorsProps> = ({
             }}
           />
           {videoUrl === '' && (
-            <div style={{ fontSize: 10.5, color: 'var(--warning)', marginTop: 4 }}>
+            <div style={{ fontSize: 10.5, color: 'var(--warn-text)', marginTop: 4 }}>
               Paste a real video URL before publishing to App Store / Play Store.
             </div>
           )}
@@ -112,36 +151,63 @@ export const BlockContentEditors: React.FC<BlockContentEditorsProps> = ({
             />
           </div>
         </div>
-        <div>
-          <label className="field-label" htmlFor="ed-vid-img">Custom Poster Image URL (optional)</label>
-          <input
-            id="ed-vid-img"
-            className="input mono"
-            placeholder="https://yourstore.com/poster.jpg"
-            value={str('image_url')}
-            onChange={(e) => onPatchProps({ image_url: e.target.value.trim() })}
-          />
-        </div>
+        <PhotoPickerField
+          label="Poster Photo"
+          projectSlug={projectSlug}
+          wpUrl={wpUrl}
+          photoKey={str('photo')}
+          imageUrl={str('image_url')}
+          projectMedia={projectMedia}
+          onRefreshProjectMedia={refreshMedia}
+          onSelectPhoto={(patch) => onPatchProps(patch)}
+          onGoConnect={onGoConnect}
+        />
+        {renderFitAndFocal()}
       </>
     );
   }
 
   if (block.type === 'hero_slider' || block.type === 'cta_banner' || block.type === 'checkout_handoff') {
     const ctaKey = block.type === 'checkout_handoff' ? 'button_label' : 'cta_label';
+    const heroStyle = str('hero_style', 'card');
     return (
       <>
-        {block.type !== 'cta_banner' && (
-          <div>
-            <label className="field-label" htmlFor="ed-hero-badge">Badge</label>
-            <input
-              id="ed-hero-badge"
-              className="input"
-              maxLength={32}
-              value={str('badge')}
-              placeholder="NEW COLLECTION"
-              onChange={(e) => onPatchProps({ badge: e.target.value })}
-            />
-          </div>
+        {block.type === 'hero_slider' && (
+          <>
+            <div>
+              <span className="field-label">Hero Layout</span>
+              <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 2 }}>
+                {(
+                  [
+                    { id: 'card', label: 'Card' },
+                    { id: 'full_bleed', label: 'Full-Width' },
+                    { id: 'split_promo', label: 'Split Promo' }
+                  ] as const
+                ).map((hs) => (
+                  <button
+                    key={hs.id}
+                    type="button"
+                    className={heroStyle === hs.id ? 'active' : ''}
+                    style={{ fontSize: 10.2, height: 24, padding: '0 2px' }}
+                    onClick={() => onPatchProps({ hero_style: hs.id })}
+                  >
+                    {hs.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="ed-hero-badge">Badge</label>
+              <input
+                id="ed-hero-badge"
+                className="input"
+                maxLength={32}
+                value={str('badge')}
+                placeholder="NEW COLLECTION"
+                onChange={(e) => onPatchProps({ badge: e.target.value })}
+              />
+            </div>
+          </>
         )}
         <div>
           <label className="field-label" htmlFor="ed-hero-sub">
@@ -169,26 +235,18 @@ export const BlockContentEditors: React.FC<BlockContentEditorsProps> = ({
         </div>
         {block.type === 'hero_slider' && (
           <>
-            <div>
-              <label className="field-label" htmlFor="ed-hero-photo">Starter Photo</label>
-              <StudioSelect
-                id="ed-hero-photo"
-                ariaLabel="Hero starter photo"
-                value={str('photo', 'heroDesk')}
-                onChange={(v) => onPatchProps({ photo: v })}
-                options={PHOTO_OPTIONS}
-              />
-            </div>
-            <div>
-              <label className="field-label" htmlFor="ed-hero-img">Custom Image URL (optional)</label>
-              <input
-                id="ed-hero-img"
-                className="input mono"
-                placeholder="https://yourstore.com/hero.jpg"
-                value={str('image_url')}
-                onChange={(e) => onPatchProps({ image_url: e.target.value.trim() })}
-              />
-            </div>
+            <PhotoPickerField
+              label="Hero Photo"
+              projectSlug={projectSlug}
+              wpUrl={wpUrl}
+              photoKey={str('photo')}
+              imageUrl={str('image_url')}
+              projectMedia={projectMedia}
+              onRefreshProjectMedia={refreshMedia}
+              onSelectPhoto={(patch) => onPatchProps(patch)}
+              onGoConnect={onGoConnect}
+            />
+            {renderFitAndFocal()}
           </>
         )}
       </>
@@ -196,15 +254,103 @@ export const BlockContentEditors: React.FC<BlockContentEditorsProps> = ({
   }
 
   if (block.type === 'header') {
+    const hdrStyle = str('header_style', 'standard');
+    const logoDisplay = str('logo_display', 'text');
+    const logoUrl = str('logo_url');
     return (
       <>
         <div>
-          <label className="field-label" htmlFor="ed-hdr-sub">Subtitle</label>
+          <span className="field-label">Header Style</span>
+          <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 2 }}>
+            {(
+              [
+                { id: 'standard', label: 'Standard' },
+                { id: 'search', label: 'Search Bar' },
+                { id: 'editorial', label: 'Editorial' }
+              ] as const
+            ).map((hs) => (
+              <button
+                key={hs.id}
+                type="button"
+                className={hdrStyle === hs.id ? 'active' : ''}
+                style={{ fontSize: 10.2, height: 24, padding: '0 2px' }}
+                onClick={() => onPatchProps({ header_style: hs.id })}
+              >
+                {hs.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <span className="field-label">Brand Display</span>
+          <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 2 }}>
+            {(
+              [
+                { id: 'text', label: 'Text' },
+                { id: 'logo_text', label: 'Logo + Text' },
+                { id: 'logo_only', label: 'Logo Only' }
+              ] as const
+            ).map((ld) => (
+              <button
+                key={ld.id}
+                type="button"
+                className={logoDisplay === ld.id ? 'active' : ''}
+                style={{ fontSize: 10.2, height: 24, padding: '0 2px' }}
+                onClick={() => onPatchProps({ logo_display: ld.id })}
+              >
+                {ld.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {(logoDisplay === 'logo_text' || logoDisplay === 'logo_only') && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <PhotoPickerField
+              label="Brand Logo"
+              logoMode
+              projectSlug={projectSlug}
+              wpUrl={wpUrl}
+              imageUrl={logoUrl}
+              fallbackPhoto={customIconDataUrl}
+              emptyLabel={customIconDataUrl ? 'Using App Icon' : 'App Icon / Monogram'}
+              projectMedia={projectMedia}
+              onRefreshProjectMedia={refreshMedia}
+              onSelectPhoto={(patch) => onPatchProps({ logo_url: patch.image_url ?? '' })}
+              onGoConnect={onGoConnect}
+            />
+            {customIconDataUrl && logoUrl !== '' && (
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                style={{ alignSelf: 'flex-start', height: 24, fontSize: 10.5 }}
+                onClick={() => onPatchProps({ logo_url: '' })}
+              >
+                Use App Icon
+              </button>
+            )}
+          </div>
+        )}
+        {hdrStyle === 'search' && (
+          <div>
+            <label className="field-label" htmlFor="ed-hdr-search">Search Placeholder</label>
+            <input
+              id="ed-hdr-search"
+              className="input"
+              value={str('search_placeholder')}
+              placeholder="Search products, brands, or topics..."
+              onChange={(e) => onPatchProps({ search_placeholder: e.target.value })}
+            />
+          </div>
+        )}
+        <div>
+          <label className="field-label" htmlFor="ed-hdr-sub">
+            {hdrStyle === 'editorial' ? 'Small Top Label' : 'Subtitle'}
+          </label>
           <input
             id="ed-hdr-sub"
             className="input"
             value={str('subtitle')}
-            placeholder="Optional tagline"
+            placeholder={hdrStyle === 'editorial' ? 'Daily Edition · Est. 2026' : 'Optional tagline'}
             onChange={(e) => onPatchProps({ subtitle: e.target.value })}
           />
         </div>
@@ -237,7 +383,7 @@ export const BlockContentEditors: React.FC<BlockContentEditorsProps> = ({
           />
         </div>
         <div>
-          <label className="field-label" htmlFor="ed-rt-body">Body Copy</label>
+          <label className="field-label" htmlFor="ed-rt-body">Text Content</label>
           <textarea
             id="ed-rt-body"
             className="textarea"
@@ -348,7 +494,7 @@ export const BlockContentEditors: React.FC<BlockContentEditorsProps> = ({
           />
         </div>
         <div>
-          <label className="field-label" htmlFor="ed-web-height">Embed Height (px)</label>
+          <label className="field-label" htmlFor="ed-web-height">Section Height</label>
           <input
             id="ed-web-height"
             className="input mono"
@@ -380,19 +526,13 @@ export const BlockContentEditors: React.FC<BlockContentEditorsProps> = ({
           ))}
         </div>
         <div>
-          <label className="field-label" htmlFor="ed-tf-tabs">Tab Labels (comma-separated)</label>
-          <input
+          <label className="field-label" htmlFor="ed-tf-tabs">Tab Labels (separated by commas)</label>
+          <DelimitedInput
             id="ed-tf-tabs"
-            className="input"
-            value={tabs.join(', ')}
-            onChange={(e) =>
-              onPatchProps({
-                tabs: e.target.value
-                  .split(',')
-                  .map((t) => t.trim())
-                  .filter(Boolean)
-              })
-            }
+            resetKey={`${block.id}-tabs`}
+            value={tabs}
+            placeholder="All, Desk, Audio, Home"
+            onCommit={(next) => onPatchProps({ tabs: next })}
           />
         </div>
       </>
@@ -403,20 +543,13 @@ export const BlockContentEditors: React.FC<BlockContentEditorsProps> = ({
     const brands = Array.isArray(props.brands) ? (props.brands as string[]) : ['Nordic', 'Kova', 'Aether', 'Loom'];
     return (
       <div>
-        <label className="field-label" htmlFor="ed-brands-input">Brands (comma-separated)</label>
-        <input
+        <label className="field-label" htmlFor="ed-brands-input">Brands (separated by commas)</label>
+        <DelimitedInput
           id="ed-brands-input"
-          className="input"
-          value={brands.join(', ')}
+          resetKey={`${block.id}-brands`}
+          value={brands}
           placeholder="Nordic, Kova, Aether, Loom"
-          onChange={(e) =>
-            onPatchProps({
-              brands: e.target.value
-                .split(',')
-                .map((b) => b.trim())
-                .filter(Boolean)
-            })
-          }
+          onCommit={(next) => onPatchProps({ brands: next })}
         />
       </div>
     );
@@ -539,6 +672,11 @@ export const BlockContentEditors: React.FC<BlockContentEditorsProps> = ({
     <BlockContentEditorsCards
       block={block}
       screens={screens}
+      projectSlug={projectSlug}
+      wpUrl={wpUrl}
+      projectMedia={projectMedia}
+      onRefreshProjectMedia={refreshMedia}
+      onGoConnect={onGoConnect}
       onPatchProps={onPatchProps}
       onPatchBlock={onPatchBlock}
     />

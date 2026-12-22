@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -26,20 +28,30 @@ var studioPhotoFS embed.FS
 // PublicAppConfig is the sanitized runtime configuration bundled into src/config/app-schema.json.
 // It NEVER includes local Windows paths, last_exported_dir, press_slug, ios_team_id, or developer metadata.
 type PublicAppConfig struct {
-	Slug       string             `json:"slug"`
-	Name       string             `json:"name"`
-	StarterKit string             `json:"starter_kit,omitempty"`
-	Theme      ThemeConfig        `json:"theme"`
-	Source     PublicSourceConfig `json:"source"`
-	Widgets    PublicWidgetConfig `json:"widgets"`
-	BottomTabs []BottomTab        `json:"bottom_tabs"`
-	Screens    []Screen           `json:"screens"`
+	Slug          string                 `json:"slug"`
+	Name          string                 `json:"name"`
+	StarterKit    string                 `json:"starter_kit"`
+	Theme         ThemeConfig            `json:"theme"`
+	Source        PublicSourceConfig     `json:"source"`
+	Widgets       PublicWidgetConfig     `json:"widgets"`
+	Compliance    PublicComplianceConfig `json:"compliance"`
+	BottomTabs    []BottomTab            `json:"bottom_tabs"`
+	Screens       []Screen               `json:"screens"`
+	SystemScreens SystemScreensConfig    `json:"system_screens"`
+}
+
+type PublicComplianceConfig struct {
+	EnableGDPRConsent      bool   `json:"enable_gdpr_consent"`
+	EnableCCPAOptOut       bool   `json:"enable_ccpa_opt_out"`
+	EnableDPDPNotice       bool   `json:"enable_dpdp_notice"`
+	EnableCrossAppTracking bool   `json:"enable_cross_app_tracking"`
+	AudienceAgeRating      string `json:"audience_age_rating"`
 }
 
 type PublicSourceConfig struct {
 	Mode     string `json:"mode"`
 	WPURL    string `json:"wp_url"`
-	SiteName string `json:"site_name,omitempty"`
+	SiteName string `json:"site_name"`
 }
 
 type PublicWidgetConfig struct {
@@ -84,11 +96,15 @@ func buildPublicAppConfig(proj AppProject) PublicAppConfig {
 	if threshold == 0 {
 		threshold = 75
 	}
+	normTheme := NormalizeThemeConfig(proj.Theme)
+	if normTheme.DrawerEnabled && len(normTheme.DrawerItems) == 0 {
+		normTheme.DrawerItems = DefaultDrawerItems(proj)
+	}
 	return PublicAppConfig{
 		Slug:       proj.Slug,
 		Name:       proj.Name,
 		StarterKit: proj.StarterKit,
-		Theme:      proj.Theme,
+		Theme:      normTheme,
 		Source: PublicSourceConfig{
 			Mode:     proj.Source.Mode,
 			WPURL:    proj.Source.WPURL,
@@ -100,8 +116,16 @@ func buildPublicAppConfig(proj AppProject) PublicAppConfig {
 			SupportPhone:          sanitizeSupportPhone(proj.Publish.SupportPhone),
 			SupportEmail:          sanitizeSupportEmail(proj.Publish.SupportEmail),
 		},
-		BottomTabs: proj.BottomTabs,
-		Screens:    proj.Screens,
+		Compliance: PublicComplianceConfig{
+			EnableGDPRConsent:      proj.Publish.EnableGDPRConsent,
+			EnableCCPAOptOut:       proj.Publish.EnableCCPAOptOut,
+			EnableDPDPNotice:       proj.Publish.EnableDPDPNotice,
+			EnableCrossAppTracking: proj.Publish.EnableCrossAppTracking && NormalizeAudienceAgeRating(proj.Publish.AudienceAgeRating) != "family_kids",
+			AudienceAgeRating:      NormalizeAudienceAgeRating(proj.Publish.AudienceAgeRating),
+		},
+		BottomTabs:    proj.BottomTabs,
+		Screens:       proj.Screens,
+		SystemScreens: NormalizeSystemScreensConfig(proj.SystemScreens, proj),
 	}
 }
 
@@ -305,6 +329,7 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 		filepath.Join(outDir, "src", "app", "post"),
 		filepath.Join(outDir, "src", "app", "account"),
 		filepath.Join(outDir, "src", "app", "account", "order"),
+		filepath.Join(outDir, "src", "app", "legal"),
 		filepath.Join(outDir, "src", "app", "custom"),
 		filepath.Join(outDir, "src", "screens"),
 		filepath.Join(outDir, "src", "components"),
@@ -364,7 +389,7 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 								_ = os.WriteFile(backupPath, newBytes, 0o644)
 							}
 						}
-						logs = append(logs, fmt.Sprintf("Preserved customized file %s (new template saved in.press2app-backup/%s/).", relPath, backupStamp))
+						logs = append(logs, fmt.Sprintf("Preserved customized file %s (new template saved in .press2app-backup/%s/).", relPath, backupStamp))
 						return nil
 					}
 				}
@@ -509,7 +534,7 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 			return ExportResult{}, err
 		}
 	}
-	logs = append(logs, "Generated AGENTS.md (SDK 58), CLAUDE.md pointer,.claude/settings.json, and 4 lean.agents/skills/.")
+	logs = append(logs, "Generated AGENTS.md (SDK 58), CLAUDE.md pointer, .claude/settings.json, and 4 lean .agents/skills/.")
 
 	// 6. Always refresh managed src/config/app-schema.json so visual Studio edits never go stale on re-export
 	// (if hand-edited on disk, back up the prior version into.press2app-backup/ and log a notice).
@@ -518,8 +543,8 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 		return ExportResult{}, err
 	}
 	schemaBytesWithNL := append(schemaBytes, '\n')
-	if ipc.ContainsWooAdminSecret(string(schemaBytesWithNL)) {
-		return ExportResult{}, ipc.NewError(ipc.CodeSecretRejected, "Security check blocked export: detected WooCommerce ck_/cs_ secret.", "Remove any admin secrets before exporting.", false)
+	if ipc.ContainsAnySecret(string(schemaBytesWithNL)) {
+		return ExportResult{}, ipc.NewError(ipc.CodeSecretRejected, "Security check blocked export: detected an embedded API key, token, or private key.", "Remove any API keys, tokens, or admin secrets before exporting.", false)
 	}
 	schemaFullPath := filepath.Join(outDir, "src", "config", "app-schema.json")
 	if prevSchemaHash, tracked := prevHashes["src/config/app-schema.json"]; tracked && prevSchemaHash != "" {
@@ -529,7 +554,7 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 				if mkErr := os.MkdirAll(filepath.Dir(backupPath), 0o755); mkErr == nil {
 					_ = os.WriteFile(backupPath, existingSchemaBytes, 0o644)
 				}
-				logs = append(logs, fmt.Sprintf("Updated managed src/config/app-schema.json from Studio (hand-edited copy backed up in.press2app-backup/%s/).", backupStamp))
+				logs = append(logs, fmt.Sprintf("Updated managed src/config/app-schema.json from Studio (hand-edited copy backed up in .press2app-backup/%s/).", backupStamp))
 			}
 		}
 	}
@@ -545,7 +570,48 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 	if err := writeText("src/hooks/useThemeTokens.ts", buildUseThemeTokensTS()); err != nil {
 		return ExportResult{}, err
 	}
-	if err := writeText("src/core/utils/studioPhotos.ts", buildStudioPhotosTS()); err != nil {
+	if err := writeText("src/core/components/AccentSurface.tsx", buildAccentSurfaceTSX(flags.EnableGradient)); err != nil {
+		return ExportResult{}, err
+	}
+	// Copy user-uploaded project media BEFORE emitting studioPhotos.ts so every require() entry is verified on disk,
+	// and prune any deleted media files from previous exports.
+	localMediaFiles := m.listProjectMediaFilenames(proj.Slug)
+	outMediaDir := filepath.Join(outDir, "assets", "media")
+	copiedMediaFiles := make([]string, 0, len(localMediaFiles))
+	copiedMediaSet := map[string]bool{}
+	if len(localMediaFiles) > 0 {
+		if err := os.MkdirAll(outMediaDir, 0o755); err != nil {
+			return ExportResult{}, err
+		}
+		for _, fname := range localMediaFiles {
+			srcPath := filepath.Join(m.projectMediaDir(proj.Slug), fname)
+			rawMedia, rErr := os.ReadFile(srcPath)
+			if rErr != nil {
+				continue
+			}
+			relMedia := "assets/media/" + fname
+			destFull := filepath.Join(outMediaDir, fname)
+			if wErr := os.WriteFile(destFull, rawMedia, 0o644); wErr != nil {
+				return ExportResult{}, wErr
+			}
+			filesWritten = append(filesWritten, relMedia)
+			nextHashes[relMedia] = sha256HexBytes(rawMedia)
+			copiedMediaFiles = append(copiedMediaFiles, fname)
+			copiedMediaSet[fname] = true
+		}
+		if len(copiedMediaFiles) > 0 {
+			logs = append(logs, fmt.Sprintf("Bundled %d uploaded project media image(s) into assets/media/.", len(copiedMediaFiles)))
+		}
+	}
+	if oldMedia, rErr := os.ReadDir(outMediaDir); rErr == nil {
+		for _, ent := range oldMedia {
+			if !ent.IsDir() && !copiedMediaSet[ent.Name()] {
+				_ = os.Remove(filepath.Join(outMediaDir, ent.Name()))
+			}
+		}
+	}
+	includedStudioFiles := collectReferencedStudioPhotoFiles(proj)
+	if err := writeText("src/core/utils/studioPhotos.ts", buildStudioPhotosTS(copiedMediaFiles, includedStudioFiles)); err != nil {
 		return ExportResult{}, err
 	}
 
@@ -604,6 +670,15 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 	if err := writeText("src/core/components/SupportFab.tsx", buildSupportFabTSX()); err != nil {
 		return ExportResult{}, err
 	}
+	if err := writeText("src/core/components/AppDrawer.tsx", buildAppDrawerTSX()); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/core/components/EmptyStateCard.tsx", buildEmptyStateCardTSX()); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/core/components/SplashTransitionOverlay.tsx", buildSplashOverlayTSX(flags.EnableGradient)); err != nil {
+		return ExportResult{}, err
+	}
 	if flags.EnableBiometric {
 		if err := writeText("src/core/components/BiometricLockGate.tsx", buildBiometricLockGateTSX()); err != nil {
 			return ExportResult{}, err
@@ -634,10 +709,25 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 	if err := writeText("src/core/compliance/PermissionDisclosureModal.tsx", buildPermissionDisclosureModalTSX()); err != nil {
 		return ExportResult{}, err
 	}
+	if err := writeText("src/core/compliance/attGuard.ts", buildAttGuardTS(flags.EffectiveATTEnabled)); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/core/compliance/ComplianceContext.tsx", buildComplianceContextTSX()); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/core/compliance/ConsentGate.tsx", buildConsentGateTSX()); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/core/compliance/AgeGateModal.tsx", buildAgeGateModalTSX()); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/core/compliance/LegalDocumentScreen.tsx", buildLegalDocumentScreenTSX()); err != nil {
+		return ExportResult{}, err
+	}
 	if err := writeText("STORE-SUBMISSION-PACK.md", buildStoreSubmissionPackMD(proj, flags, manifest)); err != nil {
 		return ExportResult{}, err
 	}
-	logs = append(logs, "Emitted Apple PrivacyInfo.xcprivacy, Target API 36 + 16 KB page config, PermissionDisclosureModal.tsx, and STORE-SUBMISSION-PACK.md.")
+	logs = append(logs, "Emitted Native Legal routes, GDPR ConsentGate, CCPA/GPC, India DPDP, iOS ATT guard, Age Gate, PrivacyInfo.xcprivacy, and STORE-SUBMISSION-PACK.md.")
 
 	// 8. Production BlockRenderer & ScreenView (Virtualized Catalog/Posts, Live Cart, Account Hub, Responsive Bento)
 	if err := writeText("src/components/BlockRenderer.tsx", buildBlockRendererTSX(flags)); err != nil {
@@ -652,10 +742,37 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 	if err := writeText("src/app/_layout.tsx", buildRootLayoutTSX(proj, flags, bundleID)); err != nil {
 		return ExportResult{}, err
 	}
+	if err := writeText("src/app/welcome.tsx", buildWelcomeRouteTSX()); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/app/+not-found.tsx", buildNotFoundRouteTSX()); err != nil {
+		return ExportResult{}, err
+	}
 	if err := writeText("src/app/delete-account.tsx", buildDeleteAccountRouteTSX()); err != nil {
 		return ExportResult{}, err
 	}
 	if err := writeText("src/app/report-content.tsx", buildReportContentRouteTSX()); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/app/legal/index.tsx", buildLegalHubRouteTSX()); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/app/legal/privacy.tsx", buildLegalPolicyRouteTSX("privacy", "LegalPrivacyRoute")); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/app/legal/terms.tsx", buildLegalPolicyRouteTSX("terms", "LegalTermsRoute")); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/app/legal/refunds.tsx", buildLegalPolicyRouteTSX("refunds", "LegalRefundsRoute")); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/app/legal/shipping.tsx", buildLegalPolicyRouteTSX("shipping", "LegalShippingRoute")); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/app/legal/accessibility.tsx", buildLegalPolicyRouteTSX("accessibility", "LegalAccessibilityRoute")); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/app/legal/imprint.tsx", buildLegalPolicyRouteTSX("imprint", "LegalImprintRoute")); err != nil {
 		return ExportResult{}, err
 	}
 
@@ -664,13 +781,21 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 		return ExportResult{}, err
 	}
 
+	hasIndexRoute := false
+	firstScreenID := ""
 	for _, scr := range proj.Screens {
 		if scr.Kind == "detail" {
 			continue
 		}
+		if firstScreenID == "" {
+			firstScreenID = scr.ID
+		}
 		routeFile := scr.ID
 		if routeFile == "home" {
 			routeFile = "index"
+		}
+		if routeFile == "index" {
+			hasIndexRoute = true
 		}
 		routeTSX := fmt.Sprintf(`import React from "react";
 import { ScreenView } from "../../screens/ScreenView";
@@ -680,6 +805,28 @@ export default function Route_%s() {
 }
 `, sanitizeIdent(scr.ID), scr.ID)
 		if err := writeText(fmt.Sprintf("src/app/(tabs)/%s.tsx", routeFile), routeTSX); err != nil {
+			return ExportResult{}, err
+		}
+	}
+	if !hasIndexRoute && firstScreenID != "" {
+		routeTSX := fmt.Sprintf(`import React from "react";
+import { ScreenView } from "../../screens/ScreenView";
+
+export default function Route_IndexFallback() {
+  return <ScreenView screenId=%q />;
+}
+`, firstScreenID)
+		if err := writeText("src/app/(tabs)/index.tsx", routeTSX); err != nil {
+			return ExportResult{}, err
+		}
+	}
+	for idx, tab := range proj.BottomTabs {
+		if !isVirtualActionTab(tab) {
+			continue
+		}
+		stubName := actionTabRouteName(idx)
+		stubTSX := "export default function NavActionStub() {\n  return null;\n}\n"
+		if err := writeText(fmt.Sprintf("src/app/(tabs)/%s.tsx", stubName), stubTSX); err != nil {
 			return ExportResult{}, err
 		}
 	}
@@ -730,8 +877,9 @@ export default function Route_%s() {
 	logs = append(logs, "Generated server_files/.well-known/ Universal Links & Android App Links manifests.")
 
 	// 11. Pure-Go Store-Ready Resized PNG App Icons & Splash Screen (hash-tracked so custom exported PNGs are preserved)
+	sysNorm := NormalizeSystemScreensConfig(proj.SystemScreens, proj)
 	accentCol := parseHexColor(nonEmpty(proj.Publish.IconAccentHex, proj.Theme.PrimaryHex), color.RGBA{R: 2, G: 132, B: 199, A: 255})
-	bgCol := parseHexColor(nonEmpty(proj.Publish.SplashBG, "#090E17"), color.RGBA{R: 9, G: 14, B: 23, A: 255})
+	bgCol := parseHexColor(nonEmpty(sysNorm.Splash.BgHex, nonEmpty(proj.Publish.SplashBG, "#090E17")), color.RGBA{R: 9, G: 14, B: 23, A: 255})
 	sourceIcon := m.loadSourceIcon(proj.Slug)
 	tmpIconDir, err := os.MkdirTemp("", "press2app-icons-*")
 	if err != nil {
@@ -739,9 +887,14 @@ export default function Route_%s() {
 	}
 	defer os.RemoveAll(tmpIconDir)
 	generatedIconRelPaths, err := GenerateStoreIcons(sourceIcon, tmpIconDir, bgCol, accentCol)
+	sourceIcon = nil
 	if err != nil {
 		return ExportResult{}, err
 	}
+	defer func() {
+		runtime.GC()
+		debug.FreeOSMemory()
+	}()
 	for _, relIcon := range generatedIconRelPaths {
 		baseName := filepath.Base(relIcon)
 		normRel := "assets/" + baseName
@@ -767,10 +920,12 @@ export default function Route_%s() {
 		filesWritten = append(filesWritten, normRel)
 		nextHashes[normRel] = genHash
 	}
-	// Copy lightweight embedded studio photography assets for Hero/Bento/Promo/Video/Stories starter parity
+	// Copy ONLY referenced studio photography assets to keep exported mobile bundles lightweight
+	outStudioDir := filepath.Join(outDir, "assets", "studio")
+	copiedStudioCount := 0
 	if entries, rErr := fs.ReadDir(studioPhotoFS, "assets/studio"); rErr == nil {
 		for _, ent := range entries {
-			if ent.IsDir() {
+			if ent.IsDir() || !includedStudioFiles[ent.Name()] {
 				continue
 			}
 			relPhoto := "assets/studio/" + ent.Name()
@@ -784,6 +939,7 @@ export default function Route_%s() {
 				if existingBytes, eErr := os.ReadFile(destFull); eErr == nil && sha256HexBytes(existingBytes) != prevHash {
 					preservedFiles = append(preservedFiles, relPhoto)
 					nextHashes[relPhoto] = prevHash
+					copiedStudioCount++
 					continue
 				}
 			}
@@ -792,8 +948,27 @@ export default function Route_%s() {
 			}
 			filesWritten = append(filesWritten, relPhoto)
 			nextHashes[relPhoto] = photoHash
+			copiedStudioCount++
 		}
 	}
+	if oldStudio, rErr := os.ReadDir(outStudioDir); rErr == nil {
+		for _, ent := range oldStudio {
+			if ent.IsDir() || includedStudioFiles[ent.Name()] {
+				continue
+			}
+			relPhoto := "assets/studio/" + ent.Name()
+			destFull := filepath.Join(outStudioDir, ent.Name())
+			if prevHash, tracked := prevHashes[relPhoto]; tracked && prevHash != "" {
+				if existingBytes, eErr := os.ReadFile(destFull); eErr == nil && sha256HexBytes(existingBytes) != prevHash {
+					preservedFiles = append(preservedFiles, relPhoto)
+					nextHashes[relPhoto] = prevHash
+					continue
+				}
+			}
+			_ = os.Remove(destFull)
+		}
+	}
+	logs = append(logs, fmt.Sprintf("Bundled %d referenced studio image(s) into assets/studio/ (unused starter images excluded for smaller app size).", copiedStudioCount))
 	if sourceIcon != nil {
 		logs = append(logs, "Resized custom uploaded icon via pure-Go Catmull-Rom -> opaque 1024x1024 icon.png, safe-zone adaptive-icon.png, 512x512 splash-icon.png, 48x48 favicon.png.")
 	} else {
@@ -887,19 +1062,63 @@ func (m *Manager) HotSyncPreviewFiles(slug, targetDir string) error {
 	if err := write("src/theme/tokens.ts", renderThemeTokensTS(proj.Theme)); err != nil {
 		return err
 	}
+	localMediaFiles := m.listProjectMediaFilenames(proj.Slug)
+	outMediaDir := filepath.Join(targetDir, "assets", "media")
+	copiedHotMedia := make([]string, 0, len(localMediaFiles))
+	hotMediaSet := map[string]bool{}
+	if len(localMediaFiles) > 0 {
+		_ = os.MkdirAll(outMediaDir, 0o755)
+		for _, fname := range localMediaFiles {
+			if rawMedia, rErr := os.ReadFile(filepath.Join(m.projectMediaDir(proj.Slug), fname)); rErr == nil {
+				if os.WriteFile(filepath.Join(outMediaDir, fname), rawMedia, 0o644) == nil {
+					copiedHotMedia = append(copiedHotMedia, fname)
+					hotMediaSet[fname] = true
+				}
+			}
+		}
+	}
+	if oldMedia, rErr := os.ReadDir(outMediaDir); rErr == nil {
+		for _, ent := range oldMedia {
+			if !ent.IsDir() && !hotMediaSet[ent.Name()] {
+				_ = os.Remove(filepath.Join(outMediaDir, ent.Name()))
+			}
+		}
+	}
+	includedStudioFiles := collectReferencedStudioPhotoFiles(proj)
+	outStudioDir := filepath.Join(targetDir, "assets", "studio")
+	_ = os.MkdirAll(outStudioDir, 0o755)
+	for fname := range includedStudioFiles {
+		destFull := filepath.Join(outStudioDir, fname)
+		if _, statErr := os.Stat(destFull); statErr != nil {
+			if rawPhoto, bErr := fs.ReadFile(studioPhotoFS, "assets/studio/"+fname); bErr == nil {
+				_ = os.WriteFile(destFull, rawPhoto, 0o644)
+			}
+		}
+	}
+	if err := write("src/core/utils/studioPhotos.ts", buildStudioPhotosTS(copiedHotMedia, includedStudioFiles)); err != nil {
+		return err
+	}
 	if err := write("src/app/(tabs)/_layout.tsx", buildTabsLayoutTSX(proj)); err != nil {
 		return err
 	}
 	activeTabFiles := map[string]bool{
 		"_layout.tsx": true,
 	}
+	hasHotIndex := false
+	firstHotScreenID := ""
 	for _, scr := range proj.Screens {
 		if scr.Kind == "detail" {
 			continue
 		}
+		if firstHotScreenID == "" {
+			firstHotScreenID = scr.ID
+		}
 		routeFile := scr.ID
 		if routeFile == "home" {
 			routeFile = "index"
+		}
+		if routeFile == "index" {
+			hasHotIndex = true
 		}
 		activeTabFiles[routeFile+".tsx"] = true
 		routeTSX := fmt.Sprintf(`import React from "react";
@@ -910,6 +1129,30 @@ export default function Route_%s() {
 }
 `, sanitizeIdent(scr.ID), scr.ID)
 		if err := write(fmt.Sprintf("src/app/(tabs)/%s.tsx", routeFile), routeTSX); err != nil {
+			return err
+		}
+	}
+	if !hasHotIndex && firstHotScreenID != "" {
+		activeTabFiles["index.tsx"] = true
+		routeTSX := fmt.Sprintf(`import React from "react";
+import { ScreenView } from "../../screens/ScreenView";
+
+export default function Route_IndexFallback() {
+  return <ScreenView screenId=%q />;
+}
+`, firstHotScreenID)
+		if err := write("src/app/(tabs)/index.tsx", routeTSX); err != nil {
+			return err
+		}
+	}
+	for idx, tab := range proj.BottomTabs {
+		if !isVirtualActionTab(tab) {
+			continue
+		}
+		stubName := actionTabRouteName(idx)
+		activeTabFiles[stubName+".tsx"] = true
+		stubTSX := "export default function NavActionStub() {\n  return null;\n}\n"
+		if err := write(fmt.Sprintf("src/app/(tabs)/%s.tsx", stubName), stubTSX); err != nil {
 			return err
 		}
 	}

@@ -405,18 +405,26 @@ function sleek_p2a_checkout_redeem_handoff() {
 
 	$req_method = strtoupper( (string) ( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) );
 
-	// Login-CSRF protection: reject cross-origin POST requests.
-	if ( 'POST' === $req_method && ! empty( $_SERVER['HTTP_ORIGIN'] ) ) {
-		$origin_host = strtolower( (string) wp_parse_url( sanitize_text_field( wp_unslash( $_SERVER['HTTP_ORIGIN'] ) ), PHP_URL_HOST ) );
-		$site_host   = strtolower( (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST ) );
-		if ( '' === $origin_host || '' === $site_host || $origin_host !== $site_host ) {
-			sleek_p2a_checkout_abort( 403, 'Checkout Forbidden', 'Cross-origin checkout handoff is not allowed.' );
+	// Always expire and discard any legacy sleek_handoff_token cookie immediately.
+	if ( isset( $_COOKIE['sleek_handoff_token'] ) ) {
+		unset( $_COOKIE['sleek_handoff_token'] );
+		if ( ! headers_sent() ) {
+			setcookie(
+				'sleek_handoff_token',
+				'',
+				array(
+					'expires'  => time() - 3600,
+					'path'     => '/',
+					'secure'   => is_ssl(),
+					'httponly' => true,
+					'samesite' => 'Lax',
+				)
+			);
 		}
 	}
 
-	// Read single-use handoff token exclusively from POST body or short-lived HttpOnly cookie (never query string).
-	$has_submitted = ( 'POST' === $req_method ) || isset( $_POST['sleek_handoff_token'] ) || isset( $_COOKIE['sleek_handoff_token'] );
-	if ( ! $has_submitted ) {
+	// Strict POST-only handoff redemption (rejects unverified GET cookie bypasses).
+	if ( 'POST' !== $req_method ) {
 		if ( sleek_p2a_verify_app_shell_cookie() && function_exists( 'wc_get_checkout_url' ) ) {
 			wp_safe_redirect( add_query_arg( array( 'sleek_app_shell' => '1' ), wc_get_checkout_url() ), 303 );
 			exit;
@@ -424,15 +432,43 @@ function sleek_p2a_checkout_redeem_handoff() {
 		sleek_p2a_checkout_abort( 410, 'Checkout Session Expired', 'Checkout session expired or missing. Please return to the app and try again.' );
 	}
 
-	$handoff = '';
-	if ( isset( $_POST['sleek_handoff_token'] ) ) {
-		$handoff = sanitize_text_field( wp_unslash( $_POST['sleek_handoff_token'] ) );
-	} elseif ( isset( $_COOKIE['sleek_handoff_token'] ) ) {
-		$handoff = sanitize_text_field( wp_unslash( $_COOKIE['sleek_handoff_token'] ) );
+	// Rate-limit checkout handoff POST attempts to protect token redemption against brute force.
+	$handoff_rl = sleek_p2a_rate_limit_check( 'checkout_handoff', 30, 60 );
+	if ( is_wp_error( $handoff_rl ) ) {
+		sleek_p2a_checkout_abort( 429, 'Too Many Requests', 'Too many checkout attempts. Please wait a moment and try again.' );
 	}
 
+	// Read single-use 256-bit handoff token strictly from POST body (never GET or cookie).
+	$handoff = isset( $_POST['sleek_handoff_token'] ) ? sanitize_text_field( wp_unslash( $_POST['sleek_handoff_token'] ) ) : '';
 	if ( '' === $handoff || 64 !== strlen( $handoff ) || ! ctype_xdigit( $handoff ) ) {
 		sleek_p2a_checkout_abort( 410, 'Checkout Session Expired', 'Checkout session expired or already used. Please return to the app and try again.' );
+	}
+
+	// Login-CSRF protection: authorize absent Origin, "null" (Android WebView postUrl),
+	// matching site host, local Expo Web preview origins, or configured WordPress/Bridge CORS origins.
+	$raw_origin = isset( $_SERVER['HTTP_ORIGIN'] ) ? trim( sanitize_text_field( wp_unslash( $_SERVER['HTTP_ORIGIN'] ) ) ) : '';
+	if ( '' !== $raw_origin && 'null' !== strtolower( $raw_origin ) ) {
+		$origin_host     = strtolower( (string) wp_parse_url( $raw_origin, PHP_URL_HOST ) );
+		$site_host       = strtolower( (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST ) );
+		$origin_norm     = strtolower( rtrim( $raw_origin, '/' ) );
+		$allowed_origins = array();
+		if ( function_exists( 'get_allowed_http_origins' ) ) {
+			foreach ( (array) get_allowed_http_origins() as $allowed_origin ) {
+				$allowed_origins[] = strtolower( rtrim( trim( (string) $allowed_origin ), '/' ) );
+			}
+		}
+		$filtered_origins = apply_filters( 'sleek_p2a_allowed_checkout_origins', array() );
+		if ( is_array( $filtered_origins ) ) {
+			foreach ( $filtered_origins as $allowed_origin ) {
+				$allowed_origins[] = strtolower( rtrim( trim( (string) $allowed_origin ), '/' ) );
+			}
+		}
+		$origin_allowed = ( '' !== $origin_host && '' !== $site_host && $origin_host === $site_host )
+			|| in_array( $origin_norm, $allowed_origins, true )
+			|| in_array( $origin_host, array( 'localhost', '127.0.0.1' ), true );
+		if ( ! $origin_allowed ) {
+			sleek_p2a_checkout_abort( 403, 'Checkout Forbidden', 'Cross-origin checkout handoff is not allowed.' );
+		}
 	}
 
 	$tkey    = 'sleek_chk_' . hash( 'sha256', $handoff );
@@ -575,9 +611,7 @@ function sleek_p2a_stamp_order_attribution( $order ) {
 	if ( ! sleek_p2a_woo_active() || ! is_a( $order, 'WC_Order' ) ) {
 		return;
 	}
-	$is_mobile = sleek_p2a_verify_app_shell_cookie()
-		|| ( isset( $_GET['sleek_app_shell'] ) && '1' === (string) $_GET['sleek_app_shell'] )
-		|| ( isset( $_GET['sleek_checkout'] ) && '1' === (string) $_GET['sleek_checkout'] );
+	$is_mobile = sleek_p2a_verify_app_shell_cookie();
 	if ( ! $is_mobile && function_exists( 'WC' ) && WC()->session && WC()->session->get( 'sleek_mobile_app_checkout' ) ) {
 		$is_mobile = true;
 	}
@@ -621,7 +655,7 @@ function sleek_p2a_woocommerce_thankyou_bridge( $order_id ) {
 		'order_received_url' => function_exists( 'wc_get_endpoint_url' ) ? wc_get_endpoint_url( 'order-received', $order->get_id(), wc_get_checkout_url() ) : '',
 		'utm_source'         => 'Mobile App',
 	);
-	echo '<script>(function(){if(window.__sleekOrderCompleteSent)return;window.__sleekOrderCompleteSent=true;var d=' . wp_json_encode( $payload ) . ';if(window.SleekBridge&&typeof window.SleekBridge.postMessage==="function"){window.SleekBridge.postMessage(JSON.stringify(d));}else if(window.ReactNativeWebView&&typeof window.ReactNativeWebView.postMessage==="function"){window.ReactNativeWebView.postMessage(JSON.stringify(d));}})();</script>';
+	echo '<script>(function(){if(window.__sleekOrderCompleteSent)return;window.__sleekOrderCompleteSent=true;var d=' . wp_json_encode( $payload, JSON_HEX_TAG | JSON_HEX_AMP ) . ';if(window.SleekBridge&&typeof window.SleekBridge.postMessage==="function"){window.SleekBridge.postMessage(JSON.stringify(d));}else if(window.ReactNativeWebView&&typeof window.ReactNativeWebView.postMessage==="function"){window.ReactNativeWebView.postMessage(JSON.stringify(d));}})();</script>';
 }
 add_action( 'woocommerce_thankyou', 'sleek_p2a_woocommerce_thankyou_bridge', 20, 1 );
 

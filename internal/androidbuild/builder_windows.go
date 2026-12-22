@@ -5,6 +5,8 @@ package androidbuild
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -28,7 +30,7 @@ const (
 var ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
 
 // ProjectExporter exports the app's Expo SDK 58 project into targetDir before prebuild/Gradle.
-type ProjectExporter func(slug, targetDir string) error
+type ProjectExporter func(ctx context.Context, slug, targetDir string) error
 
 // CommandOverrides lets unit tests substitute real child ProcessSpecs (while still running inside
 // the genuine BELOW_NORMAL Windows Job Object and streaming real stdout/stderr logs).
@@ -88,13 +90,14 @@ type BuildManager struct {
 	toolchainDetect  func(config.Paths) ToolchainStatus
 	commandOverrides *CommandOverrides
 
-	buildSeq uint64
-	job      *supervisor.Job
-	proc     *supervisor.ManagedProcess
-	cancel   context.CancelFunc
-	logFile  *os.File
-	logRing  []string
-	state    BuildState
+	buildSeq      uint64
+	job           *supervisor.Job
+	proc          *supervisor.ManagedProcess
+	cancel        context.CancelFunc
+	logFile       *os.File
+	logRing       []string
+	activeSecrets []string
+	state         BuildState
 }
 
 // NewBuildManager creates an idle local Android build manager (0 MB overhead until a build starts).
@@ -110,7 +113,7 @@ func NewBuildManager(paths config.Paths, exporter ProjectExporter) *BuildManager
 			Logs:          []string{},
 			PriorityClass: "BELOW_NORMAL (0x00004000)",
 			GradleOpts:    GradleOptsSafe,
-			Note:          "Idle (0 MB Gradle RAM). Check Toolchain or start an offline local Android build.",
+			Note:          "Ready. Check your local Android tools or start an offline Android build.",
 		},
 	}
 }
@@ -148,8 +151,8 @@ func (bm *BuildManager) Status() BuildState {
 // a dedicated BELOW_NORMAL Windows Job Object.
 func (bm *BuildManager) Start(req BuildRequest) (BuildState, error) {
 	slug := strings.TrimSpace(req.Slug)
-	if slug == "" {
-		return BuildState{}, ipc.NewError(ipc.CodeInvalidArgument, "App slug is required for local Android build.", "Select an app or pass a valid app slug.", false)
+	if err := config.ValidateSlug(slug); err != nil {
+		return BuildState{}, err
 	}
 	format := strings.ToLower(strings.TrimSpace(req.Format))
 	if format == "" {
@@ -189,7 +192,9 @@ func (bm *BuildManager) Start(req BuildRequest) (BuildState, error) {
 
 	workspaceDir := strings.TrimSpace(req.ExportDir)
 	if workspaceDir == "" {
-		workspaceDir = filepath.Join(bm.paths.ExportsDir, slug+"-android-build")
+		// Use a short, collision-free path (<HOME>\ab\<short>-<4hex>) so Windows CMake/Ninja
+		// stays well under the 260-char MAX_PATH limit without colliding on shared prefixes.
+		workspaceDir = defaultBuildWorkspaceDir(bm.paths.Home, slug)
 	} else {
 		validDir, vErr := config.ValidateExportDir(workspaceDir)
 		if vErr != nil {
@@ -221,6 +226,15 @@ func (bm *BuildManager) Start(req BuildRequest) (BuildState, error) {
 	bm.buildSeq++
 	seq := bm.buildSeq
 	bm.logRing = []string{}
+	bm.activeSecrets = nil
+	if req.Signing != nil {
+		if s := strings.TrimSpace(req.Signing.StorePassword); s != "" {
+			bm.activeSecrets = append(bm.activeSecrets, s)
+		}
+		if s := strings.TrimSpace(req.Signing.KeyPassword); s != "" {
+			bm.activeSecrets = append(bm.activeSecrets, s)
+		}
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	bm.cancel = cancel
@@ -256,8 +270,8 @@ func ValidateReleaseSigning(cfg *ReleaseSigningConfig) error {
 		strings.TrimSpace(cfg.StorePassword) == "" || strings.TrimSpace(cfg.KeyPassword) == "" {
 		return ipc.NewError(
 			ipc.CodeInvalidArgument,
-			"Release APK and Play AAB builds require an Android Release Keystore (keystore path, key alias, and DPAPI-stored passwords).",
-			"Configure your Release Keystore in 3. Publish -> Android, use Debug APK for sideload testing, or build in the cloud with Expo EAS.",
+			"Release Android builds require a signing keystore file, key alias, and saved passwords.",
+			"Set up your Release Keystore in 3. Publish → 2. Build & Download, use Android Test App (.apk), or build in the cloud.",
 			false,
 		)
 	}
@@ -265,8 +279,8 @@ func ValidateReleaseSigning(cfg *ReleaseSigningConfig) error {
 	if err != nil || fi.IsDir() {
 		return ipc.NewError(
 			ipc.CodeInvalidArgument,
-			fmt.Sprintf("Configured Android release keystore file was not found: %q.", cfg.KeystorePath),
-			"Verify the.jks /.keystore path in 3. Publish -> Android -> Release Keystore.",
+			fmt.Sprintf("Your Android release keystore file was not found: %q.", cfg.KeystorePath),
+			"Verify the .jks or .keystore path in 3. Publish → 2. Build & Download.",
 			false,
 		)
 	}
@@ -307,11 +321,12 @@ func AppendReleaseSigningEnv(baseEnv []string, cfg *ReleaseSigningConfig) []stri
 
 // patchReleaseSigningGradle configures android/app/build.gradle signingConfigs.release to read
 // SLEEK_* project properties supplied strictly in memory via ORG_GRADLE_PROJECT_* environment variables.
+// Fails closed if build.gradle cannot be read or patched so a release build can never silently sign with debug keys.
 func patchReleaseSigningGradle(androidDir string) error {
 	appGradlePath := filepath.Join(androidDir, "app", "build.gradle")
 	rawGradle, rErr := os.ReadFile(appGradlePath)
 	if rErr != nil {
-		return nil
+		return fmt.Errorf("read android/app/build.gradle for release signing: %w", rErr)
 	}
 	txt := string(rawGradle)
 	if !strings.Contains(txt, "SLEEK_STORE_FILE") {
@@ -324,23 +339,57 @@ func patchReleaseSigningGradle(androidDir string) error {
             }
         }
 `
-		if idx := strings.Index(txt, "signingConfigs {"); idx >= 0 {
-			insertAt := idx + len("signingConfigs {")
-			txt = txt[:insertAt] + "\n" + releaseBlock + txt[insertAt:]
+		idx := strings.Index(txt, "signingConfigs {")
+		if idx < 0 {
+			return fmt.Errorf("patch android/app/build.gradle release signing: signingConfigs block not found")
 		}
-		if relIdx := strings.Index(txt, "buildTypes {"); relIdx >= 0 {
-			sub := txt[relIdx:]
-			if r2 := strings.Index(sub, "release {"); r2 >= 0 {
-				afterRel := sub[r2:]
-				replaced := strings.Replace(afterRel, "signingConfig signingConfigs.debug", "signingConfig signingConfigs.release", 1)
-				txt = txt[:relIdx+r2] + replaced
+		insertAt := idx + len("signingConfigs {")
+		txt = txt[:insertAt] + "\n" + releaseBlock + txt[insertAt:]
+
+		relIdx := strings.Index(txt, "buildTypes {")
+		if relIdx < 0 {
+			return fmt.Errorf("patch android/app/build.gradle release signing: buildTypes block not found")
+		}
+		sub := txt[relIdx:]
+		r2 := strings.Index(sub, "release {")
+		if r2 < 0 {
+			return fmt.Errorf("patch android/app/build.gradle release signing: buildTypes.release block not found")
+		}
+		afterRel := sub[r2:]
+		if !strings.Contains(afterRel, "signingConfig signingConfigs.release") {
+			if !strings.Contains(afterRel, "signingConfig signingConfigs.debug") {
+				return fmt.Errorf("patch android/app/build.gradle release signing: could not locate release signingConfig entry")
 			}
+			replaced := strings.Replace(afterRel, "signingConfig signingConfigs.debug", "signingConfig signingConfigs.release", 1)
+			txt = txt[:relIdx+r2] + replaced
 		}
 		if wErr := os.WriteFile(appGradlePath, []byte(txt), 0o644); wErr != nil {
 			return fmt.Errorf("patch android/app/build.gradle release signing: %w", wErr)
 		}
 	}
 	return nil
+}
+
+func defaultBuildWorkspaceDir(homeDir, slug string) string {
+	shortSlug := slug
+	if len(shortSlug) > 8 {
+		shortSlug = shortSlug[:8]
+	}
+	shortSlug = strings.TrimRight(shortSlug, "-")
+	if shortSlug == "" {
+		shortSlug = "app"
+	}
+	sum := sha256.Sum256([]byte(slug))
+	return filepath.Join(homeDir, "ab", fmt.Sprintf("%s-%s", shortSlug, hex.EncodeToString(sum[:2])))
+}
+
+func sha256FileHex(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 // Cancel immediately terminates the active build's Windows Job Object and all child java.exe / gradle / node.exe
@@ -365,9 +414,10 @@ func (bm *BuildManager) Cancel() BuildState {
 		bm.state.Phase = "canceled"
 		bm.state.PID = 0
 		bm.state.FinishedAt = time.Now().UTC().Format(time.RFC3339)
-		bm.state.Note = "Build canceled cleanly. Terminated all child Gradle, Java, and Node processes (0 orphans)."
+		bm.state.Note = "Build canceled cleanly. All background build tasks were stopped."
 		bm.appendLogLocked("[androidbuild] Build canceled by user; terminated Job Object process tree (0 orphaned processes).")
 	}
+	bm.activeSecrets = nil
 	snap := bm.snapshotLocked()
 	bm.mu.Unlock()
 
@@ -377,6 +427,12 @@ func (bm *BuildManager) Cancel() BuildState {
 	}
 	if job != nil {
 		_ = job.Close()
+	}
+	if proc != nil {
+		select {
+		case <-proc.WaitCh():
+		case <-time.After(2 * time.Second):
+		}
 	}
 	if lf != nil {
 		_ = lf.Close()
@@ -464,7 +520,10 @@ func (bm *BuildManager) runBuild(
 ) {
 	// 1. Export clean Expo SDK 58 project into workspaceDir.
 	if bm.exporter != nil {
-		if err := bm.exporter(slug, workspaceDir); err != nil {
+		if err := bm.exporter(ctx, slug, workspaceDir); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			bm.failBuild(seq, fmt.Sprintf("Failed to export Expo project: %v", err))
 			return
 		}
@@ -499,6 +558,7 @@ func (bm *BuildManager) runBuild(
 		}
 		if bm.buildSeq == seq {
 			bm.proc = nil
+			bm.activeSecrets = nil
 		}
 		var lfToClose *os.File
 		if runLogFile != nil && bm.logFile == runLogFile {
@@ -514,11 +574,16 @@ func (bm *BuildManager) runBuild(
 
 	env := BuildAndroidEnv(bm.paths, tc)
 
-	// 2. Prebuild phase: ensure node_modules + `expo prebuild --platform android`.
-	bm.setPhase(seq, "prebuilding", "Preparing Android native Gradle project via Expo prebuild (BELOW_NORMAL priority)...")
+	// 2. Prebuild phase: ensure fresh node_modules matching exported package.json + `expo prebuild --platform android`.
+	bm.setPhase(seq, "prebuilding", "Preparing your Android app project for offline build...")
 	skipInstall := overrides != nil && overrides.SkipInstall
 	if !skipInstall {
-		if _, stErr := os.Stat(filepath.Join(workspaceDir, "node_modules")); stErr != nil {
+		pkgHash := sha256FileHex(filepath.Join(workspaceDir, "package.json"))
+		hashStampPath := filepath.Join(workspaceDir, ".p2a-pkg-hash")
+		savedHashBytes, hErr := os.ReadFile(hashStampPath)
+		_, nmErr := os.Stat(filepath.Join(workspaceDir, "node_modules"))
+		needInstall := nmErr != nil || hErr != nil || pkgHash == "" || strings.TrimSpace(string(savedHashBytes)) != pkgHash
+		if needInstall {
 			bm.appendLog(seq, "[androidbuild] Running npm install --no-audit --no-fund --prefer-offline...")
 			npmSpec := supervisor.ProcessSpec{
 				ExePath:       cmdExePath(),
@@ -533,6 +598,10 @@ func (bm *BuildManager) runBuild(
 				}
 				bm.failBuild(seq, fmt.Sprintf("npm install failed: %v", err))
 				return
+			}
+			// Persist package.json SHA-256 ONLY after npm install succeeds so partial installs always re-run.
+			if pkgHash != "" {
+				_ = os.WriteFile(hashStampPath, []byte(pkgHash+"\n"), 0o600)
 			}
 		}
 	}
@@ -553,12 +622,13 @@ func (bm *BuildManager) runBuild(
 			return
 		}
 	} else {
-		bm.appendLog(seq, "[androidbuild] Running npx expo prebuild --platform android --non-interactive...")
+		bm.appendLog(seq, "[androidbuild] Running npx expo prebuild --platform android (CI=1)...")
+		preEnv := append(append([]string{}, env...), "CI=1")
 		preSpec := supervisor.ProcessSpec{
 			ExePath:       cmdExePath(),
-			Args:          []string{"/d", "/s", "/c", "npx.cmd --yes expo prebuild --platform android --non-interactive"},
+			Args:          []string{"/d", "/s", "/c", "npx.cmd --yes expo prebuild --platform android"},
 			Dir:           workspaceDir,
-			Env:           env,
+			Env:           preEnv,
 			PriorityClass: windows.BELOW_NORMAL_PRIORITY_CLASS,
 		}
 		if err := bm.runStepWait(ctx, seq, buildJob, preSpec); err != nil {
@@ -598,7 +668,7 @@ func (bm *BuildManager) runBuild(
 	}
 
 	// 3. Throttled Gradle build phase inside BELOW_NORMAL Job Object (`--max-workers=1 --no-daemon`).
-	bm.setPhase(seq, "building_gradle", fmt.Sprintf("Running throttled Gradle %s (--max-workers=1 --no-daemon · 1.5 GB cap)...", gradleTask))
+	bm.setPhase(seq, "building_gradle", "Building your Android app file (low CPU priority so your PC stays smooth)...")
 	var gradleSpec supervisor.ProcessSpec
 	if overrides != nil && overrides.GradleSpec != nil {
 		gradleSpec = overrides.GradleSpec(workspaceDir, gradleTask, gradleEnv)
@@ -609,7 +679,11 @@ func (bm *BuildManager) runBuild(
 			bm.failBuild(seq, fmt.Sprintf("gradlew.bat not found in %s after prebuild.", androidDir))
 			return
 		}
-		cmdStr := fmt.Sprintf("gradlew.bat %s --max-workers=1 --no-daemon --console=plain", gradleTask)
+		archFlag := "armeabi-v7a,arm64-v8a"
+		if debugBuild {
+			archFlag = "arm64-v8a"
+		}
+		cmdStr := fmt.Sprintf("gradlew.bat %s -PreactNativeArchitectures=%s --max-workers=1 --no-daemon --console=plain", gradleTask, archFlag)
 		gradleSpec = supervisor.ProcessSpec{
 			ExePath:       cmdExePath(),
 			Args:          []string{"/d", "/s", "/c", cmdStr},
@@ -633,7 +707,7 @@ func (bm *BuildManager) runBuild(
 	// 4. Locate built.apk or.aab artifact and copy to clean output folder.
 	foundArtifact, findErr := findBuiltArtifact(workspaceDir, format, debugBuild)
 	if findErr != nil {
-		bm.failBuild(seq, fmt.Sprintf("Gradle succeeded but output.%s artifact was not found: %v", format, findErr))
+		bm.failBuild(seq, fmt.Sprintf("Build finished, but the output .%s file was not found.", format))
 		return
 	}
 
@@ -750,13 +824,23 @@ func (bm *BuildManager) setPhase(seq uint64, phase, note string) {
 	bm.state.Note = note
 }
 
+func (bm *BuildManager) scrubSecretsLocked(line string) string {
+	out := stripANSI(line)
+	for _, sec := range bm.activeSecrets {
+		if sec != "" {
+			out = strings.ReplaceAll(out, sec, ipc.RedactedPlaceholder)
+		}
+	}
+	return ipc.RedactString(out)
+}
+
 func (bm *BuildManager) failBuild(seq uint64, msg string) {
 	bm.mu.Lock()
 	defer bm.mu.Unlock()
 	if bm.buildSeq != seq {
 		return
 	}
-	safe := ipc.RedactString(msg)
+	safe := bm.scrubSecretsLocked(msg)
 	bm.state.Running = false
 	bm.state.PID = 0
 	bm.state.Phase = "failed"
@@ -776,7 +860,7 @@ func (bm *BuildManager) appendLog(seq uint64, line string) {
 }
 
 func (bm *BuildManager) appendLogLocked(line string) {
-	safe := ipc.RedactString(stripANSI(line))
+	safe := bm.scrubSecretsLocked(line)
 	bm.logRing = append(bm.logRing, safe)
 	if len(bm.logRing) > buildLogRingCap {
 		bm.logRing = bm.logRing[len(bm.logRing)-buildLogRingCap:]

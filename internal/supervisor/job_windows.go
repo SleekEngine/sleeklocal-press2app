@@ -200,11 +200,23 @@ func (j *Job) StartProcess(spec ProcessSpec) (*ManagedProcess, error) {
 	if err := windows.CreateProcess(appName, &cmdLineUTF16[0], nil, nil, true, flags, envPtr, dirPtr, &si.StartupInfo, &pi); err != nil {
 		return nil, fmt.Errorf("CreateProcess(%s): %w", spec.ExePath, err)
 	}
-	if err := windows.AssignProcessToJobObject(jobHandle, pi.Process); err != nil {
+	// Hold j.mu across checking j.closed and AssignProcessToJobObject so Job.Close() cannot
+	// race and close/reuse the Windows handle mid-assignment.
+	j.mu.Lock()
+	if j.closed || j.handle == 0 {
+		j.mu.Unlock()
 		_ = windows.TerminateProcess(pi.Process, 1)
 		_ = windows.CloseHandle(pi.Thread)
 		_ = windows.CloseHandle(pi.Process)
-		return nil, err
+		return nil, errors.New("job object is closed")
+	}
+	assignErr := windows.AssignProcessToJobObject(j.handle, pi.Process)
+	j.mu.Unlock()
+	if assignErr != nil {
+		_ = windows.TerminateProcess(pi.Process, 1)
+		_ = windows.CloseHandle(pi.Thread)
+		_ = windows.CloseHandle(pi.Process)
+		return nil, assignErr
 	}
 	if _, err := windows.ResumeThread(pi.Thread); err != nil {
 		_ = windows.TerminateProcess(pi.Process, 1)

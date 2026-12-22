@@ -62,6 +62,24 @@ export interface TapAction {
   target: string;
 }
 
+export interface BlockSpacing {
+  preset?: 'tight' | 'normal' | 'roomy';
+  full_bleed?: boolean;
+  mt?: number;
+  mb?: number;
+  py?: number;
+  px?: number;
+}
+
+export interface BlockVisualStyle {
+  bg_color?: string;
+  text_color?: string;
+  font_preset?: '' | 'clean' | 'editorial' | 'geometric';
+  text_size?: '' | 'sm' | 'md' | 'lg';
+  text_align?: '' | 'left' | 'center';
+  radius?: '' | 'sharp' | 'soft' | 'pill';
+}
+
 export interface Block {
   id: string;
   type: string;
@@ -88,7 +106,126 @@ export interface BottomTab {
   screen_id: string;
   label: string;
   icon: string;
+  action_type?: '' | 'screen' | 'open_drawer' | 'open_url' | string;
+  action_target?: string;
 }
+
+export interface DrawerNavItem {
+  id: string;
+  label: string;
+  icon: string;
+  target: string;
+  section?: 'main' | 'legal' | string;
+}
+
+export interface SplashScreenConfig {
+  bg_style?: 'solid' | 'gradient' | string;
+  bg_hex?: string;
+  gradient_end_hex?: string;
+  logo_mode?: 'auto' | 'monogram' | 'icon' | string;
+  tagline?: string;
+  variant?: 'dark' | 'light' | string;
+  loader?: 'none' | 'spinner' | 'dots' | string;
+}
+
+export interface WelcomeSlide {
+  id: string;
+  icon?: string;
+  title: string;
+  subtitle: string;
+  photo?: string;
+  image_url?: string;
+}
+
+export interface WelcomeSlidesConfig {
+  enabled: boolean;
+  skip_label?: string;
+  cta_label?: string;
+  slides?: WelcomeSlide[];
+}
+
+export interface AuthScreenConfig {
+  header_style?: 'minimal' | 'branded' | 'centered' | string;
+  show_logo?: boolean;
+  headline?: string;
+  subtitle?: string;
+  register_headline?: string;
+  register_subtitle?: string;
+  allow_guest_browse?: boolean;
+}
+
+export interface EmptyStateCopy {
+  headline?: string;
+  message?: string;
+  cta_label?: string;
+}
+
+export interface EmptyStatesConfig {
+  illustration_style?: 'icon_badge' | 'minimal' | 'outlined' | string;
+  cart?: EmptyStateCopy;
+  search?: EmptyStateCopy;
+  orders?: EmptyStateCopy;
+  wishlist?: EmptyStateCopy;
+}
+
+export interface OfflineNotFoundConfig {
+  offline_headline?: string;
+  offline_message?: string;
+  offline_retry_label?: string;
+  not_found_headline?: string;
+  not_found_message?: string;
+  not_found_cta_label?: string;
+}
+
+export type LegalPolicyKey = 'privacy' | 'terms' | 'refunds' | 'shipping' | 'accessibility' | 'imprint';
+
+export interface LegalPolicyItem {
+  enabled?: boolean;
+  mode?: 'wp_sync' | 'native_draft' | string;
+  title?: string;
+  wp_slug?: string;
+  wp_page_id?: number;
+  public_url?: string;
+  body?: string;
+}
+
+export interface LegalPoliciesConfig {
+  company_name?: string;
+  contact_email?: string;
+  grievance_officer_name?: string;
+  grievance_officer_email?: string;
+  privacy?: LegalPolicyItem;
+  terms?: LegalPolicyItem;
+  refunds?: LegalPolicyItem;
+  shipping?: LegalPolicyItem;
+  accessibility?: LegalPolicyItem;
+  imprint?: LegalPolicyItem;
+}
+
+export interface WPLegalPageMatch {
+  policy_key: LegalPolicyKey | string;
+  page_id: number;
+  slug: string;
+  title: string;
+  url: string;
+}
+
+export interface WPLegalDiscoveryResult {
+  site_url: string;
+  total_pages: number;
+  matches: Record<string, WPLegalPageMatch>;
+}
+
+export interface SystemScreensConfig {
+  splash?: SplashScreenConfig;
+  welcome?: WelcomeSlidesConfig;
+  auth?: AuthScreenConfig;
+  empty_states?: EmptyStatesConfig;
+  offline_not_found?: OfflineNotFoundConfig;
+  legal?: LegalPoliciesConfig;
+}
+
+export type SystemScreenId = 'splash' | 'welcome' | 'auth' | 'empty' | 'offline' | 'legal';
 
 export interface ThemeConfig {
   primary_hex: string;
@@ -96,7 +233,24 @@ export interface ThemeConfig {
   mode: 'light' | 'dark' | 'system' | string;
   font_preset: string;
   radius: 'sharp' | 'soft' | 'pill' | string;
-  tab_bar_style?: 'standard' | 'floating_pill' | 'top_line' | string;
+  navigation_mode?: 'tabs' | 'tabs_drawer' | 'drawer_only' | string;
+  tab_bar_style?: 'standard' | 'floating_pill' | 'active_pill' | 'top_line' | 'dot' | 'center_action' | string;
+  tab_bar_surface?: 'auto' | 'dark' | 'brand' | string;
+  tab_bar_labels?: 'always' | 'active_only' | 'icons_only' | string;
+  color_style?: 'solid' | 'gradient' | string;
+  gradient_end_hex?: string;
+  gradient_angle?: number;
+  surface_mood?: 'clean' | 'warm_paper' | 'midnight' | 'tinted' | string;
+  density?: 'compact' | 'balanced' | 'airy' | string;
+  drawer_enabled?: boolean;
+  drawer_header_style?: 'brand' | 'profile' | string;
+  drawer_logo_display?: 'logo_text' | 'logo_only' | 'text_only' | string;
+  drawer_logo_url?: string;
+  drawer_side?: 'left' | 'right' | string;
+  drawer_style?: 'slide_over' | 'floating_card' | 'scale_reveal' | string;
+  drawer_show_categories?: boolean;
+  drawer_show_theme_toggle?: boolean;
+  drawer_items?: DrawerNavItem[];
 }
 
 export interface DataSourceConfig {
@@ -129,6 +283,11 @@ export interface PublishConfig {
   enable_push?: boolean;
   enable_audio?: boolean;
   enable_flash_list?: boolean;
+  enable_gdpr_consent?: boolean;
+  enable_ccpa_opt_out?: boolean;
+  enable_dpdp_notice?: boolean;
+  enable_cross_app_tracking?: boolean;
+  audience_age_rating?: 'general_13' | 'restricted_18' | 'family_kids' | string;
   ios_team_id?: string;
   ios_app_store_url?: string;
   android_sha256_debug?: string;
@@ -159,6 +318,7 @@ export interface AppProject {
   publish: PublishConfig;
   bottom_tabs: BottomTab[];
   screens: Screen[];
+  system_screens?: SystemScreensConfig;
   created_at: string;
   updated_at: string;
 }
@@ -175,6 +335,32 @@ export interface StarterKitMeta {
   screens: number;
   highlights: string[];
   recommended_for: string;
+}
+
+export interface CustomTemplateMeta {
+  slug: string;
+  name: string;
+  description: string;
+  category: string;
+  source_kit?: string;
+  accent_hex: string;
+  dark_hex: string;
+  color_style?: 'solid' | 'gradient' | string;
+  gradient_end_hex?: string;
+  surface_mood?: string;
+  theme_mode: 'light' | 'dark' | 'system' | string;
+  screens: number;
+  blocks: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TemplateExportResult {
+  slug?: string;
+  name?: string;
+  output_path?: string;
+  size_bytes?: number;
+  cancelled?: boolean;
 }
 
 export interface SectionPresetMeta {
@@ -202,6 +388,7 @@ export interface LocalPressSite {
   https_enabled: boolean;
   has_woocommerce: boolean;
   has_bridge_plugin?: boolean;
+  running?: boolean;
   wp_version?: string;
   php_version?: string;
   group?: string;
@@ -243,6 +430,10 @@ export interface DiagnosisResult {
   bridge_version?: string;
   cors_allowed: boolean;
   latency_ms: number;
+  products_count?: number;
+  categories_count?: number;
+  posts_count?: number;
+  media_count?: number;
   checks: DoctorCheck[];
   namespaces: string[];
   discovered_plugins: DiscoveredPlugin[];
@@ -290,6 +481,7 @@ export interface PreviewData {
   products: ProductItem[];
   categories: CategoryItem[];
   posts: PostItem[];
+  media_count?: number;
   notice?: string;
 }
 
@@ -317,11 +509,14 @@ export interface ModularManifest {
 
 export interface ComplianceCheckItem {
   id: string;
-  category: 'apple' | 'play' | 'security' | string;
+  category: 'apple' | 'play' | 'security' | 'legal' | string;
   label: string;
   status: 'pass' | 'warn' | 'fail';
   detail: string;
+  technical_detail?: string;
   fix_hint?: string;
+  screen_id?: string;
+  block_id?: string;
 }
 
 export interface ComplianceReport {
@@ -343,6 +538,12 @@ export interface ComplianceReport {
     enable_push?: boolean;
     enable_audio?: boolean;
     enable_flash_list?: boolean;
+    enable_gdpr_consent?: boolean;
+    enable_ccpa_opt_out?: boolean;
+    enable_dpdp_notice?: boolean;
+    enable_cross_app_tracking?: boolean;
+    effective_att_enabled?: boolean;
+    audience_age_rating?: string;
     is_digital_goods?: boolean;
     has_commerce: boolean;
     has_editorial: boolean;
@@ -567,6 +768,24 @@ export interface CustomIconInfo {
   data_url?: string;
 }
 
+export interface ProjectMediaItem {
+  filename: string;
+  asset_ref: string;
+  size_bytes: number;
+  data_url: string;
+  cancelled?: boolean;
+}
+
+export interface WPMediaItem {
+  id: number;
+  title: string;
+  url: string;
+  thumb_url: string;
+  mime_type: string;
+  width?: number;
+  height?: number;
+}
+
 export interface ScreenshotResult {
   slug: string;
   screen_id: string;
@@ -649,4 +868,59 @@ export interface AndroidBuildState {
   gradle_opts: string;
   started_at?: string;
   finished_at?: string;
+}
+
+export interface CloudAccountStatus {
+  connected: boolean;
+  username?: string;
+  auth_method: 'browser' | 'token' | 'none' | string;
+  node_ready: boolean;
+  eas_available: boolean;
+  has_saved_token: boolean;
+  login_in_progress: boolean;
+  login_url?: string;
+  login_message?: string;
+  login_error?: string;
+  message: string;
+}
+
+export interface CloudLoginStartResult {
+  started: boolean;
+  message: string;
+}
+
+export interface CloudBuildState {
+  active: boolean;
+  slug?: string;
+  platform?: 'android' | 'ios' | string;
+  profile?: 'preview' | 'production' | string;
+  build_id?: string;
+  phase:
+    | 'idle'
+    | 'exporting'
+    | 'linking'
+    | 'uploading'
+    | 'in_queue'
+    | 'in_progress'
+    | 'finished'
+    | 'errored'
+    | 'canceled'
+    | 'needs_signing_setup'
+    | string;
+  build_url?: string;
+  artifact_url?: string;
+  eas_project_id?: string;
+  export_dir?: string;
+  needs_signing_setup: boolean;
+  error_message?: string;
+  note: string;
+  logs: string[];
+  started_at?: string;
+  updated_at?: string;
+}
+
+export interface CloudSigningSetupResult {
+  opened: boolean;
+  export_dir: string;
+  message: string;
 }

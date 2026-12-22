@@ -55,13 +55,29 @@ type PatchOp struct {
 	ScreenIcon  string `json:"screen_icon,omitempty"`
 	ScreenKind  string `json:"screen_kind,omitempty"`
 	// update_theme fields
-	PrimaryHex string `json:"primary_hex,omitempty"`
-	DarkHex    string `json:"dark_hex,omitempty"`
-	ThemeMode  string `json:"theme_mode,omitempty"`
-	FontPreset string `json:"font_preset,omitempty"`
-	Radius     string `json:"radius,omitempty"`
+	PrimaryHex           string `json:"primary_hex,omitempty"`
+	DarkHex              string `json:"dark_hex,omitempty"`
+	ThemeMode            string `json:"theme_mode,omitempty"`
+	FontPreset           string `json:"font_preset,omitempty"`
+	Radius               string `json:"radius,omitempty"`
+	ColorStyle           string `json:"color_style,omitempty"`      // solid | gradient
+	GradientEndHex       string `json:"gradient_end_hex,omitempty"` // #RRGGBB
+	GradientAngle        *int   `json:"gradient_angle,omitempty"`   // 90 | 135 | 180
+	SurfaceMood          string `json:"surface_mood,omitempty"`     // clean | tinted | warm_paper | midnight
+	Density              string `json:"density,omitempty"`          // compact | balanced | airy
+	NavigationMode       string `json:"navigation_mode,omitempty"`  // tabs | tabs_drawer | drawer_only
+	TabBarStyle          string `json:"tab_bar_style,omitempty"`    // standard | floating_pill | active_pill | top_line | dot | center_action
+	TabBarSurface        string `json:"tab_bar_surface,omitempty"`  // auto | dark | brand
+	TabBarLabels         string `json:"tab_bar_labels,omitempty"`   // always | active_only | icons_only
+	DrawerEnabled        *bool  `json:"drawer_enabled,omitempty"`
+	DrawerHeaderStyle    string  `json:"drawer_header_style,omitempty"` // brand | profile
+	DrawerLogoDisplay    string  `json:"drawer_logo_display,omitempty"` // logo_text | logo_only | text_only
+	DrawerLogoURL        *string `json:"drawer_logo_url,omitempty"`     // optional local-asset: or https:// override
+	DrawerSide           string  `json:"drawer_side,omitempty"`         // left | right
+	DrawerStyle          string  `json:"drawer_style,omitempty"`        // slide_over | floating_card | scale_reveal
+	DrawerShowCategories *bool   `json:"drawer_show_categories,omitempty"`
 	// toggle_module fields
-	Module  string `json:"module,omitempty"` // tts, barcode, biometric, haptics, sharing, push, audio, flash_list, reanimated
+	Module  string `json:"module,omitempty"` // tts, barcode, biometric, haptics, sharing, push, audio, flash_list
 	Enabled *bool  `json:"enabled,omitempty"`
 	// apply_preset fields
 	PresetID string `json:"preset_id,omitempty"`
