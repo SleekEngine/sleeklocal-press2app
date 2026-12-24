@@ -34,6 +34,7 @@ type FeatureFlags struct {
 	EnablePush             bool   `json:"enable_push"`
 	EnableAudio            bool   `json:"enable_audio"`
 	EnableFlashList        bool   `json:"enable_flash_list"`
+	EnableClipboard        bool   `json:"enable_clipboard,omitempty"`
 	EnableGradient         bool   `json:"enable_gradient,omitempty"`
 	EnableGDPRConsent      bool   `json:"enable_gdpr_consent,omitempty"`
 	EnableCCPAOptOut       bool   `json:"enable_ccpa_opt_out,omitempty"`
@@ -122,9 +123,22 @@ func ResolveFeatureFlags(proj AppProject) FeatureFlags {
 			switch blk.Type {
 			case "product_grid", "product_detail", "cart_summary", "checkout_handoff", "flash_sale_countdown", "product_carousel":
 				f.HasCommerce = true
+				f.EnableClipboard = true
+			case "loyalty_card":
+				f.EnableClipboard = true
+			case "announcement_bar":
+				if blk.Props != nil {
+					for _, k := range []string{"promo_code", "code", "coupon"} {
+						if s, ok := blk.Props[k].(string); ok && strings.TrimSpace(s) != "" {
+							f.EnableClipboard = true
+							break
+						}
+					}
+				}
 			case "tabbed_feed":
 				if !strings.HasPrefix(strings.ToLower(blk.DataBinding), "wp:") {
 					f.HasCommerce = true
+					f.EnableClipboard = true
 				}
 			case "posts_feed", "post_detail":
 				f.HasEditorial = true
@@ -240,6 +254,12 @@ func ComputeExportManifest(proj AppProject) ModularManifest {
 		deps = append(deps, ModuleEntry{Name: "@shopify/flash-list", Version: "~2.3.2", Reason: "High-FPS recycled list for large WooCommerce catalogs"})
 	} else {
 		omitted = append(omitted, ModuleEntry{Name: "@shopify/flash-list", Version: "~2.3.2", Reason: "FlashList disabled (0 bytes bundled)"})
+	}
+
+	if flags.EnableClipboard {
+		deps = append(deps, ModuleEntry{Name: "expo-clipboard", Version: "~58.0.0", Reason: "One-tap clipboard copy for product SKUs and promo codes (0 OS permissions)"})
+	} else {
+		omitted = append(omitted, ModuleEntry{Name: "expo-clipboard", Version: "~58.0.0", Reason: "No SKU or promo copy features active (0 bytes bundled)"})
 	}
 
 	if flags.EnableGradient {

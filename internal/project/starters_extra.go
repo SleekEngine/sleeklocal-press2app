@@ -23,7 +23,7 @@ func extraStarterKitMetas() []StarterKitMeta {
 			Group:       "Services & Booking",
 			Featured:    true,
 			Tagline:     "Dark obsidian studio with live class timetable, coaches & member passes",
-			AccentHex:   "#10B981",
+			AccentHex:   "#047857",
 			DarkHex:     "#34D399",
 			Screens:     6,
 			Highlights:  []string{"Class Timetable", "Coach Roster", "Member Check-In"},
@@ -88,7 +88,7 @@ func extraStarterKitMetas() []StarterKitMeta {
 			Group:       "Commerce",
 			Featured:    false,
 			Tagline:     "Midnight showroom, filterable fleet inventory, test drives & care plans",
-			AccentHex:   "#DC2626",
+			AccentHex:   "#B91C1C",
 			DarkHex:     "#F87171",
 			Screens:     6,
 			Highlights:  []string{"Fleet Inventory", "Test Drive Slots", "Rental Plans"},
@@ -144,7 +144,7 @@ func applyExtraStarterKit(base *AppProject, name, starterID string) bool {
 		base.Theme.PrimaryHex = "#BE185D"
 		base.Theme.DarkHex = "#FB7185"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#FB7185"
+		base.Theme.GradientEndHex = "#E11D48"
 		base.Theme.GradientAngle = 135
 		base.Theme.SurfaceMood = "warm_paper"
 		base.Theme.FontPreset = "Editorial Serif"
@@ -161,10 +161,10 @@ func applyExtraStarterKit(base *AppProject, name, starterID string) bool {
 		return true
 
 	case "fitness-gym-club":
-		base.Theme.PrimaryHex = "#10B981"
+		base.Theme.PrimaryHex = "#047857"
 		base.Theme.DarkHex = "#34D399"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#06B6D4"
+		base.Theme.GradientEndHex = "#0E7490"
 		base.Theme.GradientAngle = 135
 		base.Theme.Mode = "dark"
 		base.Theme.SurfaceMood = "midnight"
@@ -184,7 +184,7 @@ func applyExtraStarterKit(base *AppProject, name, starterID string) bool {
 		base.Theme.PrimaryHex = "#4F46E5"
 		base.Theme.DarkHex = "#A78BFA"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#9333EA"
+		base.Theme.GradientEndHex = "#7C3AED"
 		base.Theme.GradientAngle = 135
 		base.Theme.SurfaceMood = "clean"
 		base.Theme.FontPreset = "Inter Clean"
@@ -203,7 +203,7 @@ func applyExtraStarterKit(base *AppProject, name, starterID string) bool {
 		base.Theme.PrimaryHex = "#0F766E"
 		base.Theme.DarkHex = "#2DD4BF"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#0284C7"
+		base.Theme.GradientEndHex = "#0369A1"
 		base.Theme.GradientAngle = 135
 		base.Theme.SurfaceMood = "warm_paper"
 		base.Theme.FontPreset = "Editorial Serif"
@@ -241,7 +241,7 @@ func applyExtraStarterKit(base *AppProject, name, starterID string) bool {
 		base.Theme.PrimaryHex = "#B45309"
 		base.Theme.DarkHex = "#F59E0B"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#059669"
+		base.Theme.GradientEndHex = "#047857"
 		base.Theme.GradientAngle = 135
 		base.Theme.SurfaceMood = "warm_paper"
 		base.Theme.FontPreset = "Editorial Serif"
@@ -257,10 +257,10 @@ func applyExtraStarterKit(base *AppProject, name, starterID string) bool {
 		return true
 
 	case "auto-motors":
-		base.Theme.PrimaryHex = "#DC2626"
+		base.Theme.PrimaryHex = "#B91C1C"
 		base.Theme.DarkHex = "#F87171"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#1E293B"
+		base.Theme.GradientEndHex = "#991B1B"
 		base.Theme.GradientAngle = 135
 		base.Theme.Mode = "dark"
 		base.Theme.SurfaceMood = "midnight"
@@ -280,7 +280,7 @@ func applyExtraStarterKit(base *AppProject, name, starterID string) bool {
 		base.Theme.PrimaryHex = "#6D28D9"
 		base.Theme.DarkHex = "#A78BFA"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#0F172A"
+		base.Theme.GradientEndHex = "#4338CA"
 		base.Theme.GradientAngle = 135
 		base.Theme.SurfaceMood = "clean"
 		base.Theme.FontPreset = "Inter Clean"
@@ -300,7 +300,7 @@ func applyExtraStarterKit(base *AppProject, name, starterID string) bool {
 		base.Theme.PrimaryHex = "#1D4ED8"
 		base.Theme.DarkHex = "#60A5FA"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#0284C7"
+		base.Theme.GradientEndHex = "#0369A1"
 		base.Theme.GradientAngle = 135
 		base.Theme.SurfaceMood = "tinted"
 		base.Theme.FontPreset = "Inter Clean"
@@ -324,7 +324,7 @@ func applyExtraStarterKit(base *AppProject, name, starterID string) bool {
 		base.Theme.PrimaryHex = "#0E7490"
 		base.Theme.DarkHex = "#38BDF8"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#0284C7"
+		base.Theme.GradientEndHex = "#0369A1"
 		base.Theme.GradientAngle = 135
 		base.Theme.SurfaceMood = "clean"
 		base.Theme.FontPreset = "Geometric Sans"
@@ -386,6 +386,9 @@ func salonSpaScreens(appName string) []Screen {
 						{"name": "Sora Takahashi", "role": "Lead Esthetician", "meta": "4.9★ · 9 yrs", "initials": "ST"},
 					},
 				}},
+				{ID: "blk-sal-ba", Type: "before_after", Title: "Signature Glow & Balayage Results", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
+					"before_label": "Before", "after_label": "After", "before_photo": "editorial", "after_photo": "salon", "caption": "Drag slider to compare botanical gloss & sculpting radiance transformation.",
+				}},
 				{ID: "blk-sal-hero", Type: "hero_slider", Title: "Unhurried Botanical Self-Care", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"hero_style": "card", "badge": "SPRING RITUALS", "subtitle": "Reserve facials, signature cuts, and restorative spa suites in seconds.", "cta_label": "Reserve Appointment", "photo": "salon"}},
 				{ID: "blk-sal-rev", Type: "reviews_carousel", Title: "Guest Reflections", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"reviews": []map[string]any{
 					{"author": "Naomi B.", "rating": 5, "text": "The Rose Quartz facial left my skin glowing for a full week.", "verified": false},
@@ -393,7 +396,7 @@ func salonSpaScreens(appName string) []Screen {
 					{"author": "Tessa R.", "rating": 5, "text": "Love tracking my spa stamps right inside the app.", "verified": false},
 				}}},
 				{ID: "blk-sal-loy", Type: "loyalty_card", Title: "Glow Club Rewards", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
-					"program_name": "Rose Glow Stamp Card", "tier": "ROSE MEMBER", "points_label": "6 / 8 Visits", "stamps_filled": 6, "stamps_total": 8, "reward_label": "2 more visits for a complimentary Silk Blowout", "code": "GLOW15",
+					"program_name": appName + " Stamp Card", "tier": "ROSE MEMBER", "points_label": "6 / 8 Visits", "stamps_filled": 6, "stamps_total": 8, "reward_label": "2 more visits for a complimentary Silk Blowout", "code": "GLOW15",
 				}},
 				{ID: "blk-sal-loc", Type: "location_hours", Title: "Sanctuary Location & Hours", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
 					"status_label": "Open Now", "is_open": true, "address": "118 Rosewater Lane, Suite B, Santa Barbara, CA", "phone": "+1 (805) 555-0148", "map_query": "118 Rosewater Lane Santa Barbara CA",
@@ -402,16 +405,20 @@ func salonSpaScreens(appName string) []Screen {
 			},
 		},
 		{
-			ID: "treatments", Title: "Treatments", Icon: "layers", Kind: "tab",
+			ID: "treatments", Title: "Menu", Icon: "layers", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-sal-t-hdr", Type: "header", Title: "Treatment Menu", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"subtitle": "Hair, facials, nails & body care", "right_badge": "Book"}},
 				{ID: "blk-sal-t-cats", Type: "category_strip", Title: "Categories", DataBinding: "wp:categories", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}},
-				{ID: "blk-sal-t-cards", Type: "feature_cards", Title: "Full Service List", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"items": []map[string]string{
-					{"title": "Sculpting Botanical Facial", "meta": "$125 · 60 min", "desc": "Lymphatic massage, gentle enzyme polish & hydrating rose mask."},
-					{"title": "Lived-In Balayage & Gloss", "meta": "$195 · 120 min", "desc": "Hand-painted dimensional color with bond-repair treatment."},
-					{"title": "Japanese Builder Gel Manicure", "meta": "$68 · 50 min", "desc": "Detailed cuticle care, sheer tint & botanical hand oil."},
-					{"title": "Warm Basalt Stone Massage", "meta": "$135 · 60 min", "desc": "Deep tension release with organic lavender & cedar oils."},
-				}}},
+				{ID: "blk-sal-t-menu", Type: "menu_list", Title: "Signature Treatments", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{
+					"show_photos":   true,
+					"button_action": "book",
+					"items": []map[string]string{
+						{"title": "Sculpting Botanical Facial", "price": "$125", "tag": "60 min", "desc": "Lymphatic massage, enzyme polish & hydrating rose mask.", "photo": "salon"},
+						{"title": "Lived-In Balayage & Gloss", "price": "$195", "tag": "90 min", "desc": "Hand-painted dimensional color with bond-repair ritual.", "photo": "fashionTrench"},
+						{"title": "Japanese Builder Gel Manicure", "price": "$68", "tag": "45 min", "desc": "Detailed cuticle therapy, sheer tint & botanical hand oil.", "photo": "editorial"},
+						{"title": "Warm Basalt Stone Massage", "price": "$135", "tag": "60 min", "desc": "Deep tension release with organic lavender & cedar oils.", "photo": "fashionKnit"},
+					},
+				}},
 				{ID: "blk-sal-t-cta", Type: "cta_banner", Title: "Not Sure Which Ritual Fits?", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"subtitle": "Add a free 10-minute skin & hair consultation to any booking.", "cta_label": "Pick a Time"}},
 			},
 		},
@@ -422,10 +429,19 @@ func salonSpaScreens(appName string) []Screen {
 				{ID: "blk-sal-b-slots", Type: "booking_slots", Title: "Choose Day & Time", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "submit_form", Target: "salon_booking"}, Props: map[string]any{
 					"subtitle": "Select your slot and we will hold your treatment suite", "service_label": "Salon & Spa", "dates": []string{"Today", "Tomorrow", "Thu 14", "Fri 15", "Sat 16"}, "slots": []string{"9:30 AM", "11:00 AM", "1:00 PM", "2:45 PM", "4:30 PM", "6:00 PM"}, "button_label": "Confirm Appointment",
 				}},
+				{ID: "blk-sal-b-trust", Type: "trust_strip", Title: "Sanctuary Care Promise", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
+					{"icon": "clock", "label": "Free 24h Reschedule", "sub": "Zero penalty"},
+					{"icon": "star", "label": "Master Stylists", "sub": "4.9★ rated"},
+					{"icon": "shield", "label": "100% Botanical", "sub": "Cruelty-free"},
+				}}},
 				{ID: "blk-sal-b-loc", Type: "location_hours", Title: "Sanctuary Directions", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
 					"status_label": "Open Now", "is_open": true, "address": "118 Rosewater Lane, Suite B, Santa Barbara, CA", "phone": "+1 (805) 555-0148",
 					"hours": []map[string]string{{"day": "Tue – Fri", "time": "9:00 AM – 7:30 PM"}, {"day": "Sat – Sun", "time": "9:30 AM – 6:00 PM"}},
 				}},
+				{ID: "blk-sal-b-faq", Type: "faq_accordion", Title: "Before Your Visit", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
+					{"q": "How early should I arrive?", "a": "Arrive 10 minutes early to enjoy our complimentary herbal tea lounge."},
+					{"q": "Can I request a specific specialist?", "a": "Yes — note your preferred stylist or esthetician in the booking request."},
+				}}},
 			},
 		},
 		{
@@ -451,7 +467,7 @@ func salonSpaScreens(appName string) []Screen {
 			ID: "profile", Title: "Account", Icon: "user", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-sal-prof", Type: "profile_card", Title: "Guest Profile", DataBinding: "wp:account", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"show_offline_saved": true, "show_delete_account": true}},
-				{ID: "blk-sal-p-loy", Type: "loyalty_card", Title: "My Glow Stamps", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"program_name": "Rose Glow Stamp Card", "tier": "ROSE MEMBER", "points_label": "6 / 8 Visits", "stamps_filled": 6, "stamps_total": 8, "code": "GLOW15"}},
+				{ID: "blk-sal-p-loy", Type: "loyalty_card", Title: "My Glow Stamps", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"program_name": appName + " Stamp Card", "tier": "ROSE MEMBER", "points_label": "6 / 8 Visits", "stamps_filled": 6, "stamps_total": 8, "code": "GLOW15"}},
 				{ID: "blk-sal-p-leg", Type: "legal_links", Title: "Legal & Privacy", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
 			},
 		},
@@ -465,6 +481,8 @@ func salonSpaScreens(appName string) []Screen {
 }
 
 func fitnessGymScreens(appName string) []Screen {
+	passCode := makeInitials(appName) + "-8842"
+	checkInName := appName + " Check-In"
 	return []Screen{
 		{
 			ID: "home", Title: "Home", Icon: "home", Kind: "tab",
@@ -504,7 +522,7 @@ func fitnessGymScreens(appName string) []Screen {
 					},
 				}},
 				{ID: "blk-fit-loy", Type: "loyalty_card", Title: "Member Check-In Pass", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
-					"program_name": "Volt Club Check-In", "tier": "UNLIMITED MEMBER", "points_label": "14-Day Streak", "stamps_filled": 7, "stamps_total": 10, "reward_label": "3 more check-ins unlock a free recovery shake", "code": "VOLT-8842",
+					"program_name": checkInName, "tier": "UNLIMITED MEMBER", "points_label": "14-Day Streak", "stamps_filled": 7, "stamps_total": 10, "reward_label": "3 more check-ins unlock a free recovery shake", "code": passCode,
 				}},
 				{ID: "blk-fit-faq", Type: "faq_accordion", Title: "Studio FAQ", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
 					{"q": "Do I need to bring a yoga mat?", "a": "Complimentary Manduka mats, towels, and filtered water are provided."},
@@ -529,7 +547,7 @@ func fitnessGymScreens(appName string) []Screen {
 			},
 		},
 		{
-			ID: "trainers", Title: "Trainers", Icon: "compass", Kind: "tab",
+			ID: "trainers", Title: "Coaches", Icon: "compass", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-fit-tr-hdr", Type: "header", Title: "Our Coaches", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Certified strength & movement specialists"}},
 				{ID: "blk-fit-tr-grid", Type: "team_grid", Title: "Coaching Roster", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "classes"}, Props: map[string]any{
@@ -545,7 +563,7 @@ func fitnessGymScreens(appName string) []Screen {
 			},
 		},
 		{
-			ID: "plans", Title: "Plans", Icon: "star", Kind: "tab",
+			ID: "plans", Title: "Join", Icon: "star", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-fit-pl-hdr", Type: "header", Title: "Memberships", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Flexible passes & studio packs"}},
 				{ID: "blk-fit-pl-tiers", Type: "pricing_tiers", Title: "Choose Your Pass", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "classes"}, Props: map[string]any{
@@ -564,7 +582,7 @@ func fitnessGymScreens(appName string) []Screen {
 			ID: "profile", Title: "Member", Icon: "user", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-fit-prof", Type: "profile_card", Title: "Member Hub", DataBinding: "wp:account", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"show_offline_saved": true, "show_delete_account": true}},
-				{ID: "blk-fit-p-loy", Type: "loyalty_card", Title: "Digital Check-In Pass", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"program_name": "Volt Club Check-In", "tier": "UNLIMITED MEMBER", "points_label": "14-Day Streak", "stamps_filled": 7, "stamps_total": 10, "code": "VOLT-8842"}},
+				{ID: "blk-fit-p-loy", Type: "loyalty_card", Title: "Digital Check-In Pass", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"program_name": checkInName, "tier": "UNLIMITED MEMBER", "points_label": "14-Day Streak", "stamps_filled": 7, "stamps_total": 10, "code": passCode}},
 				{ID: "blk-fit-p-leg", Type: "legal_links", Title: "Waivers & Privacy", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
 			},
 		},
@@ -758,8 +776,19 @@ func travelHotelScreens(appName string) []Screen {
 		{
 			ID: "experiences", Title: "Experiences", Icon: "star", Kind: "tab",
 			Blocks: []Block{
-				{ID: "blk-trv-e-hdr", Type: "header", Title: "Curated Experiences", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Boat charters, vineyards & hidden beaches"}},
+				{ID: "blk-trv-e-hdr", Type: "header", Title: "Curated Experiences", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_screen", Target: "inquire"}, Props: map[string]any{"subtitle": "Boat charters, vineyards & hidden beaches", "right_badge": "Book"}},
+				{ID: "blk-trv-e-gal", Type: "image_gallery", Title: "Coastal Photo Journal", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
+					"layout": "grid_2",
+					"aspect": "wide",
+					"items": []map[string]string{
+						{"photo": "travel", "caption": "Positano Sea Terrace"},
+						{"photo": "restaurantBowl", "caption": "Cliffside Harvest Kitchen"},
+						{"photo": "salon", "caption": "Saltwater Thermal Grotto"},
+						{"photo": "realestate", "caption": "Lemon Grove Courtyard"},
+					},
+				}},
 				{ID: "blk-trv-e-feed", Type: "posts_feed", Title: "Island & Coastal Guides", DataBinding: "wp:latest_posts", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}},
+				{ID: "blk-trv-e-cta", Type: "cta_banner", Title: "Plan a Private Excursion", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_screen", Target: "inquire"}, Props: map[string]any{"subtitle": "Our concierge arranges wooden boat charters and vineyard transfers.", "cta_label": "Message Concierge"}},
 			},
 		},
 		{
@@ -774,6 +803,7 @@ func travelHotelScreens(appName string) []Screen {
 			ID: "profile", Title: "Trips", Icon: "user", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-trv-prof", Type: "profile_card", Title: "My Stays & Saved Guides", DataBinding: "wp:account", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"show_offline_saved": true, "show_delete_account": true}},
+				{ID: "blk-trv-p-loy", Type: "loyalty_card", Title: "Returning Guest Perks", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"program_name": appName + " Guest Club", "tier": "DIRECT GUEST", "points_label": "2 Stays", "stamps_filled": 2, "stamps_total": 5, "reward_label": "Direct bookings include sunset breakfast & 2 PM checkout", "code": "COASTAL10"}},
 				{ID: "blk-trv-leg", Type: "legal_links", Title: "Guest Policies & Privacy", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
 			},
 		},
@@ -813,17 +843,17 @@ func communityClubScreens(appName string) []Screen {
 					},
 				}},
 				{ID: "blk-com-loy", Type: "loyalty_card", Title: "Digital Member Card", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "perks"}, Props: map[string]any{
-					"program_name": "Commons Club Pass", "tier": "FOUNDING MEMBER", "points_label": "Active 2026", "stamps_filled": 5, "stamps_total": 8, "reward_label": "Show at partner cafes & club doors", "code": "CLUB-2026",
+					"program_name": appName + " Pass", "tier": "FOUNDING MEMBER", "points_label": "Active 2026", "stamps_filled": 5, "stamps_total": 8, "reward_label": "Show at partner cafes & club doors", "code": makeInitials(appName) + "-2026",
 				}},
 				{ID: "blk-com-hero", Type: "hero_slider", Title: "Where Independent Makers Connect", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "groups"}, Props: map[string]any{"hero_style": "card", "badge": "MEMBER COLLECTIVE", "subtitle": "Thoughtful discussions, local chapter meetups, and member-only studio perks.", "cta_label": "Browse Discussions", "photo": "community"}},
-				{ID: "blk-com-amb", Type: "team_grid", Title: "Chapter Ambassadors", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
+				{ID: "blk-com-amb", Type: "team_grid", Title: "Chapter Ambassadors", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "groups"}, Props: map[string]any{
 					"layout": "grid",
 					"members": []map[string]any{
 						{"name": "Maya Lin", "role": "Design Chapter Host", "meta": "San Francisco", "initials": "ML"},
 						{"name": "Omar Farooq", "role": "Founders Circle", "meta": "London", "initials": "OF"},
 					},
 				}},
-				{ID: "blk-com-leg", Type: "legal_links", Title: "Community Guidelines & Safety", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Respectful participation, content reporting, and privacy controls"}},
+				{ID: "blk-com-news", Type: "newsletter_card", Title: "Weekly Community Digest", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "submit_form", Target: "newsletter"}, Props: map[string]any{"incentive": "Get top member discussions, open chapter meetups & perks every Monday.", "button_label": "Join Digest"}},
 			},
 		},
 		{
@@ -855,7 +885,7 @@ func communityClubScreens(appName string) []Screen {
 			ID: "perks", Title: "Perks", Icon: "star", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-com-pk-hdr", Type: "header", Title: "Member Perks", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Show your digital card at partner spots"}},
-				{ID: "blk-com-pk-loy", Type: "loyalty_card", Title: "Digital Pass", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"program_name": "Commons Club Pass", "tier": "FOUNDING MEMBER", "points_label": "Active 2026", "stamps_filled": 5, "stamps_total": 8, "code": "CLUB-2026"}},
+				{ID: "blk-com-pk-loy", Type: "loyalty_card", Title: "Digital Pass", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"program_name": appName + " Pass", "tier": "FOUNDING MEMBER", "points_label": "Active 2026", "stamps_filled": 5, "stamps_total": 8, "code": makeInitials(appName) + "-2026"}},
 				{ID: "blk-com-pk-tiers", Type: "pricing_tiers", Title: "Membership Tiers", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "profile"}, Props: map[string]any{
 					"tiers": []map[string]any{
 						{"name": "Digital Member", "price": "$19", "cycle": "/month", "badge": "ONLINE", "featured": false, "features": []string{"Full feed & topic circles", "Online AMAs & archive"}, "cta_label": "Join Digital"},
@@ -868,6 +898,7 @@ func communityClubScreens(appName string) []Screen {
 			ID: "profile", Title: "Profile", Icon: "user", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-com-prof", Type: "profile_card", Title: "Member Profile", DataBinding: "wp:account", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"show_offline_saved": true, "show_delete_account": true}},
+				{ID: "blk-com-p-news", Type: "newsletter_card", Title: "Chapter & Meetup Alerts", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "submit_form", Target: "newsletter"}, Props: map[string]any{"incentive": "Stay in the loop on local mixers and weekly demos.", "button_label": "Subscribe"}},
 				{ID: "blk-com-p-leg", Type: "legal_links", Title: "Guidelines & Privacy", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
 			},
 		},
@@ -961,12 +992,18 @@ func nonprofitCharityScreens(appName string) []Screen {
 			Blocks: []Block{
 				{ID: "blk-np-st-hdr", Type: "header", Title: "Field Stories", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Voices from our community"}},
 				{ID: "blk-np-st-feed", Type: "posts_feed", Title: "Latest Updates", DataBinding: "wp:latest_posts", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}},
+				{ID: "blk-np-st-news", Type: "newsletter_card", Title: "Monthly Field Report", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "submit_form", Target: "newsletter"}, Props: map[string]any{"incentive": "Receive transparent meal counts, garden photos & volunteer openings.", "button_label": "Subscribe"}},
 			},
 		},
 		{
 			ID: "profile", Title: "About", Icon: "user", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-np-prof", Type: "profile_card", Title: "Supporter Account", DataBinding: "wp:account", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"show_offline_saved": true, "show_delete_account": true}},
+				{ID: "blk-np-p-trust", Type: "trust_strip", Title: "Verified Impact", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
+					{"icon": "shield", "label": "501(c)(3) Verified", "sub": "Audited"},
+					{"icon": "star", "label": "94% Direct", "sub": "To programs"},
+					{"icon": "clock", "label": "Open Reports", "sub": "Published"},
+				}}},
 				{ID: "blk-np-leg", Type: "legal_links", Title: "Governance & Privacy", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
 			},
 		},
@@ -986,12 +1023,13 @@ func autoMotorsScreens(appName string) []Screen {
 			Blocks: []Block{
 				{ID: "blk-aut-hdr", Type: "header", Title: appName, DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"header_style": "search", "subtitle": "Performance & EV Showroom", "right_badge": "Drive", "search_placeholder": "Search model, year, EV, AWD..."}},
 				{ID: "blk-aut-cats", Type: "category_strip", Title: "Body Styles", DataBinding: "woo:categories", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "inventory"}},
-				{ID: "blk-aut-listings", Type: "listing_cards", Title: "Certified Showroom Fleet", DataBinding: "woo:featured", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{
+				{ID: "blk-aut-listings", Type: "listing_cards", Title: "Certified Showroom Fleet", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{
 					"subtitle": "160-point inspected electric & performance vehicles",
 					"layout":   "stack",
 					"items": []map[string]any{
 						{"title": "2026 Apex GT-E Coupe", "price": "$64,900", "badge": "ELECTRIC", "location": "Bellevue Flagship · Ready for Delivery", "specs": []string{"410 mi Range", "Dual AWD", "2.9s 0-60"}, "photo": "auto"},
-						{"title": "Vanguard Touring AWD", "price": "$149/day", "badge": "RENTAL", "location": "Concierge Drop-Off · Unlimited Prep", "specs": []string{"Hybrid AWD", "7 Seats", "Panoramic"}, "photo": "auto"},
+						{"title": "2026 Vanguard Touring SUV", "price": "$52,400", "badge": "AWD SUV", "location": "Certified Fleet · 7-Seat Cabin", "specs": []string{"Hybrid AWD", "7 Seats", "Air Ride"}, "photo": "autoSuv"},
+						{"title": "2025 Solis Sport Sedan", "price": "$43,800", "badge": "LOW MILES", "location": "Perforated Leather Cockpit · 8,200 mi", "specs": []string{"Panoramic", "5-Yr Warranty", "AWD"}, "photo": "autoInterior"},
 					},
 				}},
 				{ID: "blk-aut-stats", Type: "stats_counter", Title: "Certified Showroom Standards", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
@@ -1002,11 +1040,11 @@ func autoMotorsScreens(appName string) []Screen {
 				{ID: "blk-aut-bento", Type: "bento_grid", Title: "Featured Collections", DataBinding: "woo:featured", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "inventory"}, Props: map[string]any{
 					"primary_tile": map[string]any{"badge": "ELECTRIC", "title": "2026 Apex GT-E Coupe", "meta": "$64,900 · 410 mi", "photo": "auto"},
 					"secondary_tiles": []map[string]any{
-						{"badge": "SUV", "title": "Vanguard AWD", "meta": "$52,400", "photo": "auto"},
-						{"badge": "RENTAL", "title": "Weekend Pass", "meta": "$149/day", "photo": "travel"},
+						{"badge": "SUV", "title": "Vanguard AWD", "meta": "$52,400", "photo": "autoSuv"},
+						{"badge": "COCKPIT", "title": "Solis Interior", "meta": "$43,800", "photo": "autoInterior"},
 					},
 				}},
-				{ID: "blk-aut-grid", Type: "product_grid", Title: "Available Vehicles", DataBinding: "woo:featured", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"columns": 2, "limit": 4, "show_quick_add": false}},
+				{ID: "blk-aut-grid", Type: "product_grid", Title: "Available Vehicles", DataBinding: "woo:featured", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"columns": 2, "limit": 4, "show_quick_add": false}},
 				{ID: "blk-aut-book", Type: "booking_slots", Title: "Book Test Drive or Service Bay", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "submit_form", Target: "test_drive"}, Props: map[string]any{
 					"subtitle": "VIP test drives at our showroom or delivered to your office", "service_label": "Test Drive", "dates": []string{"Today", "Tomorrow", "Thu 14", "Fri 15", "Sat 16"}, "slots": []string{"10:00 AM", "11:30 AM", "2:00 PM", "4:00 PM", "5:30 PM"}, "button_label": "Reserve Drive",
 				}},
@@ -1027,16 +1065,16 @@ func autoMotorsScreens(appName string) []Screen {
 			},
 		},
 		{
-			ID: "inventory", Title: "Inventory", Icon: "shopping-bag", Kind: "tab",
+			ID: "inventory", Title: "Fleet", Icon: "shopping-bag", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-aut-i-hdr", Type: "header", Title: "Showroom Inventory", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"subtitle": "Filter by body style or powertrain", "right_badge": "Drive"}},
-				{ID: "blk-aut-i-srch", Type: "search_bar", Title: "Search model, year, EV, AWD...", DataBinding: "woo:search", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"recent_searches": []string{"Apex GT-E", "SUV", "AWD"}}},
+				{ID: "blk-aut-i-srch", Type: "search_bar", Title: "Search model, year, EV, AWD...", DataBinding: "woo:search", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"recent_searches": []string{"Apex GT-E", "SUV", "AWD"}}},
 				{ID: "blk-aut-i-cats", Type: "category_strip", Title: "Body Types", DataBinding: "woo:categories", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}},
-				{ID: "blk-aut-i-grid", Type: "product_grid", Title: "All Vehicles", DataBinding: "woo:all", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"columns": 2, "limit": 6, "show_quick_add": false}},
+				{ID: "blk-aut-i-grid", Type: "product_grid", Title: "All Vehicles", DataBinding: "woo:all", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"columns": 2, "limit": 6, "show_quick_add": false}},
 			},
 		},
 		{
-			ID: "book", Title: "Book Drive", Icon: "calendar", Kind: "tab",
+			ID: "book", Title: "Drive", Icon: "calendar", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-aut-b-hdr", Type: "header", Title: "Schedule Test Drive", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Showroom or home delivery test drive"}},
 				{ID: "blk-aut-b-slots", Type: "booking_slots", Title: "Pick Your Slot", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "submit_form", Target: "test_drive"}, Props: map[string]any{"dates": []string{"Today", "Tomorrow", "Thu 14", "Fri 15", "Sat 16"}, "slots": []string{"10:00 AM", "11:30 AM", "2:00 PM", "4:00 PM"}, "button_label": "Confirm Test Drive"}},
@@ -1047,7 +1085,7 @@ func autoMotorsScreens(appName string) []Screen {
 			},
 		},
 		{
-			ID: "finance", Title: "Finance", Icon: "layers", Kind: "tab",
+			ID: "finance", Title: "Plans", Icon: "layers", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-aut-f-hdr", Type: "header", Title: "Finance & Rental Plans", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Clear monthly options & trade-in"}},
 				{ID: "blk-aut-f-tiers", Type: "pricing_tiers", Title: "Flexible Ownership & Rental", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{
@@ -1056,6 +1094,9 @@ func autoMotorsScreens(appName string) []Screen {
 						{"name": "All-Inclusive Lease", "price": "$649", "cycle": "/month", "badge": "0% INTRO", "featured": true, "features": []string{"36-month warranty coverage", "Scheduled maintenance included"}, "cta_label": "Pre-Qualify"},
 					},
 				}},
+				{ID: "blk-aut-f-ba", Type: "before_after", Title: "Ceramic Detailing Showcase", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
+					"before_label": "Standard", "after_label": "Ceramic Pro", "before_photo": "auto", "after_photo": "autoSuv", "caption": "Complimentary 5-year ceramic paint protection on certified deliveries.",
+				}},
 				{ID: "blk-aut-f-form", Type: "contact_form", Title: "Trade-In Estimate", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "submit_form", Target: "trade_in"}, Props: map[string]any{"button_label": "Get Trade-In Value", "fields": []string{"Name", "Email", "Year / Make / Mileage"}}},
 			},
 		},
@@ -1063,6 +1104,11 @@ func autoMotorsScreens(appName string) []Screen {
 			ID: "profile", Title: "Saved", Icon: "user", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-aut-prof", Type: "profile_card", Title: "Garage & Saved Vehicles", DataBinding: "wp:account", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"show_offline_saved": true, "show_delete_account": true}},
+				{ID: "blk-aut-p-loy", Type: "loyalty_card", Title: "Drivers Club Pass", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"program_name": appName + " Drivers Club", "tier": "VIP DRIVER", "points_label": "Complimentary Detailing", "stamps_filled": 3, "stamps_total": 5, "code": makeInitials(appName) + "-VIP"}},
+				{ID: "blk-aut-p-faq", Type: "faq_accordion", Title: "Test Drive & Warranty FAQ", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
+					{"q": "Can I book a home-delivery test drive?", "a": "Yes — select any arrival window on the Drive tab and our concierge brings the vehicle to you."},
+					{"q": "What does the 5-year warranty cover?", "a": "Every certified EV and AWD vehicle includes full powertrain and battery coverage."},
+				}}},
 				{ID: "blk-aut-leg", Type: "legal_links", Title: "Dealer Disclosures & Privacy", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
 			},
 		},
@@ -1119,7 +1165,7 @@ func agencyPortfolioScreens(appName string) []Screen {
 				}},
 				{ID: "blk-ag-rev", Type: "reviews_carousel", Title: "Client Perspectives", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"reviews": []map[string]any{
 					{"author": "Jonas K., CTO", "rating": 5, "text": "Shipped our mobile core in 5 weeks — cleaner than teams triple the size.", "verified": false},
-					{"author": "Claire D., VP", "rating": 5, "text": "Rare studio that obsesses equally over typography and RAM budgets.", "verified": false},
+					{"author": "Claire D., VP", "rating": 5, "text": "Rare studio that obsesses equally over visual craft and launch speed.", "verified": false},
 				}}},
 				{ID: "blk-ag-book", Type: "booking_slots", Title: "Book a 20-Min Discovery Call", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "submit_form", Target: "discovery_call"}, Props: map[string]any{
 					"subtitle": "Meet directly with Soren & Riya", "service_label": "Intro Call", "dates": []string{"Tomorrow", "Thu 14", "Fri 15", "Mon 18"}, "slots": []string{"9:00 AM", "11:00 AM", "2:00 PM", "4:00 PM"}, "button_label": "Book Call",
@@ -1134,6 +1180,16 @@ func agencyPortfolioScreens(appName string) []Screen {
 			ID: "services", Title: "Services", Icon: "layers", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-ag-s-hdr", Type: "header", Title: "Capabilities", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "contact"}, Props: map[string]any{"subtitle": "End-to-end design & engineering", "right_badge": "Book"}},
+				{ID: "blk-ag-s-gal", Type: "image_gallery", Title: "Selected Visual Craft", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
+					"layout": "grid_2",
+					"aspect": "wide",
+					"items": []map[string]string{
+						{"photo": "agency", "caption": "NordBank Mobile Core"},
+						{"photo": "heroDesk", "caption": "VeloCloud Design System"},
+						{"photo": "fashionTrench", "caption": "Atelier Commerce Redesign"},
+						{"photo": "editorial", "caption": "Editorial Typography Kit"},
+					},
+				}},
 				{ID: "blk-ag-s-tiers", Type: "pricing_tiers", Title: "Packages & Retainers", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "contact"}, Props: map[string]any{
 					"tiers": []map[string]any{
 						{"name": "2-Week Product Sprint", "price": "$6,500", "cycle": "/ sprint", "badge": "FIXED SCOPE", "featured": false, "features": []string{"Interactive prototype & UI kit", "Engineering handoff specs"}, "cta_label": "Start Sprint"},
@@ -1248,24 +1304,33 @@ func electronicsMegastoreScreens(appName string) []Screen {
 		{
 			ID: "shop", Title: "Deals", Icon: "tag", Kind: "tab",
 			Blocks: []Block{
-				{ID: "blk-el-s-hdr", Type: "header", Title: "All Tech & Deals", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"subtitle": "Live WooCommerce inventory", "right_badge": "Cart"}},
+				{ID: "blk-el-s-hdr", Type: "header", Title: "All Tech & Deals", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"subtitle": "Featured tech catalog & express dispatch", "right_badge": "Cart"}},
 				{ID: "blk-el-s-cats", Type: "category_strip", Title: "Departments", DataBinding: "woo:categories", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}},
-				{ID: "blk-el-s-grid", Type: "product_grid", Title: "Featured Hardware", DataBinding: "woo:all", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"columns": 2, "limit": 12, "show_quick_add": true}},
+				{ID: "blk-el-s-grid", Type: "product_grid", Title: "Featured Hardware", DataBinding: "woo:all", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"columns": 2, "limit": 8, "show_quick_add": true}},
 			},
 		},
 		{
 			ID: "search", Title: "Search", Icon: "search", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-el-q-hdr", Type: "header", Title: "Search Catalog", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Models, SKUs, brands & accessories"}},
-				{ID: "blk-el-q-bar", Type: "search_bar", Title: "Search Electronics", DataBinding: "woo:search", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"placeholder": "Search ANC headphones, 75% keyboard...", "recent_searches": []string{"ANC Headphones", "Smartwatch", "Mechanical Keyboard", "USB-C Hub"}}},
+				{ID: "blk-el-q-bar", Type: "search_bar", Title: "Search Electronics", DataBinding: "woo:search", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"placeholder": "Search ANC headphones, 75% keyboard...", "recent_searches": []string{"ANC Headphones", "Smartwatch", "Mechanical Keyboard", "USB-C Dock"}}},
+				{ID: "blk-el-q-cats", Type: "category_strip", Title: "Browse Departments", DataBinding: "woo:categories", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"layout_style": "photo_cards"}},
+				{ID: "blk-el-q-car", Type: "product_carousel", Title: "Trending Tech Picks", DataBinding: "woo:featured", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"limit": 6}},
+				{ID: "blk-el-q-brands", Type: "brand_strip", Title: "Shop by Brand", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"brands": []string{"SoundLab", "NovaTech", "Keycraft", "VoltCore", "Aether", "Chrono"}}},
 			},
 		},
 		{
 			ID: "cart", Title: "Cart", Icon: "shopping-cart", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-el-c-hdr", Type: "header", Title: "Your Tech Bag", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Protected checkout & order tracking"}},
-				{ID: "blk-el-c-sum", Type: "cart_summary", Title: "Order Summary", DataBinding: "woo:cart", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_url", Target: "/checkout"}},
+				{ID: "blk-el-c-sum", Type: "cart_summary", Title: "Order Summary", DataBinding: "woo:cart", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_url", Target: "/checkout"}, Props: map[string]any{"free_shipping_threshold": 75, "promo_placeholder": "VOLT15"}},
 				{ID: "blk-el-c-chk", Type: "checkout_handoff", Title: "Express Checkout", DataBinding: "woo:checkout", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_url", Target: "/checkout"}, Props: map[string]any{"button_label": "Proceed to Checkout"}},
+				{ID: "blk-el-c-upsell", Type: "product_carousel", Title: "Complete Your Setup", DataBinding: "woo:featured", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"limit": 4, "exclude_cart_items": true}},
+				{ID: "blk-el-c-trust", Type: "trust_strip", Title: "Hardware Protection", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
+					{"icon": "shield", "label": "2-Yr Warranty", "sub": "Official coverage"},
+					{"icon": "truck", "label": "Insured Ship", "sub": "Next-day dispatch"},
+					{"icon": "lock", "label": "Secure Pay", "sub": "Cards & wallets"},
+				}}},
 			},
 		},
 		{
@@ -1273,12 +1338,12 @@ func electronicsMegastoreScreens(appName string) []Screen {
 			Blocks: []Block{
 				{ID: "blk-el-p-hdr", Type: "header", Title: "Member Account", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Orders, warranties & saved items"}},
 				{ID: "blk-el-p-card", Type: "profile_card", Title: "Account", DataBinding: "wp:account", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}},
-				{ID: "blk-el-p-loy", Type: "loyalty_card", Title: "VoltClub Points", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "deals"}, Props: map[string]any{"program_name": "VoltClub Points", "tier": "VOLT MEMBER", "points_label": "7 / 10 Orders", "stamps_filled": 7, "stamps_total": 10, "reward_label": "$30 Off Accessory — Earn 3% back on every hardware order", "code": "VOLT-8841"}},
+				{ID: "blk-el-p-loy", Type: "loyalty_card", Title: appName + " Rewards", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "deals"}, Props: map[string]any{"program_name": appName + " Rewards", "tier": "PRO MEMBER", "points_label": "7 / 10 Orders", "stamps_filled": 7, "stamps_total": 10, "reward_label": "$30 Off Accessory — Earn 3% back on every hardware order", "code": "VOLT15"}},
 				{ID: "blk-el-p-leg", Type: "legal_links", Title: "Warranty & Legal", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
 			},
 		},
 		{
-			ID: "deals", Title: "Weekly Drops", Icon: "zap", Kind: "page",
+			ID: "deals", Title: "Weekly Drops", Icon: "zap", Kind: "tab",
 			Blocks: []Block{
 				{ID: "blk-el-d-hdr", Type: "header", Title: "Weekly Tech Drops", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"subtitle": "Limited-stock price drops"}},
 				{ID: "blk-el-d-flash", Type: "flash_sale_countdown", Title: "48-Hour Clearance", DataBinding: "woo:on_sale", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"subtitle": "Open-box certified & seasonal bundles", "badge": "CLEARANCE", "hours_remaining": 14, "cta_label": "View All"}},
@@ -1307,22 +1372,22 @@ func localServicesMarketplaceScreens(appName string) []Screen {
 			Blocks: []Block{
 				// FluxStore Listing / UrbanCompany-Style Verified Pros: Search Header -> Card Hero -> 4-Col Service Shortcuts -> Verified Provider Listing Cards -> Booking Slots
 				{ID: "blk-ls-hdr", Type: "header", Title: appName, DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"header_style": "search", "subtitle": "Background-Checked Local Pros", "right_badge": "Book", "search_placeholder": "Search cleaning, plumbing, AC repair..."}},
-				{ID: "blk-ls-hero", Type: "hero_slider", Title: "Trusted Home Pros, Same-Day Arrival", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"hero_style": "card", "subtitle": "Upfront fixed pricing, insured specialists, and live arrival tracking across your city.", "cta_label": "Book a Pro", "badge": "100% INSURED", "photo": "clinic"}},
+				{ID: "blk-ls-hero", Type: "hero_slider", Title: "Trusted Home Pros, Same-Day Arrival", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"hero_style": "card", "subtitle": "Upfront fixed pricing, insured specialists, and live arrival tracking across your city.", "cta_label": "Book a Pro", "badge": "100% INSURED", "photo": "serviceCleaning"}},
 				{ID: "blk-ls-quick", Type: "quick_action_grid", Title: "Popular Home Services", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "services"}, Props: map[string]any{
 					"columns": 4,
 					"items": []map[string]string{
 						{"label": "Cleaning", "icon": "sparkles", "target": "services", "color": "#0E7490"},
 						{"label": "Plumbing", "icon": "settings", "target": "services", "color": "#2563EB"},
-						{"label": "Electrical", "icon": "award", "target": "services", "color": "#D97706"},
-						{"label": "Handyman", "icon": "home", "target": "book", "color": "#059669"},
+						{"label": "Electrical", "icon": "award", "target": "services", "color": "#B45309"},
+						{"label": "Handyman", "icon": "home", "target": "book", "color": "#047857"},
 					},
 				}},
 				{ID: "blk-ls-listings", Type: "listing_cards", Title: "Top-Rated Verified Pros", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{
 					"subtitle": "Fixed upfront quotes · Tap any provider to reserve",
 					"items": []map[string]any{
-						{"badge": "VERIFIED PRO", "price": "$89/visit", "title": "SparkleCraft Deep Home Reset", "location": "Central & Westside · 4.9★ (320 jobs)", "specs": []string{"3-Hr Crew", "Eco Supplies", "Same Day"}, "photo": "realestate"},
-						{"badge": "LICENSED", "price": "$75/hr", "title": "VoltSafe Electrical & Smart Home", "location": "Metro Area · 4.9★ (215 jobs)", "specs": []string{"EV Chargers", "Panel Check", "Insured"}, "photo": "heroDesk"},
-						{"badge": "FAST DISPATCH", "price": "$95 flat", "title": "ArcticFlow AC & HVAC Tune-Up", "location": "All Zip Codes · 4.8★ (180 jobs)", "specs": []string{"21-Pt Check", "Filter Swap", "90-Day Guarantee"}, "photo": "clinic"},
+						{"badge": "VERIFIED PRO", "price": "$89/visit", "title": "SparkleCraft Deep Home Reset", "location": "Central & Westside · 4.9★ (320 jobs)", "specs": []string{"3-Hr Crew", "Eco Supplies", "Same Day"}, "photo": "serviceCleaning"},
+						{"badge": "LICENSED", "price": "$75/hr", "title": "VoltSafe Electrical & Smart Home", "location": "Metro Area · 4.9★ (215 jobs)", "specs": []string{"EV Chargers", "Smart Thermostats", "Insured"}, "photo": "serviceTechnician"},
+						{"badge": "FAST DISPATCH", "price": "$95 flat", "title": "ArcticFlow AC & HVAC Tune-Up", "location": "All Zip Codes · 4.8★ (180 jobs)", "specs": []string{"21-Pt Check", "Filter Swap", "90-Day Guarantee"}, "photo": "serviceTechnician"},
 					},
 				}},
 				{ID: "blk-ls-cats", Type: "category_strip", Title: "Browse Categories", DataBinding: "wp:categories", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "services"}},
@@ -1339,6 +1404,7 @@ func localServicesMarketplaceScreens(appName string) []Screen {
 						{"name": "Carlos Mendez", "role": "Master Electrician", "meta": "4.9★ · 410 jobs", "initials": "CM"},
 						{"name": "Nadia Okafor", "role": "Home Care Lead", "meta": "5.0★ · 580 jobs", "initials": "NO"},
 						{"name": "Tariq Hassan", "role": "HVAC & Plumbing", "meta": "4.9★ · 330 jobs", "initials": "TH"},
+						{"name": "Elena Vance", "role": "Smart Home Tech", "meta": "5.0★ · 290 jobs", "initials": "EV"},
 					},
 				}},
 				{ID: "blk-ls-price", Type: "pricing_tiers", Title: "Home Care Plans", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{
@@ -1348,12 +1414,12 @@ func localServicesMarketplaceScreens(appName string) []Screen {
 						{"name": "Home Shield Plus", "price": "$39", "cycle": "/ month", "badge": "BEST VALUE", "featured": true, "features": []string{"20% off every service booking", "Priority 2-hour emergency slots", "2 free seasonal tune-ups/year"}, "cta_label": "Join Plus"},
 					},
 				}},
-				{ID: "blk-ls-reviews", Type: "reviews_carousel", Title: "Homeowner Reviews", DataBinding: "wp:reviews", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"reviews": []map[string]any{
+				{ID: "blk-ls-reviews", Type: "reviews_carousel", Title: "Homeowner Reviews", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"reviews": []map[string]any{
 					{"author": "Rachel T.", "rating": 5, "text": "Booked an electrician at 9 AM, Carlos arrived at 11 AM and fixed two circuits cleanly.", "verified": false},
 					{"author": "Kevin B.", "rating": 5, "text": "Zero surprise fees — the quote in the app matched the final invoice to the penny.", "verified": false},
 					{"author": "Amira S.", "rating": 5, "text": "The deep clean crew was spotless and punctual. We now book every two weeks.", "verified": false},
 				}}},
-				{ID: "blk-ls-trust", Type: "trust_strip", Title: "HandyHub Protection", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
+				{ID: "blk-ls-trust", Type: "trust_strip", Title: appName + " Protection", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
 					{"icon": "shield", "label": "ID Verified", "sub": "Background check"},
 					{"icon": "lock", "label": "Upfront Price", "sub": "No hidden fees"},
 					{"icon": "clock", "label": "On-Time", "sub": "Same-day slots"},
@@ -1369,7 +1435,16 @@ func localServicesMarketplaceScreens(appName string) []Screen {
 			Blocks: []Block{
 				{ID: "blk-ls-s-hdr", Type: "header", Title: "All Home Services", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"subtitle": "Upfront quotes across 40+ local trades", "right_badge": "Book"}},
 				{ID: "blk-ls-s-cats", Type: "category_strip", Title: "Filter Trade", DataBinding: "wp:categories", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
-				{ID: "blk-ls-s-grid", Type: "product_grid", Title: "Fixed-Price Packages", DataBinding: "woo:all", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{"columns": 2, "limit": 6, "show_quick_add": false}},
+				{ID: "blk-ls-s-menu", Type: "menu_list", Title: "Fixed-Price Service Packages", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "book"}, Props: map[string]any{
+					"show_photos":   true,
+					"button_action": "book",
+					"items": []map[string]string{
+						{"title": "3-Hr Deep Home Cleaning", "price": "$89", "tag": "3-Hr Crew", "desc": "2-person vetted crew, eco supplies & kitchen/bath detail checklist.", "photo": "serviceCleaning"},
+						{"title": "Licensed Electrician Visit", "price": "$75", "tag": "Same Day", "desc": "Smart switches, ceiling fans, outlet diagnostics & safety test.", "photo": "serviceTechnician"},
+						{"title": "21-Point AC & HVAC Tune-Up", "price": "$95", "tag": "Seasonal", "desc": "Coil flush, refrigerant check, thermostat test & pleated filter.", "photo": "serviceTechnician"},
+						{"title": "Emergency Leak & Drain Fix", "price": "$85", "tag": "2-Hr Arrival", "desc": "Upfront flat diagnostic with 90-day workmanship guarantee.", "photo": "clinic"},
+					},
+				}},
 			},
 		},
 		{
@@ -1390,6 +1465,7 @@ func localServicesMarketplaceScreens(appName string) []Screen {
 						{"name": "Carlos Mendez", "role": "Master Electrician", "meta": "4.9★ · 410 jobs", "initials": "CM"},
 						{"name": "Nadia Okafor", "role": "Home Care Lead", "meta": "5.0★ · 580 jobs", "initials": "NO"},
 						{"name": "Tariq Hassan", "role": "HVAC & Plumbing", "meta": "4.9★ · 330 jobs", "initials": "TH"},
+						{"name": "Elena Vance", "role": "Smart Home Tech", "meta": "5.0★ · 290 jobs", "initials": "EV"},
 					},
 				}},
 				{ID: "blk-ls-pr-feed", Type: "posts_feed", Title: "Home Maintenance Tips", DataBinding: "wp:latest_posts", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}},

@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Copy,
+  Cpu,
   KeyRound,
   ListChecks,
   Lock,
   RefreshCw,
   RotateCcw,
+  Settings,
   ShieldCheck,
   Sparkles,
   Square,
@@ -23,7 +25,14 @@ import type {
   SecretStatusResult
 } from '../../types';
 import { desktopAPI } from '../../api/bridge';
-import { StudioSelect } from '../StudioControls';
+import { CopyButton, StudioSelect, ToggleSwitch } from '../StudioControls';
+
+const QUICK_AI_PROMPTS = [
+  { label: 'Add flash sale', prompt: 'Add a weekend flash sale countdown banner to this page' },
+  { label: 'Switch to Dark Mode', prompt: 'Switch the app theme to sleek Dark Mode with crisp contrast' },
+  { label: 'Add FAQ section', prompt: 'Add a helpful FAQ accordion section at the bottom of this page' },
+  { label: 'Polish hero copy', prompt: 'Rewrite the hero headline and subtitle to sound warmer and clearer' }
+];
 
 export interface DesignAIHelperTabProps {
   project: AppProject;
@@ -36,6 +45,10 @@ export interface DesignAIHelperTabProps {
   onRefreshSecrets: () => Promise<void>;
   onRestoreSnapshot: (id: string) => Promise<void>;
   onUndo: () => void;
+  onOpenAIAssistants?: () => void;
+  onOpenSettings?: () => void;
+  onToggleAppLock?: () => void;
+  onToggleScreenLock?: () => void;
   notify: (msg: string) => void;
 }
 
@@ -76,6 +89,10 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
   onRefreshSecrets,
   onRestoreSnapshot,
   onUndo,
+  onOpenAIAssistants,
+  onOpenSettings,
+  onToggleAppLock,
+  onToggleScreenLock,
   notify
 }) => {
   // Built-in BYOK AI Engine state
@@ -266,18 +283,57 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
 
               {aiMode === 'mcp' ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div className="micro-heading">Connect External AI Editors</div>
-                  <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    Connect Antigravity, Claude Code, Cursor, VS Code, Windsurf, or Codex to <strong>{project.name}</strong> from <strong>Home → AI Assistants</strong> in 1 click.
+                  <div className="micro-heading">Connect Other AI Apps</div>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    Connect Antigravity, Claude Code, Cursor, VS Code, Windsurf, or Codex to <strong>{project.name}</strong> in 1 click.
                   </p>
-                  <div className="glass-card" style={{ padding: 10, borderRadius: 11, display: 'flex', flexDirection: 'column', gap: 5, fontSize: 11.5 }}>
+                  {onOpenAIAssistants && (
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      style={{ width: '100%', height: 30 }}
+                      onClick={onOpenAIAssistants}
+                    >
+                      <span>Open AI Assistants (1-Click)</span>
+                      <ArrowRight size={12} />
+                    </button>
+                  )}
+                  <div className="glass-card" style={{ padding: 10, borderRadius: 11, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 11.5 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
                       <ShieldCheck size={13} color="var(--ok)" />
                       <span>Active Safety Guardrails</span>
                     </div>
-                    <div style={{ color: 'var(--text-muted)' }}>App AI Lock: <strong style={{ color: 'var(--text)' }}>{project.locked ? 'ON' : 'Off'}</strong></div>
-                    <div style={{ color: 'var(--text-muted)' }}>Page ({screen.title}): <strong style={{ color: 'var(--text)' }}>{screen.locked ? 'Protected' : 'Unlocked'}</strong></div>
-                    <div style={{ color: 'var(--text-muted)' }}>Private Keys: <strong style={{ color: 'var(--ok)' }}>Hidden for safety</strong></div>
+                    <div className="switch-row">
+                      <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>App AI Lock</span>
+                      {onToggleAppLock ? (
+                        <ToggleSwitch
+                          checked={Boolean(project.locked)}
+                          tone="accent"
+                          label="Toggle App AI Lock"
+                          onChange={() => onToggleAppLock()}
+                        />
+                      ) : (
+                        <strong style={{ color: 'var(--text)' }}>{project.locked ? 'ON' : 'Off'}</strong>
+                      )}
+                    </div>
+                    <div className="switch-row">
+                      <span style={{ color: 'var(--text-muted)', fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        Page Lock ({screen.title})
+                      </span>
+                      {onToggleScreenLock ? (
+                        <ToggleSwitch
+                          checked={Boolean(screen.locked)}
+                          tone="warn"
+                          label={`Toggle Page Lock for ${screen.title}`}
+                          onChange={() => onToggleScreenLock()}
+                        />
+                      ) : (
+                        <strong style={{ color: 'var(--text)' }}>{screen.locked ? 'Protected' : 'Unlocked'}</strong>
+                      )}
+                    </div>
+                    <div style={{ color: 'var(--text-muted)', fontSize: 11, paddingTop: 4, borderTop: '1px solid var(--glass-border)' }}>
+                      Private Keys: <strong style={{ color: 'var(--ok)' }}>Hidden for safety</strong>
+                    </div>
                   </div>
                   <div className="inspector-accordion">
                     <button
@@ -296,23 +352,20 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
   "command": "slpress2app",
   "args": ["mcp"]
 }`}</pre>
-                        <button
-                          type="button"
+                        <CopyButton
+                          text={() =>
+                            JSON.stringify(
+                              { mcpServers: { 'sleeklocal-press2app': { command: 'slpress2app', args: ['mcp'] } } },
+                              null,
+                              2
+                            )
+                          }
+                          label="Copy Setup Config"
                           className="btn btn-sm"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(
-                              JSON.stringify(
-                                { mcpServers: { 'sleeklocal-press2app': { command: 'slpress2app', args: ['mcp'] } } },
-                                null,
-                                2
-                              )
-                            );
-                            notify('Copied developer setup snippet.');
-                          }}
-                        >
-                          <Copy size={12} />
-                          <span>Copy Setup Config</span>
-                        </button>
+                          iconSize={12}
+                          onCopied={() => notify('Copied developer setup snippet.')}
+                          onError={() => notify('Could not copy setup snippet.')}
+                        />
                       </div>
                     )}
                   </div>
@@ -428,7 +481,15 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                           className="btn btn-sm"
                           style={{ height: 25 }}
                           type="button"
-                          disabled={keyTesting}
+                          disabled={
+                            keyTesting ||
+                            (aiProvider !== 'ollama' && !activeSecretEntry?.configured && !inlineKeyInput.trim())
+                          }
+                          title={
+                            aiProvider !== 'ollama' && !activeSecretEntry?.configured && !inlineKeyInput.trim()
+                              ? 'Paste and save an API key first'
+                              : 'Test AI connection'
+                          }
                           onClick={() => void handleTestInlineKey()}
                         >
                           <Zap size={10} />
@@ -440,16 +501,59 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                           {keyTestRes.message}
                         </div>
                       )}
+                      {aiProvider !== 'ollama' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ height: 23, fontSize: 10.5, justifyContent: 'flex-start', padding: '0 4px', color: 'var(--accent-text)' }}
+                          onClick={() => {
+                            setAiProvider('ollama');
+                            setKeyDrawerOpen(false);
+                            setAiLastResponse(null);
+                          }}
+                        >
+                          <Cpu size={11} />
+                          <span>Use Free Offline AI (Ollama)</span>
+                        </button>
+                      )}
                     </form>
                   )}
 
-                  {/* Clean Plan | Build Segmented Mode Toggle */}
+                  {/* Quick-Action Starter Chips */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <span className="micro-heading" style={{ fontSize: 9.5 }}>Quick Actions</span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                      {QUICK_AI_PROMPTS.map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          className="filter-pill"
+                          style={{ height: 23, padding: '0 8px', fontSize: 10.2 }}
+                          onClick={() => setAiPrompt(chip.prompt)}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Clear Preview Plan | Apply Directly Segmented Mode Toggle */}
                   <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                    <button className={aiExecMode === 'plan' ? 'active' : ''} onClick={() => setAiExecMode('plan')}>
-                      Plan
+                    <button
+                      type="button"
+                      className={aiExecMode === 'plan' ? 'active' : ''}
+                      style={{ fontSize: 10.5, minHeight: 26, padding: '3px 4px', whiteSpace: 'nowrap' }}
+                      onClick={() => setAiExecMode('plan')}
+                    >
+                      Preview Plan
                     </button>
-                    <button className={aiExecMode === 'build' ? 'active' : ''} onClick={() => setAiExecMode('build')}>
-                      Build
+                    <button
+                      type="button"
+                      className={aiExecMode === 'build' ? 'active' : ''}
+                      style={{ fontSize: 10.5, minHeight: 26, padding: '3px 4px', whiteSpace: 'nowrap' }}
+                      onClick={() => setAiExecMode('build')}
+                    >
+                      Apply Directly
                     </button>
                   </div>
 
@@ -613,8 +717,8 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                     </div>
                   )}
 
-                  {/* Setup Hint when using offline fallback or unconfigured provider */}
-                  {aiLastResponse?.setup_hint && (
+                  {/* Setup Hint when using offline fallback or unconfigured provider (hidden while key drawer is already open) */}
+                  {aiLastResponse?.setup_hint && !keyDrawerOpen && (
                     <div
                       style={{
                         padding: '8px 10px',
@@ -628,6 +732,63 @@ export const DesignAIHelperTab: React.FC<DesignAIHelperTabProps> = ({
                       {aiLastResponse.setup_hint}
                     </div>
                   )}
+
+                  {/* Free Offline AI Shortcut + Compact Safety & Settings Footer */}
+                  <div
+                    style={{
+                      marginTop: 4,
+                      paddingTop: 9,
+                      borderTop: '1px solid var(--glass-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7
+                    }}
+                  >
+                    {aiProvider !== 'ollama' && !activeSecretEntry?.configured && !keyDrawerOpen && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ width: '100%', height: 27, fontSize: 11 }}
+                        onClick={() => {
+                          setAiProvider('ollama');
+                          setKeyDrawerOpen(false);
+                          setAiLastResponse(null);
+                        }}
+                      >
+                        <Cpu size={12} />
+                        <span>Use Free Offline AI (Ollama)</span>
+                      </button>
+                    )}
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        fontSize: 10.2,
+                        color: 'var(--text-soft)'
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <ShieldCheck size={11} color="var(--ok)" />
+                        <span>
+                          Auto-backup on · {project.locked ? 'App Locked' : screen.locked ? 'Page Locked' : 'Unlocked'}
+                        </span>
+                      </span>
+                      {onOpenSettings && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ height: 20, padding: '0 4px', fontSize: 10.2, color: 'var(--accent-text)' }}
+                          onClick={onOpenSettings}
+                        >
+                          <Settings size={10} />
+                          <span>Settings →</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
             </>

@@ -223,14 +223,15 @@ func buildExpoAppJSON(proj AppProject, flags FeatureFlags, outDir string, filesW
 		}
 	}
 	if gsPath := strings.TrimSpace(proj.Publish.GoogleServicesJSONPath); gsPath != "" {
-		if gsBytes, gErr := os.ReadFile(gsPath); gErr == nil && len(gsBytes) > 0 {
-			if wErr := os.WriteFile(filepath.Join(outDir, "google-services.json"), gsBytes, 0o644); wErr == nil {
-				androidObj["googleServicesFile"] = "./google-services.json"
-				*filesWritten = append(*filesWritten, "google-services.json")
-			}
-		} else if strings.HasPrefix(gsPath, "./") || strings.HasSuffix(strings.ToLower(gsPath), ".json") {
-			androidObj["googleServicesFile"] = gsPath
+		gsBytes, gErr := ValidateGoogleServicesJSONFile(gsPath)
+		if gErr != nil {
+			return nil, "", gErr
 		}
+		if wErr := os.WriteFile(filepath.Join(outDir, "google-services.json"), gsBytes, 0o644); wErr != nil {
+			return nil, "", wErr
+		}
+		androidObj["googleServicesFile"] = "./google-services.json"
+		*filesWritten = append(*filesWritten, "google-services.json")
 	}
 	extraObj := map[string]any{
 		"expoSdkTarget":  TargetExpoSDK,
@@ -304,12 +305,31 @@ func buildUseThemeTokensTS() string {
 import { ThemeTokens } from "../theme/tokens";
 import { useOptionalThemeOverride } from "../core/state/StoreContext";
 
-function computeRelativeLuminance(hex: string): number {
+function parseHexRgb(hex: string): [number, number, number] {
   const clean = hex.replace("#", "").trim();
   const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
-  if (!/^[0-9a-fA-F]{6}$/.test(full)) return 0.2;
-  const rgb = [0, 2, 4].map((i) => {
-    const c = parseInt(full.slice(i, i + 2), 16) / 255;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [37, 99, 235];
+  return [
+    parseInt(full.slice(0, 2), 16),
+    parseInt(full.slice(2, 4), 16),
+    parseInt(full.slice(4, 6), 16),
+  ];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return (
+    "#" +
+    [clamp(r), clamp(g), clamp(b)]
+      .map((n) => n.toString(16).padStart(2, "0"))
+      .join("")
+      .toUpperCase()
+  );
+}
+
+function computeRelativeLuminance(hex: string): number {
+  const rgb = parseHexRgb(hex).map((v) => {
+    const c = v / 255;
     return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
   });
   return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
@@ -322,7 +342,47 @@ function contrastRatio(hexA: string, hexB: string): number {
 }
 
 export function pickContrastInk(hex: string): "#FFFFFF" | "#0F172A" {
-  return contrastRatio(hex, "#FFFFFF") >= 3.1 ? "#FFFFFF" : "#0F172A";
+  const onWhite = contrastRatio(hex, "#FFFFFF");
+  const onDark = contrastRatio(hex, "#0F172A");
+  if (onWhite >= 4.5 && onWhite >= onDark) return "#FFFFFF";
+  if (onDark >= 4.5 && onDark > onWhite) return "#0F172A";
+  return onWhite >= onDark ? "#FFFFFF" : "#0F172A";
+}
+
+function computeGradientVeil(startHex: string, endHex: string): { ink: "#FFFFFF" | "#0F172A"; veilAlpha: number } {
+  const a = parseHexRgb(startHex);
+  const b = parseHexRgb(endHex);
+  const stops = [0, 0.25, 0.5, 0.75, 1].map((t) => [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ]);
+  const stopHexes = stops.map(([r, g, bl]) => rgbToHex(r, g, bl));
+  const minWhite = Math.min(...stopHexes.map((h) => contrastRatio(h, "#FFFFFF")));
+  const minDark = Math.min(...stopHexes.map((h) => contrastRatio(h, "#0F172A")));
+  if (minDark >= 4.5 && minDark > minWhite + 1.2) {
+    return { ink: "#0F172A", veilAlpha: 0 };
+  }
+  if (minWhite >= 4.5) {
+    return { ink: "#FFFFFF", veilAlpha: 0 };
+  }
+  const veil: [number, number, number] = [15, 23, 42];
+  for (let alpha = 0.24; alpha <= 0.68; alpha += 0.04) {
+    const minC = Math.min(
+      ...stops.map(([sr, sg, sb]) => {
+        const blended = rgbToHex(
+          sr * (1 - alpha) + veil[0] * alpha,
+          sg * (1 - alpha) + veil[1] * alpha,
+          sb * (1 - alpha) + veil[2] * alpha
+        );
+        return contrastRatio(blended, "#FFFFFF");
+      })
+    );
+    if (minC >= 4.5) {
+      return { ink: "#FFFFFF", veilAlpha: Number(alpha.toFixed(2)) };
+    }
+  }
+  return { ink: "#FFFFFF", veilAlpha: 0.68 };
 }
 
 export function useThemeTokens() {
@@ -342,6 +402,11 @@ export function useThemeTokens() {
       : Platform.select({ ios: "System", android: "sans-serif", default: "system-ui, -apple-system, sans-serif" });
   const headingTracking = isEditorial ? -0.15 : isGeometric ? 0.35 : -0.3;
   const accent = isDark ? ThemeTokens.primaryDark : ThemeTokens.primary;
+  const gradientStart = ThemeTokens.primary;
+  const gradientEnd = ThemeTokens.gradientEnd || ThemeTokens.primary;
+  const gradContrast = ThemeTokens.colorStyle === "gradient"
+    ? computeGradientVeil(gradientStart, gradientEnd)
+    : { ink: pickContrastInk(accent), veilAlpha: 0 };
   const bg = isDark
     ? ThemeTokens.surfaceMood === "midnight" ? "#07090F" : "#0A0C10"
     : ThemeTokens.surfaceMood === "warm_paper"
@@ -365,8 +430,11 @@ export function useThemeTokens() {
     isDark,
     accent,
     accentInk: pickContrastInk(accent),
+    surfaceInk: ThemeTokens.colorStyle === "gradient" ? gradContrast.ink : pickContrastInk(accent),
     colorStyle: ThemeTokens.colorStyle,
-    gradientEnd: ThemeTokens.gradientEnd || accent,
+    gradientStart,
+    gradientEnd,
+    gradientVeilAlpha: gradContrast.veilAlpha,
     gradientAngle: ThemeTokens.gradientAngle,
     surfaceMood: ThemeTokens.surfaceMood,
     density: ThemeTokens.density,
@@ -376,6 +444,7 @@ export function useThemeTokens() {
     border,
     text: isDark ? "#F8FAFC" : "#0F172A",
     muted: isDark ? "#94A3B8" : "#475569",
+    errorText: isDark ? "#F87171" : "#DC2626",
     radius: ThemeTokens.radius === "sharp" ? 6 : ThemeTokens.radius === "pill" ? 18 : 12,
     navigationMode: ThemeTokens.navigationMode,
     tabBarStyle: ThemeTokens.tabBarStyle,
@@ -416,7 +485,7 @@ export function AccentSurface({
 `
 	}
 	return `import React from "react";
-import { StyleProp, View, ViewStyle } from "react-native";
+import { StyleProp, StyleSheet, View, ViewStyle } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useThemeTokens } from "../../hooks/useThemeTokens";
 
@@ -439,13 +508,27 @@ export function AccentSurface({
       : tokens.gradientAngle === 180
         ? { x: 0, y: 1 }
         : { x: 1, y: 1 };
+  const veilAlpha = tokens.gradientVeilAlpha > 0
+    ? tokens.gradientVeilAlpha
+    : tokens.isDark
+      ? 0.18
+      : 0;
   return (
     <LinearGradient
-      colors={[tokens.accent, tokens.gradientEnd || tokens.accent]}
+      colors={[tokens.gradientStart, tokens.gradientEnd || tokens.gradientStart]}
       start={{ x: 0, y: 0 }}
       end={endPt}
-      style={style}
+      style={[{ overflow: "hidden" }, style]}
     >
+      {veilAlpha > 0 && (
+        <View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: "rgba(15, 23, 42, " + veilAlpha + ")" },
+          ]}
+        />
+      )}
       {children}
     </LinearGradient>
   );
@@ -455,8 +538,10 @@ export function AccentSurface({
 
 func buildScreenViewTSX() string {
 	return `import React, { useEffect, useState } from "react";
+import { KeyboardAvoidingView, Platform, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import Feather from "@expo/vector-icons/Feather";
 import schema from "../config/app-schema.json";
 import { BlockRenderer, ScreenBlock } from "../components/BlockRenderer";
 import { SupportFab } from "../core/components/SupportFab";
@@ -464,6 +549,7 @@ import { getCachedLiveScreenBlocks, hydrateLiveLayoutCache, subscribeLiveLayout 
 import { useThemeTokens } from "../hooks/useThemeTokens";
 
 export function ScreenView({ screenId }: { screenId: string }) {
+  const router = useRouter();
   const tokens = useThemeTokens();
   const params = useLocalSearchParams<{ categoryId?: string }>();
   const [fabHidden, setFabHidden] = useState(false);
@@ -480,19 +566,67 @@ export function ScreenView({ screenId }: { screenId: string }) {
   const parsedCategoryId = params.categoryId ? parseInt(String(params.categoryId), 10) : NaN;
   const initialCategoryId = Number.isFinite(parsedCategoryId) && parsedCategoryId > 0 ? parsedCategoryId : null;
   const floatingPillPad = tokens.navigationMode !== "drawer_only" && tokens.tabBarStyle === "floating_pill";
+  const centerActionPad = tokens.navigationMode !== "drawer_only" && tokens.tabBarStyle === "center_action";
 
   const screen = schema.screens.find((s) => s.id === screenId);
+  const tabIds = ((schema.bottom_tabs || []) as Array<{ screen_id?: string }>).map((t) => t.screen_id || "");
+  const isHiddenSecondaryPage =
+    tokens.navigationMode !== "drawer_only" &&
+    tabIds.length > 0 &&
+    screenId !== "home" &&
+    !tabIds.includes(screenId);
   const bundledBlocks = (screen?.blocks ?? []) as ScreenBlock[];
   const blocks = getCachedLiveScreenBlocks<ScreenBlock>(screenId, bundledBlocks);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: tokens.bg }}>
-      <BlockRenderer blocks={blocks} initialCategoryId={initialCategoryId} onScrollHideFab={setFabHidden} />
+      {isHiddenSecondaryPage && (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderBottomWidth: 1,
+            borderBottomColor: tokens.border,
+            backgroundColor: tokens.bg,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            hitSlop={8}
+            onPress={() => {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.replace("/(tabs)/" as never);
+              }
+            }}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: 36, paddingRight: 8 }}
+          >
+            <Feather name="chevron-left" size={20} color={tokens.accent} />
+            <Text style={{ fontSize: 15, fontWeight: "600", color: tokens.accent }}>Back</Text>
+          </Pressable>
+          <Text style={{ flex: 1, textAlign: "center", fontSize: 15.5, fontWeight: "700", color: tokens.text }} numberOfLines={1}>
+            {screen?.title || "Page"}
+          </Text>
+          <View style={{ width: 58 }} />
+        </View>
+      )}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <BlockRenderer blocks={blocks} initialCategoryId={initialCategoryId} onScrollHideFab={setFabHidden} />
+      </KeyboardAvoidingView>
       <SupportFab
         hidden={fabHidden}
-        bottomOffset={floatingPillPad ? 96 : 24}
+        bottomOffset={floatingPillPad ? 96 : centerActionPad ? 60 : 24}
         whatsapp={schema.widgets.support_whatsapp}
         phone={schema.widgets.support_phone}
         email={schema.widgets.support_email}
+        chatUrl={(schema.widgets as { support_chat_url?: string }).support_chat_url || ""}
       />
     </SafeAreaView>
   );
@@ -526,9 +660,74 @@ import { DrawerProvider } from "../core/components/AppDrawer";
 import { SplashTransitionOverlay } from "../core/components/SplashTransitionOverlay";
 import { OfflineBanner } from "../core/compliance/OfflineBanner";
 import { ForceUpdateModal } from "../core/compliance/ForceUpdateModal";
+import { useThemeTokens } from "../hooks/useThemeTokens";
 import { WELCOME_SEEN_KEY } from "./welcome";%s
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
+
+function ThemedRootStack({
+  offline,
+  onRetry,
+  updateMinVer,
+  bundleId,
+  iosStoreUrl,
+  bootReady,
+  showSplashOverlay,
+  onSplashDone,
+}: {
+  offline: boolean;
+  onRetry: () => void;
+  updateMinVer: string;
+  bundleId: string;
+  iosStoreUrl: string;
+  bootReady: boolean;
+  showSplashOverlay: boolean;
+  onSplashDone: () => void;
+}) {
+  const tokens = useThemeTokens();
+  return (
+    <>
+      <StatusBar style={tokens.isDark ? "light" : "dark"} />
+      <OfflineBanner offline={offline} onRetry={onRetry} />
+      <ForceUpdateModal visible={updateMinVer !== ""} minVersion={updateMinVer} bundleId={bundleId} storeUrl={iosStoreUrl || undefined} />
+      <AgeGateModal />
+      <ConsentGate />%s
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          headerStyle: { backgroundColor: tokens.bg },
+          headerTintColor: tokens.text,
+          headerTitleStyle: { color: tokens.text, fontWeight: "700" },
+          contentStyle: { backgroundColor: tokens.bg },
+        }}
+      >
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="welcome" options={{ headerShown: false }} />
+        <Stack.Screen name="product/[id]" options={{ headerShown: true, title: "" }} />
+        <Stack.Screen name="post/[id]" options={{ headerShown: true, title: "Article" }} />
+        <Stack.Screen name="checkout" options={{ headerShown: true, title: "Checkout" }} />
+        <Stack.Screen name="account/login" options={{ headerShown: true, title: "Sign In" }} />
+        <Stack.Screen name="account/register" options={{ headerShown: true, title: "Create Account" }} />
+        <Stack.Screen name="account/forgot-password" options={{ headerShown: true, title: "Reset Password" }} />
+        <Stack.Screen name="account/orders" options={{ headerShown: true, title: "My Orders" }} />
+        <Stack.Screen name="account/order/[id]" options={{ headerShown: true, title: "Order Details" }} />
+        <Stack.Screen name="account/addresses" options={{ headerShown: true, title: "Saved Addresses" }} />
+        <Stack.Screen name="account/downloads" options={{ headerShown: true, title: "Downloads" }} />
+        <Stack.Screen name="account/wishlist" options={{ headerShown: true, title: "Saved & Wishlist" }} />
+        <Stack.Screen name="delete-account" options={{ headerShown: true, title: "Delete Account" }} />
+        <Stack.Screen name="report-content" options={{ headerShown: true, title: "Report Content" }} />
+        <Stack.Screen name="legal/index" options={{ headerShown: true, title: "Legal & Privacy" }} />
+        <Stack.Screen name="legal/privacy" options={{ headerShown: true, title: "Privacy Policy" }} />
+        <Stack.Screen name="legal/terms" options={{ headerShown: true, title: "Terms of Service" }} />
+        <Stack.Screen name="legal/refunds" options={{ headerShown: true, title: "Refund Policy" }} />
+        <Stack.Screen name="legal/shipping" options={{ headerShown: true, title: "Shipping Policy" }} />
+        <Stack.Screen name="legal/accessibility" options={{ headerShown: true, title: "Accessibility" }} />
+        <Stack.Screen name="legal/imprint" options={{ headerShown: true, title: "Business Imprint" }} />
+      </Stack>%s
+      {showSplashOverlay && <SplashTransitionOverlay ready={bootReady} onDone={onSplashDone} />}
+    </>
+  );
+}
 
 export default function RootLayout() {
   const router = useRouter();
@@ -592,42 +791,22 @@ export default function RootLayout() {
     <StoreProvider>
       <ComplianceProvider>
         <DrawerProvider>
-          <StatusBar style="auto" />
-          <OfflineBanner offline={offline} onRetry={() => void runBootstrap()} />
-          <ForceUpdateModal visible={updateMinVer !== ""} minVersion={updateMinVer} bundleId=%q storeUrl={iosStoreUrl || undefined} />
-          <AgeGateModal />
-          <ConsentGate />%s
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="welcome" options={{ headerShown: false }} />
-            <Stack.Screen name="product/[id]" options={{ headerShown: true, title: "Product" }} />
-            <Stack.Screen name="post/[id]" options={{ headerShown: true, title: "Article" }} />
-            <Stack.Screen name="checkout" options={{ headerShown: true, title: "Checkout" }} />
-            <Stack.Screen name="account/login" options={{ headerShown: true, title: "Sign In" }} />
-            <Stack.Screen name="account/register" options={{ headerShown: true, title: "Create Account" }} />
-            <Stack.Screen name="account/forgot-password" options={{ headerShown: true, title: "Reset Password" }} />
-            <Stack.Screen name="account/orders" options={{ headerShown: true, title: "My Orders" }} />
-            <Stack.Screen name="account/order/[id]" options={{ headerShown: true, title: "Order Details" }} />
-            <Stack.Screen name="account/addresses" options={{ headerShown: true, title: "Saved Addresses" }} />
-            <Stack.Screen name="account/downloads" options={{ headerShown: true, title: "Downloads" }} />
-            <Stack.Screen name="account/wishlist" options={{ headerShown: true, title: "Saved & Wishlist" }} />
-            <Stack.Screen name="delete-account" options={{ headerShown: true, title: "Delete Account" }} />
-            <Stack.Screen name="report-content" options={{ headerShown: true, title: "Report Content" }} />
-            <Stack.Screen name="legal/index" options={{ headerShown: true, title: "Legal & Privacy" }} />
-            <Stack.Screen name="legal/privacy" options={{ headerShown: true, title: "Privacy Policy" }} />
-            <Stack.Screen name="legal/terms" options={{ headerShown: true, title: "Terms of Service" }} />
-            <Stack.Screen name="legal/refunds" options={{ headerShown: true, title: "Refund Policy" }} />
-            <Stack.Screen name="legal/shipping" options={{ headerShown: true, title: "Shipping Policy" }} />
-            <Stack.Screen name="legal/accessibility" options={{ headerShown: true, title: "Accessibility" }} />
-            <Stack.Screen name="legal/imprint" options={{ headerShown: true, title: "Business Imprint" }} />
-          </Stack>%s
-          {showSplashOverlay && <SplashTransitionOverlay ready={bootReady} onDone={() => setShowSplashOverlay(false)} />}
+          <ThemedRootStack
+            offline={offline}
+            onRetry={() => void runBootstrap()}
+            updateMinVer={updateMinVer}
+            bundleId=%q
+            iosStoreUrl={iosStoreUrl}
+            bootReady={bootReady}
+            showSplashOverlay={showSplashOverlay}
+            onSplashDone={() => setShowSplashOverlay(false)}
+          />
         </DrawerProvider>
       </ComplianceProvider>
     </StoreProvider>
   );
 }
-`, bioImport, iosStoreURL, bundleID, bioOpen, bioClose)
+`, bioImport, bioOpen, bioClose, iosStoreURL, bundleID)
 	return rootLayoutTSX
 }
 
@@ -659,7 +838,7 @@ export default function DeleteAccountRoute() {
 }
 
 func buildReportContentRouteTSX() string {
-	return `import React from "react";
+	return `import React, { useEffect, useRef } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ReportCommentSheet } from "../core/compliance/ReportCommentSheet";
@@ -668,19 +847,42 @@ import { useThemeTokens } from "../hooks/useThemeTokens";
 export default function ReportContentRoute() {
   const router = useRouter();
   const tokens = useThemeTokens();
+  const backTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const params = useLocalSearchParams<{ targetId?: string; targetType?: string; authorName?: string }>();
   const parsedId = parseInt(params.targetId || "0", 10);
   const targetId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId: 0;
   const targetType = params.targetType === "post" ? "post": "comment";
   const authorName = typeof params.authorName === "string" ? params.authorName: "";
+
+  useEffect(() => {
+    return () => {
+      if (backTimerRef.current) {
+        clearTimeout(backTimerRef.current);
+        backTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const scheduleBack = (delayMs: number) => {
+    if (backTimerRef.current) clearTimeout(backTimerRef.current);
+    backTimerRef.current = setTimeout(() => {
+      backTimerRef.current = null;
+      router.back();
+    }, delayMs);
+  };
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: tokens.bg }}>
       <ReportCommentSheet
         targetId={targetId}
         targetType={targetType}
         authorName={authorName}
-        onSubmitted={() => router.back()}
-        onBlocked={() => router.back()}
+        onSubmitted={() => {
+          scheduleBack(1100);
+        }}
+        onBlocked={() => {
+          scheduleBack(900);
+        }}
       />
     </SafeAreaView>
 );
@@ -817,7 +1019,7 @@ func buildTabsLayoutTSX(proj AppProject) string {
 		iconName := nonEmpty(tab.Icon, "grid")
 		isCartTab := item.action == "" && (tab.ScreenID == "cart" || tab.Icon == "shopping-cart")
 		isCenter := idx == centerIdx
-		iconExpr := fmt.Sprintf(`<TabGlyph name=%q color={color} size={size} focused={focused} styleMode={tokens.tabBarStyle} raised={tokens.tabBarStyle === "center_action" && %t} accent={raisedBg} accentInk={raisedInk} pillBg={pillBg} dotColor={activeTint} />`, iconName, isCenter)
+		iconExpr := fmt.Sprintf(`<TabGlyph name=%q color={color} size={size} focused={focused} styleMode={tokens.tabBarStyle} raised={tokens.tabBarStyle === "center_action" && %t} accent={raisedBg} accentInk={raisedInk} barBg={barBg} pillBg={pillBg} dotColor={activeTint} />`, iconName, isCenter)
 		listenersExpr := ""
 		if item.action == "open_drawer" {
 			listenersExpr = `
@@ -837,14 +1039,18 @@ func buildTabsLayoutTSX(proj AppProject) string {
         }}`, strings.TrimSpace(tab.ActionTarget))
 		}
 		if isCartTab {
+			badgeStyleExpr := ""
+			if isCenter {
+				badgeStyleExpr = "\n          tabBarBadgeStyle: tokens.tabBarStyle === \"center_action\" ? { marginTop: -12, marginLeft: 10 } : undefined,"
+			}
 			tabEntries = append(tabEntries, fmt.Sprintf(`      <Tabs.Screen
         name=%q
         options={{
           title: %q,
           tabBarIcon: ({ color, size, focused }) => %s,
-          tabBarBadge: itemCount > 0 ? itemCount : undefined,
+          tabBarBadge: itemCount > 0 ? itemCount : undefined,%s
         }}%s
-      />`, routeName, tab.Label, iconExpr, listenersExpr))
+      />`, routeName, tab.Label, iconExpr, badgeStyleExpr, listenersExpr))
 		} else {
 			tabEntries = append(tabEntries, fmt.Sprintf(`      <Tabs.Screen
         name=%q
@@ -959,6 +1165,7 @@ function TabGlyph({
   raised = false,
   accent = "#2563EB",
   accentInk = "#FFFFFF",
+  barBg = "#FFFFFF",
   pillBg = "rgba(37,99,235,0.14)",
   dotColor = "#2563EB",
 }: {
@@ -970,6 +1177,7 @@ function TabGlyph({
   raised?: boolean;
   accent?: string;
   accentInk?: string;
+  barBg?: string;
   pillBg?: string;
   dotColor?: string;
 }) {
@@ -979,10 +1187,12 @@ function TabGlyph({
     return (
       <View
         style={{
-          width: 48,
-          height: 48,
+          width: 52,
+          height: 52,
           borderRadius: 999,
           backgroundColor: accent,
+          borderWidth: 3,
+          borderColor: barBg,
           alignItems: "center",
           justifyContent: "center",
           marginTop: -22,
@@ -994,6 +1204,23 @@ function TabGlyph({
         }}
       >
         <Feather name={glyph} size={size + 1} color={accentInk} />
+      </View>
+    );
+  }
+  if (styleMode === "top_line") {
+    return (
+      <View style={{ alignItems: "center", justifyContent: "center", paddingTop: 4, gap: 4 }}>
+        <View
+          style={{
+            position: "absolute",
+            top: -4,
+            width: 22,
+            height: 2.5,
+            borderRadius: 999,
+            backgroundColor: focused ? dotColor : "transparent",
+          }}
+        />
+        <Feather name={glyph} size={size} color={iconCol} />
       </View>
     );
   }
@@ -1039,18 +1266,22 @@ export default function TabsLayout() {
   const bottomPad = Math.max(insets.bottom, 6);
   const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)" : "rgba(15,23,42,0.1)";
 
-  const isBrandDarkInk = tokens.accentInk !== "#FFFFFF";
+  const isBrandDarkInk = !tokens.isDark && tokens.accentInk !== "#FFFFFF";
   const barBg =
     tokens.tabBarSurface === "dark"
       ? "#0F172A"
       : tokens.tabBarSurface === "brand"
-        ? tokens.accent
+        ? tokens.isDark
+          ? "#131C2E"
+          : tokens.accent
         : tokens.card;
   const activeTint =
     tokens.tabBarSurface === "dark"
       ? "#FFFFFF"
       : tokens.tabBarSurface === "brand"
-        ? tokens.accentInk
+        ? tokens.isDark
+          ? "#FFFFFF"
+          : tokens.accentInk
         : tokens.accent;
   const inactiveTint =
     tokens.tabBarSurface === "dark"
@@ -1058,7 +1289,7 @@ export default function TabsLayout() {
       : tokens.tabBarSurface === "brand"
         ? isBrandDarkInk
           ? "rgba(15,23,42,0.58)"
-          : "rgba(255,255,255,0.68)"
+          : "rgba(255,255,255,0.72)"
         : tokens.muted;
   const barBorder =
     tokens.tabBarSurface === "dark"
@@ -1106,8 +1337,8 @@ export default function TabsLayout() {
         : tokens.tabBarStyle === "top_line"
           ? {
               backgroundColor: barBg,
-              borderTopWidth: 2,
-              borderTopColor: activeTint,
+              borderTopWidth: 1,
+              borderTopColor: barBorder,
               height: (showLabels ? 64 : 56) + bottomPad,
               paddingTop: 4,
               paddingBottom: bottomPad,
@@ -1202,8 +1433,20 @@ var studioPhotoEntries = []studioPhotoEntry{
 	{"sling", "studio-sling.jpg"},
 	{"fashion", "studio-fashion.jpg"},
 	{"boutique-fashion", "studio-fashion.jpg"},
+	{"fashion-trench", "studio-fashion-trench.jpg"},
+	{"fashiontrench", "studio-fashion-trench.jpg"},
+	{"fashion-knit", "studio-fashion-knit.jpg"},
+	{"fashionknit", "studio-fashion-knit.jpg"},
+	{"fashion-tote", "studio-fashion-tote.jpg"},
+	{"fashiontote", "studio-fashion-tote.jpg"},
 	{"grocery", "studio-grocery.jpg"},
 	{"grocery-quick-add", "studio-grocery.jpg"},
+	{"grocery-produce", "studio-grocery-produce.jpg"},
+	{"groceryproduce", "studio-grocery-produce.jpg"},
+	{"grocery-bakery", "studio-grocery-bakery.jpg"},
+	{"grocerybakery", "studio-grocery-bakery.jpg"},
+	{"grocery-pantry", "studio-grocery-pantry.jpg"},
+	{"grocerypantry", "studio-grocery-pantry.jpg"},
 	{"editorial", "studio-editorial.jpg"},
 	{"realestate", "studio-realestate.jpg"},
 	{"directory-listings", "studio-realestate.jpg"},
@@ -1211,8 +1454,16 @@ var studioPhotoEntries = []studioPhotoEntry{
 	{"news-magazine", "studio-news.jpg"},
 	{"clinic", "studio-clinic.jpg"},
 	{"business-services", "studio-clinic.jpg"},
+	{"service-cleaning", "studio-service-cleaning.jpg"},
+	{"servicecleaning", "studio-service-cleaning.jpg"},
+	{"service-technician", "studio-service-technician.jpg"},
+	{"servicetechnician", "studio-service-technician.jpg"},
 	{"restaurant", "studio-restaurant.jpg"},
 	{"restaurant-cafe", "studio-restaurant.jpg"},
+	{"restaurant-bowl", "studio-restaurant-bowl.jpg"},
+	{"restaurantbowl", "studio-restaurant-bowl.jpg"},
+	{"restaurant-espresso", "studio-restaurant-espresso.jpg"},
+	{"restaurantespresso", "studio-restaurant-espresso.jpg"},
 	{"courses", "studio-courses.jpg"},
 	{"courses-lms", "studio-courses.jpg"},
 	{"podcast", "studio-podcast.jpg"},
@@ -1231,10 +1482,14 @@ var studioPhotoEntries = []studioPhotoEntry{
 	{"nonprofit-charity", "studio-nonprofit.jpg"},
 	{"auto", "studio-auto.jpg"},
 	{"auto-motors", "studio-auto.jpg"},
+	{"auto-suv", "studio-auto-suv.jpg"},
+	{"autosuv", "studio-auto-suv.jpg"},
+	{"auto-interior", "studio-auto-interior.jpg"},
+	{"autointerior", "studio-auto-interior.jpg"},
 	{"agency", "studio-agency.jpg"},
 	{"agency-portfolio", "studio-agency.jpg"},
 	{"electronics-megastore", "studio-headphones.jpg"},
-	{"local-services-marketplace", "studio-clinic.jpg"},
+	{"local-services-marketplace", "studio-service-cleaning.jpg"},
 }
 
 func studioPhotoFilenameForKey(raw string) (string, bool) {
@@ -1298,6 +1553,36 @@ func collectReferencedStudioPhotoFiles(proj AppProject) map[string]bool {
 	for _, slide := range sys.Welcome.Slides {
 		if fname, ok := studioPhotoFilenameForKey(slide.Photo); ok {
 			included[fname] = true
+		}
+	}
+	// For offline sample commerce apps, bundle the sample catalog studio photos (bounded to keep app size lean).
+	if proj.Source.Mode == "sample" || strings.TrimSpace(proj.Source.WPURL) == "" {
+		hasCommerce := false
+		for _, scr := range proj.Screens {
+			for _, blk := range scr.Blocks {
+				if blk.Type == "product_grid" || blk.Type == "product_carousel" || blk.Type == "cart_summary" {
+					hasCommerce = true
+					break
+				}
+			}
+			if hasCommerce {
+				break
+			}
+		}
+		if hasCommerce {
+			for _, sampleFile := range []string{
+				"studio-fashion-trench.jpg",
+				"studio-sneakers.jpg",
+				"studio-smartwatch.jpg",
+				"studio-headphones.jpg",
+				"studio-sling.jpg",
+				"studio-pourover.jpg",
+			} {
+				if len(included) >= 8 {
+					break
+				}
+				included[sampleFile] = true
+			}
 		}
 	}
 	if len(included) == 0 {

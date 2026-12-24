@@ -6,7 +6,7 @@ import (
 	"unicode"
 )
 
-// StarterKitMeta describes one of the 10 curated offline Starter Kits shown on Home & 2. Design.
+// StarterKitMeta describes one of the 20 curated offline Starter Kits shown on Home & 2. Design.
 type StarterKitMeta struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
@@ -43,11 +43,11 @@ func BuiltInStarterKits() []StarterKitMeta {
 			Category:    "WooCommerce",
 			Group:       "Commerce",
 			Featured:    true,
-			Tagline:     "Vibrant catalog, quick-add cards, deals, and native checkout",
+			Tagline:     "Vibrant catalog, quick-add cards, categories, deals & native checkout",
 			AccentHex:   "#2563EB",
 			DarkHex:     "#60A5FA",
-			Screens:     8,
-			Highlights:  []string{"Store API Grid", "Deals & Perks", "Native Tabs"},
+			Screens:     9,
+			Highlights:  []string{"Store API Grid", "Categories Grid", "Order Tracker"},
 			Recommended: "General WooCommerce stores, electronics & everyday brands",
 		},
 		{
@@ -108,11 +108,11 @@ func BuiltInStarterKits() []StarterKitMeta {
 			Category:    "Food & Dining",
 			Group:       "Commerce",
 			Featured:    false,
-			Tagline:     "Menu category pills, quick-add dishes, table booking & hours",
-			AccentHex:   "#D97706",
+			Tagline:     "Menu list with dietary tags, quick-add dishes, table booking & hours",
+			AccentHex:   "#B45309",
 			DarkHex:     "#FBBF24",
 			Screens:     8,
-			Highlights:  []string{"Menu Pills", "Reserve a Table", "Hours & Pickup"},
+			Highlights:  []string{"Menu Price List", "Reserve a Table", "Kitchen Notes"},
 			Recommended: "Cafes, bakeries, bistros & local restaurants",
 		},
 		{
@@ -158,7 +158,7 @@ func BuiltInStarterKits() []StarterKitMeta {
 	return append(kits, extraStarterKitMetas()...)
 }
 
-// BuildFromStarterKit creates a complete, valid AppProject from one of the 6 curated offline Starter Kits.
+// BuildFromStarterKit creates a complete, valid AppProject from one of the 20 curated offline Starter Kits.
 func BuildFromStarterKit(slug, name, starterID, sourceMode, wpURL, pressSlug, bundleID string) AppProject {
 	if strings.TrimSpace(starterID) == "" {
 		starterID = "modern-shop"
@@ -234,8 +234,23 @@ func BuildFromStarterKit(slug, name, starterID, sourceMode, wpURL, pressSlug, bu
 		base.Theme.NavigationMode = "tabs_drawer"
 		base.Theme.DrawerEnabled = true
 		base.Theme.TabBarStyle = "dot"
-		base.Screens = commerceScreens(name, "boutique-fashion", "Autumn Capsule '26", "Effortless natural fabrics, tailored silhouettes, and instant mobile checkout.", "editorial", []string{"Linen Trench", "Merino Knit", "Silk Tote"})
-		base.BottomTabs = commerceTabs()
+		base.Publish.FreeShippingThreshold = 120
+		base.Theme.DrawerItems = []DrawerNavItem{
+			{ID: "drw-home", Label: "Home", Icon: "home", Target: "home", Section: "main"},
+			{ID: "drw-shop", Label: "Catalog", Icon: "shopping-bag", Target: "shop", Section: "main"},
+			{ID: "drw-lookbook", Label: "Lookbook", Icon: "sparkles", Target: "lookbook", Section: "main"},
+			{ID: "drw-search", Label: "Search", Icon: "search", Target: "search", Section: "main"},
+			{ID: "drw-cart", Label: "Bag", Icon: "shopping-cart", Target: "cart", Section: "main"},
+			{ID: "drw-profile", Label: "Profile", Icon: "user", Target: "profile", Section: "main"},
+		}
+		base.Screens = commerceScreens(name, "boutique-fashion", "Autumn Capsule '26", "Effortless natural fabrics, tailored silhouettes, and instant mobile checkout.", "editorial", []string{"Linen Trench", "Merino Knit", "Leather Tote"})
+		base.BottomTabs = []BottomTab{
+			{ScreenID: "home", Label: "Home", Icon: "home"},
+			{ScreenID: "shop", Label: "Catalog", Icon: "shopping-bag"},
+			{ScreenID: "lookbook", Label: "Lookbook", Icon: "sparkles"},
+			{ScreenID: "cart", Label: "Bag", Icon: "shopping-cart"},
+			{ScreenID: "profile", Label: "Profile", Icon: "user"},
+		}
 	case "grocery-quick-add":
 		base.Theme.PrimaryHex = "#047857"
 		base.Theme.DarkHex = "#34D399"
@@ -244,8 +259,15 @@ func BuildFromStarterKit(slug, name, starterID, sourceMode, wpURL, pressSlug, bu
 		base.Theme.Density = "compact"
 		base.Theme.TabBarStyle = "active_pill"
 		base.Theme.TabBarSurface = "brand"
+		base.Publish.FreeShippingThreshold = 35
 		base.Screens = commerceScreens(name, "grocery-quick-add", "Fresh Local Delivery in 25 Mins", "Tap any item to add straight to your basket — farm produce, warm sourdough & pantry staples.", "compact", []string{"Avocados", "Sourdough", "Olive Oil"})
-		base.BottomTabs = commerceTabs()
+		base.BottomTabs = []BottomTab{
+			{ScreenID: "home", Label: "Home", Icon: "home"},
+			{ScreenID: "shop", Label: "Aisles", Icon: "shopping-bag"},
+			{ScreenID: "search", Label: "Search", Icon: "search"},
+			{ScreenID: "cart", Label: "Basket", Icon: "shopping-cart"},
+			{ScreenID: "profile", Label: "Profile", Icon: "user"},
+		}
 	case "news-magazine":
 		base.Theme.PrimaryHex = "#C2410C"
 		base.Theme.DarkHex = "#FB923C"
@@ -295,6 +317,7 @@ func BuildFromStarterKit(slug, name, starterID, sourceMode, wpURL, pressSlug, bu
 				Kind:  "tab",
 				Blocks: []Block{
 					{ID: "blk-profile", Type: "profile_card", Title: "Account", DataBinding: "wp:account", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
+					{ID: "blk-blank-legal", Type: "legal_links", Title: "Privacy & Terms", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
 				},
 			},
 		}
@@ -303,10 +326,10 @@ func BuildFromStarterKit(slug, name, starterID, sourceMode, wpURL, pressSlug, bu
 			{ScreenID: "profile", Label: "Profile", Icon: "user"},
 		}
 	case "restaurant-cafe":
-		base.Theme.PrimaryHex = "#D97706"
+		base.Theme.PrimaryHex = "#B45309"
 		base.Theme.DarkHex = "#FBBF24"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#C2410C"
+		base.Theme.GradientEndHex = "#9A3412"
 		base.Theme.GradientAngle = 135
 		base.Theme.SurfaceMood = "warm_paper"
 		base.Theme.FontPreset = "Geometric Sans"
@@ -324,7 +347,7 @@ func BuildFromStarterKit(slug, name, starterID, sourceMode, wpURL, pressSlug, bu
 		base.Theme.PrimaryHex = "#4F46E5"
 		base.Theme.DarkHex = "#818CF8"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#7C3AED"
+		base.Theme.GradientEndHex = "#6D28D9"
 		base.Theme.GradientAngle = 135
 		base.Theme.FontPreset = "Geometric Sans"
 		base.Theme.TabBarStyle = "floating_pill"
@@ -332,6 +355,7 @@ func BuildFromStarterKit(slug, name, starterID, sourceMode, wpURL, pressSlug, bu
 		base.BottomTabs = []BottomTab{
 			{ScreenID: "home", Label: "Learn", Icon: "home"},
 			{ScreenID: "courses", Label: "Courses", Icon: "layers"},
+			{ScreenID: "syllabus", Label: "Syllabus", Icon: "calendar"},
 			{ScreenID: "search", Label: "Search", Icon: "search"},
 			{ScreenID: "profile", Label: "Member", Icon: "user"},
 		}
@@ -353,7 +377,7 @@ func BuildFromStarterKit(slug, name, starterID, sourceMode, wpURL, pressSlug, bu
 		base.Theme.PrimaryHex = "#7C3AED"
 		base.Theme.DarkHex = "#A78BFA"
 		base.Theme.ColorStyle = "gradient"
-		base.Theme.GradientEndHex = "#E11D48"
+		base.Theme.GradientEndHex = "#BE123C"
 		base.Theme.GradientAngle = 135
 		base.Theme.Mode = "dark"
 		base.Theme.SurfaceMood = "midnight"
@@ -363,6 +387,7 @@ func BuildFromStarterKit(slug, name, starterID, sourceMode, wpURL, pressSlug, bu
 		base.BottomTabs = []BottomTab{
 			{ScreenID: "home", Label: "Listen", Icon: "home"},
 			{ScreenID: "episodes", Label: "Episodes", Icon: "newspaper"},
+			{ScreenID: "supporters", Label: "Hosts", Icon: "star"},
 			{ScreenID: "search", Label: "Search", Icon: "search"},
 			{ScreenID: "profile", Label: "Library", Icon: "user"},
 		}
@@ -401,9 +426,16 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 
 	// Kit-tailored flagship commerce blocks (announcement, stories, bento, promos, video, brands, reviews)
 	announceMsg := "Free Express Delivery Over $75"
-	announceCode := "NOVA20"
+	announceCode := "SAVE20"
 	heroPhoto := "commerceHero"
-	headerSub := "Native Mobile Store"
+	headerSub := "Curated Tech & Everyday Gear"
+	freeThreshold := 75
+	shopTitle := "Shop"
+	shopHeaderTitle := "Shop Catalog"
+	shopHeaderSub := "Curated essentials & instant cart"
+	shopRightBadge := "Cart"
+	cartTitle := "Cart"
+	cartHeaderTitle := "Your Cart"
 	stories := []map[string]any{
 		{"id": "s1", "label": "New Drops", "badge": "NEW", "headline": "AeroPulse Runners", "subtitle": "Featherweight responsive sneakers.", "cta_label": "Shop Footwear", "photo": "sneakers", "target": "shop", "color": "#2563EB"},
 		{"id": "s2", "label": "Flash 30%", "badge": "DEAL", "headline": "NovaWatch Ultra", "subtitle": "10-day battery titanium GPS watch.", "cta_label": "View Deal", "photo": "smartwatch", "target": "shop", "color": "#7C3AED"},
@@ -428,24 +460,31 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 
 	switch kitID {
 	case "boutique-fashion":
-		announceMsg = "Complimentary Express Returns on Autumn Capsule"
+		announceMsg = "Complimentary Express Delivery Over $120"
 		announceCode = "ATELIER15"
-		heroPhoto = "fashion"
+		heroPhoto = "fashionTrench"
 		headerSub = "Copenhagen · Autumn '26"
+		freeThreshold = 120
+		shopTitle = "Catalog"
+		shopHeaderTitle = "Atelier Catalog"
+		shopHeaderSub = "Tailored pieces & seasonal edits"
+		shopRightBadge = "Bag"
+		cartTitle = "Bag"
+		cartHeaderTitle = "Your Bag"
 		stories = []map[string]any{
-			{"id": "f1", "label": "Lookbook", "badge": "EDIT", "headline": "Autumn Capsule '26", "subtitle": "Structured Belgian linen & warm camel tones.", "cta_label": "Shop Edit", "photo": "fashion", "target": "shop", "color": "#BE123C"},
-			{"id": "f2", "label": "Leather", "badge": "NEW", "headline": "Nordic Carry", "subtitle": "Vegetable-tanned everyday totes & slings.", "cta_label": "View Bags", "photo": "sling", "target": "shop", "color": "#9F1239"},
-			{"id": "f3", "label": "Atelier", "badge": "CRAFT", "headline": "Natural Fabrics", "subtitle": "Breathable merino wool & organic cotton.", "cta_label": "Explore", "photo": "editorial", "target": "shop", "color": "#B45309"},
-			{"id": "f4", "label": "Rituals", "badge": "HOME", "headline": "Morning Objects", "subtitle": "Ceramic pour-overs & tactile living pieces.", "cta_label": "Browse", "photo": "pourover", "target": "shop", "color": "#475569"},
+			{"id": "f1", "label": "Lookbook", "badge": "EDIT", "headline": "Autumn Capsule '26", "subtitle": "Structured Belgian linen & warm camel tones.", "cta_label": "View Lookbook", "photo": "fashionTrench", "target": "lookbook", "color": "#BE123C"},
+			{"id": "f2", "label": "Knitwear", "badge": "COZY", "headline": "Extra-Fine Merino", "subtitle": "Ribbed crewneck silhouettes woven in oatmeal.", "cta_label": "Shop Knits", "photo": "fashionKnit", "target": "shop", "color": "#9F1239"},
+			{"id": "f3", "label": "Leather", "badge": "NEW", "headline": "Structured Totes", "subtitle": "Vegetable-tanned everyday totes & slings.", "cta_label": "View Bags", "photo": "fashionTote", "target": "shop", "color": "#B45309"},
+			{"id": "f4", "label": "Atelier", "badge": "CRAFT", "headline": "Natural Fabrics", "subtitle": "Breathable merino wool & organic cotton.", "cta_label": "Explore", "photo": "fashion", "target": "shop", "color": "#475569"},
 		}
-		bentoPrimary = map[string]any{"badge": "CAPSULE EDIT", "title": "Camel Linen Trench", "meta": "$168 · Tailored Fit", "photo": "fashion"}
+		bentoPrimary = map[string]any{"badge": "CAPSULE EDIT", "title": "Camel Linen Trench", "meta": "$168 · Tailored Fit", "photo": "fashionTrench"}
 		bentoSecondary = []map[string]any{
-			{"badge": "LEATHER", "title": "Minimalist Sling", "meta": "$96", "photo": "sling"},
-			{"badge": "LIVING", "title": "Atelier Objects", "meta": "$44", "photo": "pourover"},
+			{"badge": "KNITWEAR", "title": "Merino Crewneck", "meta": "$94", "photo": "fashionKnit"},
+			{"badge": "LEATHER", "title": "Pebbled Tote", "meta": "$142", "photo": "fashionTote"},
 		}
 		promos = []map[string]any{
-			{"badge": "CAPSULE", "title": "Weekend Sets", "subtitle": "Save $30 on 3-piece", "cta": "Shop", "photo": "fashion"},
-			{"badge": "ACCESSORIES", "title": "Leather Goods", "subtitle": "Hand-stitched bags", "cta": "Explore", "photo": "sling"},
+			{"badge": "CAPSULE", "title": "Weekend Knits", "subtitle": "Save $30 on 2+ pieces", "cta": "Shop", "photo": "fashionKnit"},
+			{"badge": "ACCESSORIES", "title": "Leather Totes", "subtitle": "Hand-stitched bags", "cta": "Explore", "photo": "fashionTote"},
 		}
 		brands = []string{"Atelier Nord", "Copenhagen Knit", "Studio Linen", "Sora Leather", "Kinfolk Edit"}
 		reviews = []map[string]any{
@@ -454,24 +493,31 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 			{"author": "Hannah L.", "rating": 5, "text": "Sized true to fit and my exchange was handled in one tap.", "verified": false},
 		}
 	case "grocery-quick-add":
-		announceMsg = "25-Min Express Delivery · Free on First Basket"
+		announceMsg = "25-Min Express Delivery · Free Over $35"
 		announceCode = "FRESH10"
 		heroPhoto = "grocery"
 		headerSub = "Local Organic Market"
+		freeThreshold = 35
+		shopTitle = "Aisles"
+		shopHeaderTitle = "Market Aisles"
+		shopHeaderSub = "Farm produce, warm sourdough & pantry staples"
+		shopRightBadge = "Basket"
+		cartTitle = "Basket"
+		cartHeaderTitle = "Your Basket"
 		stories = []map[string]any{
-			{"id": "g1", "label": "Organic", "badge": "FRESH", "headline": "Morning Harvest", "subtitle": "Picked today from regional family farms.", "cta_label": "Shop Produce", "photo": "grocery", "target": "shop", "color": "#059669"},
-			{"id": "g2", "label": "Bakery", "badge": "WARM", "headline": "72h Sourdough", "subtitle": "Crusty country loaves baked at 5 AM.", "cta_label": "Order Bread", "photo": "restaurant", "target": "shop", "color": "#D97706"},
-			{"id": "g3", "label": "Coffee", "badge": "ROAST", "headline": "Single-Origin", "subtitle": "Freshly roasted beans & pour-over kits.", "cta_label": "Browse", "photo": "pourover", "target": "shop", "color": "#0D9488"},
-			{"id": "g4", "label": "Bundles", "badge": "SAVE", "headline": "Weekend Pantry", "subtitle": "Save 20% on curated table boxes.", "cta_label": "See Deals", "photo": "editorial", "target": "shop", "color": "#16A34A"},
+			{"id": "g1", "label": "Organic", "badge": "FRESH", "headline": "Morning Harvest", "subtitle": "Picked today from regional family farms.", "cta_label": "Shop Produce", "photo": "groceryProduce", "target": "shop", "color": "#047857"},
+			{"id": "g2", "label": "Bakery", "badge": "WARM", "headline": "72h Sourdough", "subtitle": "Crusty country loaves baked at 5 AM.", "cta_label": "Order Bread", "photo": "groceryBakery", "target": "shop", "color": "#B45309"},
+			{"id": "g3", "label": "Pantry", "badge": "ESTATE", "headline": "Cold-Pressed Oils", "subtitle": "Early harvest olive oil & pasture-raised eggs.", "cta_label": "Browse", "photo": "groceryPantry", "target": "shop", "color": "#0F766E"},
+			{"id": "g4", "label": "Roastery", "badge": "ROAST", "headline": "Single-Origin", "subtitle": "Small-batch Colombian beans roasted weekly.", "cta_label": "See Deals", "photo": "pourover", "target": "deals", "color": "#047857"},
 		}
-		bentoPrimary = map[string]any{"badge": "25-MIN DELIVERY", "title": "Farm Harvest Box", "meta": "$24 · Organic Pick", "photo": "grocery"}
+		bentoPrimary = map[string]any{"badge": "25-MIN DELIVERY", "title": "Organic Avocados & Greens", "meta": "$24 · Harvest Box", "photo": "groceryProduce"}
 		bentoSecondary = []map[string]any{
-			{"badge": "BAKERY", "title": "Warm Sourdough", "meta": "$6.50", "photo": "restaurant"},
-			{"badge": "COFFEE", "title": "Roast Reserve", "meta": "$16.00", "photo": "pourover"},
+			{"badge": "BAKERY", "title": "Warm Sourdough", "meta": "$6.50", "photo": "groceryBakery"},
+			{"badge": "PANTRY", "title": "Estate Olive Oil", "meta": "$14.50", "photo": "groceryPantry"},
 		}
 		promos = []map[string]any{
-			{"badge": "PRODUCE", "title": "Organic Greens", "subtitle": "Picked this morning", "cta": "Shop", "photo": "grocery"},
-			{"badge": "ROASTERY", "title": "Fresh Coffee", "subtitle": "Small-batch beans", "cta": "Explore", "photo": "pourover"},
+			{"badge": "PRODUCE", "title": "Organic Harvest", "subtitle": "Picked this morning", "cta": "Shop", "photo": "groceryProduce"},
+			{"badge": "BAKERY", "title": "Warm Sourdough", "subtitle": "Stone-baked at 5 AM", "cta": "Explore", "photo": "groceryBakery"},
 		}
 		brands = []string{"Valley Farms", "Hearth Bakery", "SunPress Oil", "Meadow Dairy", "Roast Craft"}
 		reviews = []map[string]any{
@@ -508,7 +554,7 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 		// Express Grocery: Promo Bar -> Search Header -> Aisle Pills -> 2-Up Promo Banners -> Quick-Add Product Grid -> Bento
 		homeBlocks = []Block{
 			{ID: "blk-home-announce", Type: "announcement_bar", Title: announceMsg, DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"message": announceMsg, "code": announceCode}},
-			{ID: "blk-home-header", Type: "header", Title: appName, DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"header_style": "search", "subtitle": "Delivering in 25 mins · " + headerSub, "right_badge": "Cart", "search_placeholder": "Search avocados, sourdough, coffee..."}},
+			{ID: "blk-home-header", Type: "header", Title: appName, DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"header_style": "search", "subtitle": "Delivering in 25 mins · " + headerSub, "right_badge": "Basket", "search_placeholder": "Search avocados, sourdough, coffee..."}},
 			{ID: "blk-home-cats", Type: "category_strip", Title: "Shop by Aisle", DataBinding: "woo:categories", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}},
 			{ID: "blk-home-promos", Type: "promo_banner_grid", Title: "Fresh Today", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"layout": "2-up", "banners": promos}},
 			{ID: "blk-home-grid", Type: "product_grid", Title: "Quick-Add Staples", DataBinding: "woo:featured", StylePreset: style, Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"columns": 2, "limit": 6, "show_quick_add": true}},
@@ -525,24 +571,25 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 			{ID: "blk-home-cta", Type: "cta_banner", Title: "Weekly Basket Rewards", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "profile"}, Props: map[string]any{"subtitle": "Earn free warm sourdough every 6th local delivery.", "cta_label": "View Rewards"}},
 		}
 	default:
-		// Modern Flagship Store: Search Header -> 4-Col Quick Action Grid -> Split Promo Hero -> Flash Sale -> Bento -> Product Grid
+		// Modern Flagship Store: Search Header -> Live Order Tracker -> 4-Col Quick Action Grid -> Split Promo Hero -> Flash Sale -> Bento -> Product Grid
 		homeBlocks = []Block{
 			{ID: "blk-home-header", Type: "header", Title: appName, DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"header_style": "search", "subtitle": headerSub, "right_badge": "Cart", "search_placeholder": "Search sneakers, audio, smartwatches..."}},
+			{ID: "blk-home-order-status", Type: "order_status_card", Title: "Active Delivery", DataBinding: "woo:orders", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "profile"}, Props: map[string]any{"preview_state": "shipped", "label": "Order #4082"}},
 			{ID: "blk-home-quick", Type: "quick_action_grid", Title: "Quick Actions", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{
 				"columns": 4,
 				"items": []map[string]string{
+					{"label": "Categories", "icon": "grid", "target": "categories", "color": "#2563EB"},
 					{"label": "Flash Deals", "icon": "tag", "target": "deals", "color": "#E11D48"},
-					{"label": "New Drops", "icon": "sparkles", "target": "shop", "color": "#2563EB"},
 					{"label": "Track Order", "icon": "truck", "target": "profile", "color": "#0D9488"},
-					{"label": "Rewards", "icon": "gift", "target": "profile", "color": "#D97706"},
+					{"label": "Rewards", "icon": "gift", "target": "profile", "color": "#B45309"},
 				},
 			}},
 			{ID: "blk-home-hero", Type: "hero_slider", Title: heroTitle, DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"hero_style": "split_promo", "subtitle": heroSub, "cta_label": "Shop Collection", "badge": "LIMITED DROP", "photo": "headphones"}},
-			{ID: "blk-home-flash", Type: "flash_sale_countdown", Title: "Weekend Flash Drop", DataBinding: "woo:on_sale", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"subtitle": "Up to 25% off curated essentials", "badge": "FLASH SALE", "hours_remaining": 11, "cta_label": "Shop Now"}},
-			{ID: "blk-home-bento", Type: "bento_grid", Title: "Curated Collections", DataBinding: "woo:featured", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"primary_tile": bentoPrimary, "secondary_tiles": bentoSecondary}},
-			{ID: "blk-home-cats", Type: "category_strip", Title: "Browse Categories", DataBinding: "woo:categories", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}},
+			{ID: "blk-home-flash", Type: "flash_sale_countdown", Title: "Weekend Flash Drop", DataBinding: "woo:on_sale", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "deals"}, Props: map[string]any{"subtitle": "Up to 25% off curated essentials", "badge": "FLASH SALE", "hours_remaining": 11, "cta_label": "Shop Now"}},
+			{ID: "blk-home-bento", Type: "bento_grid", Title: "Curated Collections", DataBinding: "woo:featured", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "categories"}, Props: map[string]any{"primary_tile": bentoPrimary, "secondary_tiles": bentoSecondary}},
+			{ID: "blk-home-cats", Type: "category_strip", Title: "Browse Categories", DataBinding: "woo:categories", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "categories"}, Props: map[string]any{"layout_style": "photo_circles"}},
 			{ID: "blk-home-grid", Type: "product_grid", Title: "Featured Products", DataBinding: "woo:featured", StylePreset: style, Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"columns": 2, "limit": 6, "show_quick_add": true}},
-			{ID: "blk-home-promos", Type: "promo_banner_grid", Title: "Seasonal Offers", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"layout": "2-up", "banners": promos}},
+			{ID: "blk-home-promos", Type: "promo_banner_grid", Title: "Seasonal Offers", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "deals"}, Props: map[string]any{"layout": "2-up", "banners": promos}},
 			{ID: "blk-home-stories", Type: "stories_bar", Title: "Featured Highlights", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"stories": stories}},
 			{ID: "blk-home-tabbed", Type: "tabbed_feed", Title: "Shop by Collection", DataBinding: "woo:all", StylePreset: style, Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}},
 			{ID: "blk-home-brands", Type: "brand_strip", Title: "Featured Brands", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"brands": brands}},
@@ -555,7 +602,57 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 		}
 	}
 
-	return []Screen{
+	shopTrustItems := []map[string]string{
+		{"icon": "truck", "label": "Fast Shipping", "sub": "Free over $75"},
+		{"icon": "shield", "label": "30-Day Returns", "sub": "Easy exchanges"},
+		{"icon": "lock", "label": "Verified Pay", "sub": "Encrypted checkout"},
+	}
+	cartTrustItems := []map[string]string{
+		{"icon": "lock", "label": "SSL Encrypted", "sub": "Safe checkout"},
+		{"icon": "truck", "label": "Tracked Delivery", "sub": "Live updates"},
+		{"icon": "shield", "label": "Easy Returns", "sub": "30-day window"},
+	}
+	profileFaqItems := []map[string]string{
+		{"q": "Where can I track my order?", "a": "Order updates appear inside your Profile tab automatically."},
+		{"q": "Are payments secure?", "a": "Yes — payments run directly through your store's verified checkout."},
+		{"q": "How do returns work?", "a": "Start a hassle-free exchange or refund within 30 days of delivery."},
+	}
+	pdpTrust1 := "Free shipping on orders over $75"
+	pdpTrust2 := "30-day easy returns · Secure checkout"
+	if kitID == "boutique-fashion" {
+		shopTrustItems = []map[string]string{
+			{"icon": "truck", "label": "Express Post", "sub": "Free over $120"},
+			{"icon": "shield", "label": "Free Size Swap", "sub": "30-day exchanges"},
+			{"icon": "lock", "label": "Secure Pay", "sub": "Encrypted checkout"},
+		}
+		cartTrustItems = []map[string]string{
+			{"icon": "lock", "label": "Encrypted Bag", "sub": "Safe checkout"},
+			{"icon": "truck", "label": "Express Courier", "sub": "Free over $120"},
+			{"icon": "shield", "label": "Easy Exchanges", "sub": "Free size swaps"},
+		}
+		pdpTrust1 = "Complimentary express post over $120"
+		pdpTrust2 = "Free size swaps & returns within 30 days"
+	} else if kitID == "grocery-quick-add" {
+		shopTrustItems = []map[string]string{
+			{"icon": "truck", "label": "25-Min Delivery", "sub": "Free over $35"},
+			{"icon": "shield", "label": "Freshness Guarantee", "sub": "Instant credit"},
+			{"icon": "lock", "label": "Cold-Chain Pack", "sub": "Chilled transit"},
+		}
+		cartTrustItems = []map[string]string{
+			{"icon": "truck", "label": "25-Min Express", "sub": "Free over $35"},
+			{"icon": "shield", "label": "Freshness Guarantee", "sub": "Instant credit for damaged produce"},
+			{"icon": "lock", "label": "Safe Checkout", "sub": "Cards & wallets"},
+		}
+		profileFaqItems = []map[string]string{
+			{"q": "Where can I track my delivery?", "a": "Live courier ETA updates appear automatically inside your Profile tab."},
+			{"q": "How does the Freshness Guarantee work?", "a": "Report any bruised or damaged produce in 1 tap for an instant credit — no return needed."},
+			{"q": "When is delivery free?", "a": "Local cold-chain delivery is free on every basket over $35."},
+		}
+		pdpTrust1 = "Free 25-min chilled delivery over $35"
+		pdpTrust2 = "Freshness Guarantee · Instant credit for damaged produce"
+	}
+
+	screens := []Screen{
 		{
 			ID:     "home",
 			Title:  "Home",
@@ -565,20 +662,47 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 		},
 		{
 			ID:    "shop",
-			Title: "Shop",
+			Title: shopTitle,
 			Icon:  "shopping-bag",
 			Kind:  "tab",
-			Blocks: []Block{
-				{ID: "blk-shop-header", Type: "header", Title: "Shop Catalog", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"subtitle": "Browse live inventory & instant cart", "right_badge": "Cart"}},
-				{ID: "blk-shop-cats", Type: "category_strip", Title: "Filter by Category", DataBinding: "woo:categories", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}},
-				{ID: "blk-shop-promos", Type: "promo_banner_grid", Title: "Featured Collections", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"layout": "2-up", "banners": promos}},
-				{ID: "blk-shop-grid", Type: "product_grid", Title: "All Products", DataBinding: "woo:all", StylePreset: style, Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"columns": 2, "limit": 8, "show_quick_add": true}},
-				{ID: "blk-shop-trust", Type: "trust_strip", Title: "Shop With Confidence", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
-					{"icon": "truck", "label": "Fast Shipping", "sub": "Free over $75"},
-					{"icon": "shield", "label": "30-Day Returns", "sub": "Easy exchanges"},
-					{"icon": "lock", "label": "Verified Pay", "sub": "Encrypted checkout"},
-				}}},
-			},
+			Blocks: func() []Block {
+				blocks := []Block{
+					{ID: "blk-shop-header", Type: "header", Title: shopHeaderTitle, DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"subtitle": shopHeaderSub, "right_badge": shopRightBadge}},
+					{ID: "blk-shop-cats", Type: "category_strip", Title: func() string {
+						if kitID == "grocery-quick-add" {
+							return "Filter by Aisle"
+						}
+						return "Filter by Category"
+					}(), DataBinding: "woo:categories", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}},
+					{ID: "blk-shop-promos", Type: "promo_banner_grid", Title: "Featured Collections", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: func() string {
+						if kitID == "boutique-fashion" {
+							return "lookbook"
+						}
+						return "deals"
+					}()}, Props: map[string]any{"layout": "2-up", "banners": promos}},
+				}
+				if kitID == "grocery-quick-add" {
+					blocks = append(blocks, Block{
+						ID: "blk-shop-aisle-menu", Type: "menu_list", Title: "Express Quick-Add Aisles", DataBinding: "woo:all", StylePreset: "compact", Visible: true,
+						Action: TapAction{Type: "add_to_cart", Target: "cart"}, Props: map[string]any{"show_photos": true, "button_action": "quick_add"},
+					})
+				} else {
+					blocks = append(blocks, Block{
+						ID: "blk-shop-grid", Type: "product_grid", Title: func() string {
+							if kitID == "boutique-fashion" {
+								return "All Pieces"
+							}
+							return "All Products"
+						}(), DataBinding: "woo:all", StylePreset: style, Visible: true,
+						Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"columns": 2, "limit": 8, "show_quick_add": true},
+					})
+				}
+				blocks = append(blocks, Block{
+					ID: "blk-shop-trust", Type: "trust_strip", Title: "Shop With Confidence", DataBinding: "custom", StylePreset: style, Visible: true,
+					Action: TapAction{Type: "none"}, Props: map[string]any{"items": shopTrustItems},
+				})
+				return blocks
+			}(),
 		},
 		{
 			ID:    "search",
@@ -589,24 +713,20 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 				{ID: "blk-search-bar", Type: "search_bar", Title: "Search products & collections...", DataBinding: "woo:search", StylePreset: style, Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"enable_barcode": false, "recent_searches": recentSearches}},
 				{ID: "blk-search-cats", Type: "category_strip", Title: "Popular Categories", DataBinding: "woo:categories", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}},
 				{ID: "blk-search-trending", Type: "product_carousel", Title: "Trending Now", DataBinding: "woo:featured", StylePreset: style, Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"limit": 6}},
-				{ID: "blk-search-cta", Type: "cta_banner", Title: "Browse Full Collection", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"subtitle": "Filter by category, compare prices, and add to bag in one tap.", "cta_label": "Open Catalog"}},
+				{ID: "blk-search-cta", Type: "cta_banner", Title: "Browse Full Collection", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"subtitle": "Filter by category, compare prices, and add in one tap.", "cta_label": "Open " + shopTitle}},
 			},
 		},
 		{
 			ID:    "cart",
-			Title: "Cart",
+			Title: cartTitle,
 			Icon:  "shopping-cart",
 			Kind:  "tab",
 			Blocks: []Block{
-				{ID: "blk-cart-header", Type: "header", Title: "Your Bag", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}},
-				{ID: "blk-cart-items", Type: "cart_summary", Title: "Order Summary", DataBinding: "woo:cart", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}},
+				{ID: "blk-cart-header", Type: "header", Title: cartHeaderTitle, DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}},
+				{ID: "blk-cart-items", Type: "cart_summary", Title: "Order Summary", DataBinding: "woo:cart", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"free_shipping_threshold": freeThreshold, "promo_placeholder": announceCode}},
 				{ID: "blk-cart-checkout", Type: "checkout_handoff", Title: "Secure Checkout", DataBinding: "woo:checkout", StylePreset: style, Visible: true, Action: TapAction{Type: "open_url", Target: "/checkout"}, Props: map[string]any{"button_label": "Proceed to Checkout", "note": "Secure checkout with full card, wallet & coupon support."}},
-				{ID: "blk-cart-upsell", Type: "product_carousel", Title: "Complete Your Order", DataBinding: "woo:featured", StylePreset: style, Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"limit": 4}},
-				{ID: "blk-cart-trust", Type: "trust_strip", Title: "Checkout Guarantees", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
-					{"icon": "lock", "label": "SSL Encrypted", "sub": "Safe checkout"},
-					{"icon": "truck", "label": "Tracked Delivery", "sub": "Live updates"},
-					{"icon": "shield", "label": "Easy Returns", "sub": "30-day window"},
-				}}},
+				{ID: "blk-cart-upsell", Type: "product_carousel", Title: "Complete Your Order", DataBinding: "woo:featured", StylePreset: style, Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"limit": 4, "exclude_cart_items": true}},
+				{ID: "blk-cart-trust", Type: "trust_strip", Title: "Checkout Guarantees", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": cartTrustItems}},
 			},
 		},
 		{
@@ -616,12 +736,8 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 			Kind:  "tab",
 			Blocks: []Block{
 				{ID: "blk-profile-card", Type: "profile_card", Title: "Customer Account", DataBinding: "wp:account", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"enable_biometric": false, "show_reorder": true, "show_offline_saved": true, "show_delete_account": true}},
-				{ID: "blk-profile-perks", Type: "cta_banner", Title: "Member Perks & Alerts", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"subtitle": "Get instant order tracking, faster re-orders, and early access to seasonal drops.", "cta_label": "Explore Deals"}},
-				{ID: "blk-profile-faq", Type: "faq_accordion", Title: "Help & Shipping", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
-					{"q": "Where can I track my order?", "a": "Order updates appear inside your Profile tab automatically."},
-					{"q": "Are payments secure?", "a": "Yes — payments run directly through your store's verified checkout."},
-					{"q": "How do returns work?", "a": "Start a hassle-free exchange or refund within 30 days of delivery."},
-				}}},
+				{ID: "blk-profile-perks", Type: "cta_banner", Title: "Member Perks & Alerts", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"subtitle": "Get instant order tracking, faster re-orders, and early access to seasonal drops.", "cta_label": "Explore " + shopTitle}},
+				{ID: "blk-profile-faq", Type: "faq_accordion", Title: "Help & Delivery", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": profileFaqItems}},
 				func() Block {
 					if kitID == "grocery-quick-add" {
 						return Block{ID: "blk-profile-loc", Type: "location_hours", Title: "Delivery Zones & Market Hours", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
@@ -641,9 +757,18 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 				return Screen{
 					ID: "lookbook", Title: "Lookbook", Icon: "sparkles", Kind: "tab",
 					Blocks: []Block{
-						{ID: "blk-lb-hdr", Type: "header", Title: "Editorial Lookbook", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"subtitle": "Autumn Capsule '26 · Copenhagen", "right_badge": "Shop"}},
-						{ID: "blk-lb-hero", Type: "hero_slider", Title: "Natural Linen & Tailored Silhouettes", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"badge": "LOOKBOOK EDIT", "subtitle": "Thoughtful everyday pieces designed to layer across seasons.", "cta_label": "Shop the Edit", "photo": "fashion"}},
-						{ID: "blk-lb-bento", Type: "bento_grid", Title: "Featured Looks", DataBinding: "woo:featured", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"primary_tile": bentoPrimary, "secondary_tiles": bentoSecondary}},
+						{ID: "blk-lb-hdr", Type: "header", Title: "Editorial Lookbook", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"subtitle": "Autumn Capsule '26 · Copenhagen", "right_badge": "Catalog"}},
+						{ID: "blk-lb-hero", Type: "hero_slider", Title: "Natural Linen & Tailored Silhouettes", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"badge": "LOOKBOOK EDIT", "subtitle": "Thoughtful everyday pieces designed to layer across seasons.", "cta_label": "Shop the Edit", "photo": "fashionTrench"}},
+						{ID: "blk-lb-gallery", Type: "image_gallery", Title: "Seasonal Lookbook Gallery", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
+							"layout": "grid_2",
+							"aspect": "portrait",
+							"items": []map[string]string{
+								{"photo": "fashionTrench", "caption": "Structured Belgian Linen Trench"},
+								{"photo": "fashionKnit", "caption": "Oatmeal Merino Ribbed Crewneck"},
+								{"photo": "fashionTote", "caption": "Pebbled Cognac Leather Tote"},
+								{"photo": "fashion", "caption": "Autumn Studio Capsule"},
+							},
+						}},
 						{ID: "blk-lb-size", Type: "faq_accordion", Title: "Size & Fit Guide", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
 							{"q": "How do your garments fit?", "a": "Tailored yet relaxed — take your usual size, or size down for a sharper shoulder."},
 							{"q": "Are exchanges complimentary?", "a": "Yes — instant size exchanges ship free within 30 days."},
@@ -655,9 +780,9 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 				return Screen{
 					ID: "deals", Title: "Weekly Deals", Icon: "tag", Kind: "tab",
 					Blocks: []Block{
-						{ID: "blk-gd-hdr", Type: "header", Title: "Weekly Market Deals", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"subtitle": "Fresh harvest savings & fast reorder", "right_badge": "Cart"}},
+						{ID: "blk-gd-hdr", Type: "header", Title: "Weekly Market Deals", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"subtitle": "Fresh harvest savings & fast reorder", "right_badge": "Basket"}},
 						{ID: "blk-gd-flash", Type: "flash_sale_countdown", Title: "Fresh Harvest Box · 20% Off", DataBinding: "woo:on_sale", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"badge": "WEEKLY DROP", "subtitle": "Organic produce, warm sourdough & farm eggs", "hours_remaining": 18}},
-						{ID: "blk-gd-loy", Type: "loyalty_card", Title: "Market Basket Rewards", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"program_name": "FreshCart Club", "tier": "LOCAL MEMBER", "points_label": "5 / 6 Orders", "stamps_filled": 5, "stamps_total": 6, "reward_label": "Next basket includes a free sourdough loaf", "code": "FRESH10"}},
+						{ID: "blk-gd-loy", Type: "loyalty_card", Title: "Market Basket Rewards", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"program_name": appName + " Club", "tier": "LOCAL MEMBER", "points_label": "5 / 6 Orders", "stamps_filled": 5, "stamps_total": 6, "reward_label": "Next basket includes a free sourdough loaf", "code": "FRESH10"}},
 						{ID: "blk-gd-loc", Type: "location_hours", Title: "Delivery Zones & Hours", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"status_label": "25-Min Express", "is_open": true, "address": "190 Harvest Row, Local Express Hub", "phone": "+1 (415) 555-0160", "hours": []map[string]string{{"day": "Daily Delivery", "time": "7:00 AM – 10:00 PM"}}}},
 					},
 				}
@@ -672,16 +797,66 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 				},
 			}
 		}(),
-		{
+	}
+
+	if kitID == "modern-shop" {
+		screens = append(screens, Screen{
+			ID:    "categories",
+			Title: "Categories",
+			Icon:  "grid",
+			Kind:  "tab",
+			Blocks: []Block{
+				{ID: "blk-cat-hdr", Type: "header", Title: "Shop by Category", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"subtitle": "Browse departments & subcategories", "right_badge": "Cart"}},
+				{ID: "blk-cat-grid", Type: "category_grid", Title: "All Departments", DataBinding: "woo:categories", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"columns": 2, "card_style": "photo_overlay", "show_count": true, "show_subcategories": true}},
+				{ID: "blk-cat-promos", Type: "promo_banner_grid", Title: "Curated Highlights", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "open_screen", Target: "deals"}, Props: map[string]any{"layout": "2-up", "banners": promos}},
+				{ID: "blk-cat-trust", Type: "trust_strip", Title: "Store Guarantees", DataBinding: "custom", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": shopTrustItems}},
+			},
+		})
+	}
+
+	screens = append(screens,
+		Screen{
 			ID:    "product_detail",
 			Title: "Product Detail",
 			Icon:  "package",
 			Kind:  "detail",
 			Blocks: []Block{
-				{ID: "blk-pdp-main", Type: "product_detail", Title: "Product Overview", DataBinding: "woo:product_current", StylePreset: style, Visible: true, Action: TapAction{Type: "add_to_cart", Target: "cart"}, Props: map[string]any{"show_histogram": true, "show_variants": true, "show_wishlist": true}},
+				{
+					ID:          "blk-pdp-main",
+					Type:        "product_detail",
+					Title:       "Product Overview",
+					DataBinding: "woo:product_current",
+					StylePreset: style,
+					Visible:     true,
+					Action:      TapAction{Type: "none"},
+					Props: map[string]any{
+						"pdp_preset": func() string {
+							if kitID == "boutique-fashion" {
+								return "editorial"
+							}
+							if kitID == "grocery-quick-add" {
+								return "compact"
+							}
+							return "classic"
+						}(),
+						"details_style":    "tabs",
+						"show_buy_now":     true,
+						"show_qty_stepper": true,
+						"show_specs":       true,
+						"show_reviews":     true,
+						"show_related":     true,
+						"show_recent":      true,
+						"show_trust_bar":   true,
+						"show_sku_stock":   true,
+						"show_size_guide":  kitID == "boutique-fashion",
+						"size_guide_slug":  "size-guide",
+						"trust_item_1":     pdpTrust1,
+						"trust_item_2":     pdpTrust2,
+					},
+				},
 			},
 		},
-		{
+		Screen{
 			ID:    "post_detail",
 			Title: "Post Detail",
 			Icon:  "file-text",
@@ -690,7 +865,8 @@ func commerceScreens(appName, kitID, heroTitle, heroSub, style string, recentSea
 				{ID: "blk-post-main", Type: "post_detail", Title: "Article Reader", DataBinding: "wp:post_current", StylePreset: style, Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"enable_tts": false, "show_font_controls": true, "show_ugc_report": true}},
 			},
 		},
-	}
+	)
+	return screens
 }
 
 func newsScreens(appName string) []Screen {
@@ -730,9 +906,10 @@ func newsScreens(appName string) []Screen {
 			Icon:  "compass",
 			Kind:  "tab",
 			Blocks: []Block{
-				{ID: "blk-topics-header", Type: "header", Title: "Topics", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}},
+				{ID: "blk-topics-header", Type: "header", Title: "Topics", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"subtitle": "Curated desks & longreads"}},
 				{ID: "blk-topics-cats", Type: "category_strip", Title: "All Sections", DataBinding: "wp:categories", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}},
 				{ID: "blk-topics-feed", Type: "posts_feed", Title: "Editor Picks", DataBinding: "wp:latest_posts", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}},
+				{ID: "blk-topics-news", Type: "newsletter_card", Title: "Morning Briefing", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "submit_form", Target: "newsletter"}, Props: map[string]any{"incentive": "Delivered at 7 AM — top stories, zero noise.", "button_label": "Subscribe"}},
 			},
 		},
 		{
@@ -774,7 +951,7 @@ func newsScreens(appName string) []Screen {
 						{"time": "06:00 PM", "title": "Evening Longread Digest", "meta": "3 curated deep dives", "tag": "EDITION"},
 					},
 				}},
-				{ID: "blk-news-ed-form", Type: "contact_form", Title: "Subscribe to Daily Newsletter", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "submit_form", Target: "newsletter"}, Props: map[string]any{"subtitle": "Zero noise — one crisp morning briefing.", "button_label": "Join Dispatch", "fields": []string{"Name", "Email"}}},
+				{ID: "blk-news-ed-form", Type: "newsletter_card", Title: "Morning Briefing — Delivered at 7 AM", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "submit_form", Target: "newsletter"}, Props: map[string]any{"incentive": "One crisp editorial digest every morning — offline & audio ready.", "button_label": "Join Dispatch", "card_style": "soft_tint"}},
 			},
 		},
 		{
@@ -904,7 +1081,7 @@ func businessScreens(appName string) []Screen {
 				{ID: "blk-biz-bk-slots", Type: "booking_slots", Title: "Select Available Slot", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "submit_form", Target: "clinic_booking"}, Props: map[string]any{
 					"subtitle": "Pick a day and consultation window", "service_label": "45-Min Visit", "dates": []string{"Today", "Tomorrow", "Thu 14", "Fri 15", "Sat 16"}, "slots": []string{"9:00 AM", "10:30 AM", "1:00 PM", "2:30 PM", "4:00 PM"}, "button_label": "Confirm Appointment",
 				}},
-				{ID: "blk-biz-bk-team", Type: "team_grid", Title: "Choose Your Specialist", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{
+				{ID: "blk-biz-bk-team", Type: "team_grid", Title: "Choose Your Specialist", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "contact"}, Props: map[string]any{
 					"layout": "grid",
 					"members": []map[string]any{
 						{"name": "Dr. Elena Vance", "role": "Preventive Care", "meta": "Next: Tomorrow", "initials": "EV"},
@@ -937,26 +1114,26 @@ func restaurantScreens(appName string) []Screen {
 			Icon:  "home",
 			Kind:  "tab",
 			Blocks: []Block{
-				{ID: "blk-rest-announce", Type: "announcement_bar", Title: "Order Ahead & Skip the Morning Queue", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"message": "Order Ahead · Hot Pickup in 15 Mins", "code": "HEARTH10"}},
+				{ID: "blk-rest-announce", Type: "announcement_bar", Title: "Order Ahead & Skip the Morning Queue", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"message": "Order Ahead · Hot Pickup in 15 Mins", "code": "WELCOME10"}},
 				{ID: "blk-rest-header", Type: "header", Title: appName, DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"header_style": "standard", "subtitle": "Wood-Fired Kitchen & Espresso", "right_badge": "Order"}},
 				{ID: "blk-rest-stories", Type: "stories_bar", Title: "Fresh Out of the Oven", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"stories": []map[string]any{
-					{"id": "r1", "label": "Wood-Fired", "badge": "HOT", "headline": "72h Sourdough Pizza", "subtitle": "Oak-fired at 480°C with San Marzano tomatoes.", "cta_label": "Order Pizza", "photo": "restaurant", "target": "shop", "color": "#D97706"},
-					{"id": "r2", "label": "Espresso", "badge": "BREW", "headline": "Pour-Over Reserve", "subtitle": "Single-origin washed micro-lots brewed to order.", "cta_label": "See Drinks", "photo": "pourover", "target": "shop", "color": "#EA580C"},
-					{"id": "r3", "label": "Market", "badge": "FRESH", "headline": "Weekend Box", "subtitle": "Country sourdough, avocados & estate olive oil.", "cta_label": "Shop Box", "photo": "grocery", "target": "shop", "color": "#059669"},
-					{"id": "r4", "label": "Patio", "badge": "OPEN", "headline": "Harbor Ave Patio", "subtitle": "Open daily 7:30 AM – 10:00 PM.", "cta_label": "Hours", "photo": "editorial", "target": "profile", "color": "#B45309"},
+					{"id": "r1", "label": "Wood-Fired", "badge": "HOT", "headline": "72h Sourdough Pizza", "subtitle": "Oak-fired at 480°C with San Marzano tomatoes.", "cta_label": "Order Pizza", "photo": "restaurant", "target": "shop", "color": "#B45309"},
+					{"id": "r2", "label": "Espresso", "badge": "BREW", "headline": "Iced Citrus Espresso", "subtitle": "Single-origin espresso & warm flaky croissants.", "cta_label": "See Drinks", "photo": "restaurantEspresso", "target": "shop", "color": "#9A3412"},
+					{"id": "r3", "label": "Bowls", "badge": "FRESH", "headline": "Burrata & Heirloom Bowl", "subtitle": "Creamy burrata, basil oil & charred sourdough.", "cta_label": "Order Bowl", "photo": "restaurantBowl", "target": "shop", "color": "#047857"},
+					{"id": "r4", "label": "Bakery", "badge": "WARM", "headline": "Country Sourdough", "subtitle": "Stone-baked loaves & rosemary flatbread.", "cta_label": "Full Menu", "photo": "groceryBakery", "target": "shop", "color": "#B45309"},
 				}}},
 				{ID: "blk-rest-bento", Type: "bento_grid", Title: "Chef's Table Tonight", DataBinding: "woo:featured", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{
 					"primary_tile": map[string]any{"badge": "CHEF PICK", "title": "Wood-Fired Margherita", "meta": "$16.50 · 72h Dough", "photo": "restaurant"},
 					"secondary_tiles": []map[string]any{
-						{"badge": "ESPRESSO", "title": "Pour-Over Reserve", "meta": "$6.25", "photo": "pourover"},
-						{"badge": "PANTRY", "title": "Sourdough Box", "meta": "$21.00", "photo": "grocery"},
+						{"badge": "BOWLS", "title": "Burrata & Heirloom", "meta": "$14.00", "photo": "restaurantBowl"},
+						{"badge": "ESPRESSO", "title": "Espresso & Croissant", "meta": "$5.75", "photo": "restaurantEspresso"},
 					},
 				}},
 				{ID: "blk-rest-cats", Type: "category_strip", Title: "Menu Categories", DataBinding: "woo:categories", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}},
 				{ID: "blk-rest-dishes", Type: "product_grid", Title: "Chef Signatures", DataBinding: "woo:featured", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"columns": 2, "limit": 6, "show_quick_add": true}},
 				{ID: "blk-rest-promos", Type: "promo_banner_grid", Title: "Daily Specials", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"layout": "2-up", "banners": []map[string]any{
-					{"badge": "MORNING", "title": "Coffee + Pastry", "subtitle": "Save 15% before 11 AM", "cta": "Order", "photo": "pourover"},
-					{"badge": "DINNER", "title": "Pizza Night Duo", "subtitle": "2 pies + salad $34", "cta": "Menu", "photo": "restaurant"},
+					{"badge": "MORNING", "title": "Espresso + Croissant", "subtitle": "Save 15% before 11 AM", "cta": "Order", "photo": "restaurantEspresso"},
+					{"badge": "LUNCH", "title": "Harvest Bowl Duo", "subtitle": "2 bowls + flatbread $28", "cta": "Menu", "photo": "restaurantBowl"},
 				}}},
 				{ID: "blk-rest-hero", Type: "hero_slider", Title: "Reserve the Heated Patio", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "reserve"}, Props: map[string]any{"hero_style": "split_promo", "subtitle": "Evening wood-fired tasting tables & weekend brunch reservations.", "cta_label": "Reserve Table", "badge": "PATIO OPEN", "photo": "restaurant"}},
 				{ID: "blk-rest-video", Type: "video_spotlight", Title: "Inside Our Wood-Fired Oven", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "shop"}, Props: map[string]any{"subtitle": "How we ferment our country sourdough for 72 hours", "duration": "1:40", "photo": "restaurant"}},
@@ -977,9 +1154,9 @@ func restaurantScreens(appName string) []Screen {
 			Icon:  "shopping-bag",
 			Kind:  "tab",
 			Blocks: []Block{
-				{ID: "blk-menu-header", Type: "header", Title: "Full Menu", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}},
+				{ID: "blk-menu-header", Type: "header", Title: "Full Menu", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "cart"}, Props: map[string]any{"subtitle": "Wood-fired kitchen, fresh bowls & espresso", "right_badge": "Order"}},
 				{ID: "blk-menu-cats", Type: "category_strip", Title: "Filter Courses", DataBinding: "woo:categories", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}},
-				{ID: "blk-menu-grid", Type: "product_grid", Title: "Dishes & Drinks", DataBinding: "woo:all", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"columns": 2, "limit": 8, "show_quick_add": true}},
+				{ID: "blk-menu-list", Type: "menu_list", Title: "Dishes & Espresso Bar", DataBinding: "woo:all", StylePreset: "compact", Visible: true, Action: TapAction{Type: "add_to_cart", Target: "cart"}, Props: map[string]any{"show_photos": true, "button_action": "quick_add"}},
 				{ID: "blk-menu-notes", Type: "trust_strip", Title: "Kitchen Standards", DataBinding: "custom", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
 					{"icon": "clock", "label": "15 Min Pickup", "sub": "Baked to order"},
 					{"icon": "star", "label": "72h Sourdough", "sub": "Fresh daily"},
@@ -1006,9 +1183,9 @@ func restaurantScreens(appName string) []Screen {
 			Kind:  "tab",
 			Blocks: []Block{
 				{ID: "blk-rest-cart-h", Type: "header", Title: "Your Order", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
-				{ID: "blk-rest-cart", Type: "cart_summary", Title: "Order Items & Kitchen Notes", DataBinding: "woo:cart", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"order_notes_enabled": true}},
-				{ID: "blk-rest-checkout", Type: "checkout_handoff", Title: "Place Order", DataBinding: "woo:checkout", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_url", Target: "/checkout"}, Props: map[string]any{"button_label": "Complete Pickup Order", "note": "Physical food & beverage orders qualify for standard WooCommerce checkout."}},
-				{ID: "blk-rest-upsell", Type: "product_carousel", Title: "Pair With Espresso or Bakery", DataBinding: "woo:featured", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"limit": 4}},
+				{ID: "blk-rest-cart", Type: "cart_summary", Title: "Order Items & Kitchen Notes", DataBinding: "woo:cart", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"order_notes_enabled": true, "free_shipping_threshold": 30, "promo_placeholder": "WELCOME10"}},
+				{ID: "blk-rest-checkout", Type: "checkout_handoff", Title: "Place Order", DataBinding: "woo:checkout", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_url", Target: "/checkout"}, Props: map[string]any{"button_label": "Complete Pickup Order", "note": "Freshly prepared for hot counter pickup or local delivery."}},
+				{ID: "blk-rest-upsell", Type: "product_carousel", Title: "Pair With Espresso or Bakery", DataBinding: "woo:featured", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_product", Target: "product_detail"}, Props: map[string]any{"limit": 4, "exclude_cart_items": true}},
 			},
 		},
 		{
@@ -1084,9 +1261,9 @@ func coursesLMSScreens(appName string) []Screen {
 				{ID: "blk-lms-hero", Type: "hero_slider", Title: "Continue Module 4: Native Architecture", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "courses"}, Props: map[string]any{"hero_style": "split_promo", "subtitle": "Offline lesson reader & hands-free audio narration ready.", "cta_label": "Resume Lesson", "badge": "IN PROGRESS", "photo": "courses"}},
 				{ID: "blk-lms-video", Type: "video_spotlight", Title: "Preview Lesson: Visual Hierarchy", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "syllabus"}, Props: map[string]any{"subtitle": "Watch a 4-minute sample lesson from Module 4", "duration": "4:10", "photo": "courses"}},
 				{ID: "blk-lms-cats", Type: "category_strip", Title: "Learning Tracks", DataBinding: "wp:categories", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "courses"}},
-				{ID: "blk-lms-courses", Type: "feature_cards", Title: "Active Courses & Progress", DataBinding: "wp:courses", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "courses"}, Props: map[string]any{"items": []map[string]string{
-					{"title": "WordPress to Native Mastery", "meta": "68% Complete · 14/20", "desc": "Hands-on modules with offline reading and listen-aloud audio."},
-					{"title": "Store Launch Playbook", "meta": "25% Complete · 3/12", "desc": "App Store & Play Store compliance checklists and launch sprint."},
+				{ID: "blk-lms-courses", Type: "feature_cards", Title: "Active Courses & Progress", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "courses"}, Props: map[string]any{"items": []map[string]string{
+					{"title": "Product Design Foundations", "meta": "68% Complete · 14/20", "desc": "Hands-on modules with offline reading and listen-aloud audio."},
+					{"title": "Responsive Systems Lab", "meta": "25% Complete · 3/12", "desc": "Component architecture, contrast checks, and layout workflows."},
 					{"title": "Design Systems for Small Screens", "meta": "New Track · 10 lessons", "desc": "Typography scales, contrast checks, and crisp card layouts."},
 				}}},
 				{ID: "blk-lms-bento", Type: "bento_grid", Title: "Featured Workshops", DataBinding: "wp:latest_posts", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "courses"}, Props: map[string]any{
@@ -1115,9 +1292,10 @@ func coursesLMSScreens(appName string) []Screen {
 			Icon:  "layers",
 			Kind:  "tab",
 			Blocks: []Block{
-				{ID: "blk-lms-c-header", Type: "header", Title: "Course Library", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
+				{ID: "blk-lms-c-header", Type: "header", Title: "Course Library", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "syllabus"}, Props: map[string]any{"subtitle": "Self-paced video & audio tracks", "right_badge": "Syllabus"}},
 				{ID: "blk-lms-c-cats", Type: "category_strip", Title: "Filter Tracks", DataBinding: "wp:categories", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
 				{ID: "blk-lms-c-feed", Type: "posts_feed", Title: "All Modules", DataBinding: "wp:latest_posts", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}},
+				{ID: "blk-lms-c-news", Type: "newsletter_card", Title: "New Lesson Drop Alerts", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "submit_form", Target: "newsletter"}, Props: map[string]any{"incentive": "Get notified every Friday when fresh studio lessons & templates launch.", "button_label": "Notify Me"}},
 			},
 		},
 		{
@@ -1126,10 +1304,10 @@ func coursesLMSScreens(appName string) []Screen {
 			Icon:  "search",
 			Kind:  "tab",
 			Blocks: []Block{
-				{ID: "blk-lms-search", Type: "search_bar", Title: "Search courses & lessons...", DataBinding: "wp:search", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}},
+				{ID: "blk-lms-search", Type: "search_bar", Title: "Search courses & lessons...", DataBinding: "wp:search", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}, Props: map[string]any{"recent_searches": []string{"UI Design", "WordPress", "Launch"}}},
 				{ID: "blk-lms-s-cats", Type: "category_strip", Title: "Browse Learning Tracks", DataBinding: "wp:categories", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "courses"}},
-				{ID: "blk-lms-s-pop", Type: "posts_feed", Title: "Popular Modules", DataBinding: "wp:latest_posts", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}, Props: map[string]any{"limit": 3, "show_excerpt": false}},
-				{ID: "blk-lms-s-cta", Type: "cta_banner", Title: "Continue Where You Left Off", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "courses"}, Props: map[string]any{"subtitle": "All enrolled modules stay synced with offline reading & audio playback.", "cta_label": "Open Course Library"}},
+				{ID: "blk-lms-s-news", Type: "newsletter_card", Title: "Weekly Study Digest", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "submit_form", Target: "newsletter"}, Props: map[string]any{"incentive": "Receive curated lesson guides and new workshop openings.", "button_label": "Subscribe"}},
+				{ID: "blk-lms-s-cta", Type: "cta_banner", Title: "Continue Where You Left Off", DataBinding: "custom", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "syllabus"}, Props: map[string]any{"subtitle": "All enrolled modules stay synced with offline reading & audio playback.", "cta_label": "View Syllabus"}},
 			},
 		},
 		{
@@ -1204,30 +1382,32 @@ func directoryScreens(appName string) []Screen {
 						{"label": "Saved", "icon": "heart", "target": "profile", "color": "#E11D48"},
 					},
 				}},
-				{ID: "blk-dir-listings", Type: "listing_cards", Title: "Featured Residences", DataBinding: "wp:cpt_listings", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "contact"}, Props: map[string]any{
+				{ID: "blk-dir-listings", Type: "listing_cards", Title: "Featured Residences", DataBinding: "wp:cpt", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "contact"}, Props: map[string]any{
+					"cpt_slug": "listings",
 					"subtitle": "Architectural homes & open house tours",
 					"layout":   "stack",
 					"items": []map[string]any{
 						{"title": "Cedar Ridge Modern Villa", "price": "$485,000", "badge": "JUST LISTED", "location": "Westlake Hills · Austin, TX", "specs": []string{"4 Beds", "3 Baths", "2,840 sqft"}, "photo": "realestate"},
-						{"title": "Skyline Glass Penthouse", "price": "$690,000", "badge": "OPEN SUN", "location": "Downtown District · Private EV Bay", "specs": []string{"3 Beds", "2.5 Baths", "2,120 sqft"}, "photo": "travel"},
+						{"title": "Skyline Glass Penthouse", "price": "$690,000", "badge": "OPEN SUN", "location": "Downtown District · Private EV Bay", "specs": []string{"3 Beds", "2.5 Baths", "2,120 sqft"}, "photo": "serviceCleaning"},
 					},
 				}},
 				{ID: "blk-dir-cats", Type: "category_strip", Title: "Property Types", DataBinding: "wp:categories", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_screen", Target: "listings"}},
-				{ID: "blk-dir-bento", Type: "bento_grid", Title: "Signature Neighborhoods", DataBinding: "wp:cpt_listings", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "listings"}, Props: map[string]any{
+				{ID: "blk-dir-bento", Type: "bento_grid", Title: "Signature Neighborhoods", DataBinding: "wp:cpt", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "listings"}, Props: map[string]any{
+					"cpt_slug":     "listings",
 					"primary_tile": map[string]any{"badge": "WATERFRONT", "title": "Coastal Teak Bungalow", "meta": "$540,000 · 3 Bd · 2 Ba", "photo": "realestate"},
 					"secondary_tiles": []map[string]any{
-						{"badge": "LOFT", "title": "Skyline Glass Loft", "meta": "$690,000", "photo": "news"},
-						{"badge": "GARDEN", "title": "Teak Courtyard Home", "meta": "$540,000", "photo": "editorial"},
+						{"badge": "LOFT", "title": "Skyline Glass Loft", "meta": "$690,000", "photo": "serviceCleaning"},
+						{"badge": "GARDEN", "title": "Teak Courtyard Home", "meta": "$540,000", "photo": "travel"},
 					},
 				}},
 				{ID: "blk-dir-video", Type: "video_spotlight", Title: "3-Minute Walkthrough: Cedar Ridge", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "agents"}, Props: map[string]any{"subtitle": "Guided architectural tour of courtyard & living spaces", "duration": "3:20", "photo": "realestate"}},
-				{ID: "blk-dir-feed", Type: "posts_feed", Title: "Latest Market Listings", DataBinding: "wp:cpt_listings", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}, Props: map[string]any{"limit": 3, "show_excerpt": true}},
+				{ID: "blk-dir-feed", Type: "posts_feed", Title: "Neighborhood Market Guides", DataBinding: "wp:latest_posts", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}, Props: map[string]any{"limit": 3, "show_excerpt": true}},
 				{ID: "blk-dir-reviews", Type: "reviews_carousel", Title: "Recent Buyers & Sellers", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"reviews": []map[string]any{
 					{"author": "Marcus & Lin", "rating": 5, "text": "Booked a private tour right in the app and closed on our villa in 28 days.", "verified": false},
 					{"author": "Hannah S.", "rating": 5, "text": "Live video walkthrough made relocating from Chicago stress-free.", "verified": false},
 					{"author": "Owen B.", "rating": 5, "text": "Instant alerts beat every generic listing portal by a full day.", "verified": false},
 				}}},
-				{ID: "blk-dir-trust", Type: "trust_strip", Title: "Harbor Brokerage", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
+				{ID: "blk-dir-trust", Type: "trust_strip", Title: appName + " Brokerage", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"items": []map[string]string{
 					{"icon": "shield", "label": "Verified Homes", "sub": "Updated daily"},
 					{"icon": "clock", "label": "2-Hr Reply", "sub": "Local advisors"},
 					{"icon": "star", "label": "Video Tours", "sub": "Live 1-on-1"},
@@ -1241,9 +1421,18 @@ func directoryScreens(appName string) []Screen {
 			Icon:  "layers",
 			Kind:  "tab",
 			Blocks: []Block{
-				{ID: "blk-dir-l-header", Type: "header", Title: "All Listings", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
+				{ID: "blk-dir-l-header", Type: "header", Title: "All Listings", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "contact"}, Props: map[string]any{"subtitle": "Verified homes & open houses", "right_badge": "Tour"}},
 				{ID: "blk-dir-l-cats", Type: "category_strip", Title: "Filter by Type", DataBinding: "wp:categories", StylePreset: "compact", Visible: true, Action: TapAction{Type: "none"}},
-				{ID: "blk-dir-l-feed", Type: "posts_feed", Title: "Directory Feed", DataBinding: "wp:cpt_listings", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}},
+				{ID: "blk-dir-l-cards", Type: "listing_cards", Title: "Available Properties", DataBinding: "wp:cpt", StylePreset: "elevated", Visible: true, Action: TapAction{Type: "open_screen", Target: "contact"}, Props: map[string]any{
+					"cpt_slug": "listings",
+					"subtitle": "Tap the heart to save or book a private tour",
+					"layout":   "stack",
+					"items": []map[string]any{
+						{"title": "Cedar Ridge Modern Villa", "price": "$485,000", "badge": "JUST LISTED", "location": "Westlake Hills · Austin, TX", "specs": []string{"4 Beds", "3 Baths", "2,840 sqft"}, "photo": "realestate"},
+						{"title": "Skyline Glass Penthouse", "price": "$690,000", "badge": "OPEN SUN", "location": "Downtown District · Private EV Bay", "specs": []string{"3 Beds", "2.5 Baths", "2,120 sqft"}, "photo": "serviceCleaning"},
+						{"title": "Riverside Garden Loft", "price": "$2,650/mo", "badge": "FOR RENT", "location": "South Congress · Private Courtyard", "specs": []string{"2 Beds", "2 Baths", "1,180 sqft"}, "photo": "travel"},
+					},
+				}},
 			},
 		},
 		{
@@ -1359,9 +1548,10 @@ func podcastScreens(appName string) []Screen {
 			Icon:  "newspaper",
 			Kind:  "tab",
 			Blocks: []Block{
-				{ID: "blk-pod-e-header", Type: "header", Title: "Episode Archive", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}},
+				{ID: "blk-pod-e-header", Type: "header", Title: "Episode Archive", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_screen", Target: "supporters"}, Props: map[string]any{"subtitle": "Full seasons, transcripts & chapters", "right_badge": "Hosts"}},
 				{ID: "blk-pod-e-cats", Type: "category_strip", Title: "Filter by Season", DataBinding: "wp:categories", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "none"}},
 				{ID: "blk-pod-e-feed", Type: "posts_feed", Title: "All Episodes", DataBinding: "wp:latest_posts", StylePreset: "compact", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}},
+				{ID: "blk-pod-e-news", Type: "newsletter_card", Title: "Tuesday Episode Drop Alerts", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "submit_form", Target: "newsletter"}, Props: map[string]any{"incentive": "Get show notes, guest links & bonus Q&A alerts every Tuesday.", "button_label": "Notify Me"}},
 			},
 		},
 		{
@@ -1370,9 +1560,9 @@ func podcastScreens(appName string) []Screen {
 			Icon:  "search",
 			Kind:  "tab",
 			Blocks: []Block{
-				{ID: "blk-pod-search", Type: "search_bar", Title: "Search episodes, guests, show notes...", DataBinding: "wp:search", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}},
+				{ID: "blk-pod-search", Type: "search_bar", Title: "Search episodes, guests, show notes...", DataBinding: "wp:search", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}, Props: map[string]any{"recent_searches": []string{"Season 4", "Interviews", "Audio Craft"}}},
 				{ID: "blk-pod-s-cats", Type: "category_strip", Title: "Browse Topics", DataBinding: "wp:categories", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_screen", Target: "episodes"}},
-				{ID: "blk-pod-s-pop", Type: "posts_feed", Title: "Popular Episodes", DataBinding: "wp:latest_posts", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "open_post", Target: "post_detail"}, Props: map[string]any{"limit": 3, "show_excerpt": false}},
+				{ID: "blk-pod-s-news", Type: "newsletter_card", Title: "Never Miss a New Episode", DataBinding: "custom", StylePreset: "editorial", Visible: true, Action: TapAction{Type: "submit_form", Target: "newsletter"}, Props: map[string]any{"incentive": "Weekly episode highlights and searchable transcripts in your inbox.", "button_label": "Subscribe"}},
 				{ID: "blk-pod-s-cta", Type: "cta_banner", Title: "Listen Offline Anytime", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "open_screen", Target: "episodes"}, Props: map[string]any{"subtitle": "Explore full episodes with synchronized transcripts and chapters.", "cta_label": "Browse Episodes"}},
 			},
 		},
@@ -1388,7 +1578,7 @@ func podcastScreens(appName string) []Screen {
 					{"q": "Can I listen offline on flights?", "a": "Yes — saved episodes and show notes stay cached on your phone."},
 					{"q": "How often do new episodes drop?", "a": "New episodes publish every Tuesday with full transcripts."},
 				}}},
-				{ID: "blk-pod-legal", Type: "legal_links", Title: "Listener Privacy & Terms", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}},
+				{ID: "blk-pod-legal", Type: "legal_links", Title: "Listener Privacy & Terms", DataBinding: "custom", StylePreset: "minimal", Visible: true, Action: TapAction{Type: "none"}, Props: map[string]any{"show_refunds": false}},
 			},
 		},
 		{

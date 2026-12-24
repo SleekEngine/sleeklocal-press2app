@@ -6,11 +6,13 @@ import {
   Code2,
   Download,
   FolderOpen,
+  Info,
   Plug,
   RefreshCw
 } from 'lucide-react';
 import type { AppProject, BridgeGenerateResult } from '../../types';
 import { desktopAPI } from '../../api/bridge';
+import { CopyButton } from '../StudioControls';
 
 export interface PublishIOSCodeTabProps {
   project: AppProject;
@@ -83,7 +85,7 @@ export const PublishIOSCodeTab: React.FC<PublishIOSCodeTabProps> = ({
           <div className="bento-subtile" style={{ padding: 12, gap: 5 }}>
             <div style={{ fontWeight: 600, fontSize: 12.5 }}>2. Upload in WordPress Admin</div>
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-              Open <strong>WordPress Admin → Plugins → Add New → Upload Plugin</strong>, choose <code>sleeklocal-press2app-bridge.zip</code>, and click <strong>Install Now</strong>.
+              Open <strong>WordPress Admin → Plugins → Add New → Upload Plugin</strong>, choose your downloaded <strong>WordPress Companion Plugin (.zip)</strong>, and click <strong>Install Now</strong>.
             </div>
           </div>
           <div className="bento-subtile" style={{ padding: 12, gap: 5 }}>
@@ -120,7 +122,7 @@ export const PublishIOSCodeTab: React.FC<PublishIOSCodeTabProps> = ({
             onClick={() => void onGenerateBridge()}
           >
             <Download size={12} />
-            <span>{bridgeBusy ? 'Generating...' : 'Download Plugin (.zip)'}</span>
+            <span>{bridgeBusy ? 'Generating...' : 'Download WordPress Companion Plugin (.zip)'}</span>
           </button>
           {!isConnectedSite && (
             <button type="button" className="btn btn-soft btn-sm" onClick={onGoConnect}>
@@ -128,6 +130,27 @@ export const PublishIOSCodeTab: React.FC<PublishIOSCodeTabProps> = ({
               <span>Connect WordPress Site</span>
             </button>
           )}
+        </div>
+
+        {/* Concise Local-to-Live Companion Plugin Tip */}
+        <div
+          style={{
+            padding: '9px 12px',
+            borderRadius: 10,
+            background: 'var(--recessed-bg)',
+            border: '1px solid var(--recessed-border)',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 8,
+            fontSize: 11.5,
+            color: 'var(--text-muted)',
+            lineHeight: 1.45
+          }}
+        >
+          <Info size={14} color="var(--accent)" style={{ flexShrink: 0, marginTop: 1 }} />
+          <div>
+            <strong style={{ color: 'var(--text)' }}>Moved Your Local SL Press Site Live?</strong> Migrating a WordPress backup to your live host brings the Companion Plugin along automatically — just enter your live <code className="mono">https://</code> URL in <strong>1. Connect</strong> to switch over in 1 click without losing your design.
+          </div>
         </div>
 
         {bridgeResult && (
@@ -180,10 +203,36 @@ export const PublishIOSCodeTab: React.FC<PublishIOSCodeTabProps> = ({
               Update automatically from your WordPress site whenever you add products, change prices, publish articles, or edit legal pages.
             </div>
           </div>
-          <div className="bento-subtile" style={{ padding: 12, gap: 6 }}>
-            <div style={{ fontWeight: 600, fontSize: 12.5 }}>Banners &amp; Page Sections</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-              Change your layout anytime in Press2App, export, and paste the layout file into <strong>WordPress Admin → Settings → SleekLocal Press2App</strong> — phones update automatically.
+          <div className="bento-subtile" style={{ padding: 12, gap: 6, justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <div style={{ fontWeight: 600, fontSize: 12.5 }}>Banners &amp; Page Sections</div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                Change your layout anytime in Press2App, copy the layout JSON below, and paste it into <strong>WordPress Admin → Settings → SleekLocal Press2App</strong> — phones update automatically.
+              </div>
+            </div>
+            <div>
+              <CopyButton
+                text={() =>
+                  JSON.stringify(
+                    {
+                      schema: project.schema,
+                      name: project.name,
+                      theme: project.theme,
+                      bottom_tabs: project.bottom_tabs,
+                      screens: project.screens,
+                      system_screens: project.system_screens
+                    },
+                    null,
+                    2
+                  )
+                }
+                label="Copy Layout JSON"
+                className="btn btn-soft btn-sm"
+                style={{ height: 26, fontSize: 11 }}
+                iconSize={11}
+                onCopied={() => notify('Copied Layout JSON for WordPress Admin → Settings → SleekLocal Press2App.')}
+                onError={() => notify('Could not copy Layout JSON.')}
+              />
             </div>
           </div>
           <div className="bento-subtile" style={{ padding: 12, gap: 6 }}>

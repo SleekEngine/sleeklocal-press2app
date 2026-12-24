@@ -372,3 +372,94 @@ func TestATTOnAndCOPPAKidsConflict(t *testing.T) {
 		t.Fatalf("expected ios_att_consistency FAIL for Family & Kids + Cross-App Tracking conflict, got %+v", repKids.Checks)
 	}
 }
+
+func TestLiveReadyCommerceAppExportCompliance22Of22Pass(t *testing.T) {
+	tmp := t.TempDir()
+	mgr := NewManager(filepath.Join(tmp, "apps"), filepath.Join(tmp, "exports"))
+
+	proj, err := mgr.Create(ipc.AppCreateParams{
+		Slug:       "nordic-goods",
+		Name:       "Nordic Goods",
+		StarterKit: "modern-shop",
+		SourceMode: "wp_live",
+		WPURL:      "https://nordicgoods.example",
+	})
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+	proj.Source.BridgePluginReady = true
+	proj.Source.BridgeVersion = "1.0.0"
+	proj.Source.WooStoreAPIReady = true
+	proj.Publish.BundleID = "com.nordicgoods.app"
+	proj.Publish.IOSTeamID = "N8K4P2M7Q9"
+	proj.Publish.AndroidSHA256Release = "7C:19:4B:A2:66:30:8E:51:D4:20:F8:3B:99:11:C6:45:E2:7D:0A:84:1B:6F:3E:92:C0:55:A8:13:74:DF:21:6B"
+	proj.Publish.SupportEmail = "support@nordicgoods.example"
+	proj.Publish.EnableGDPRConsent = true
+	proj.Publish.EnableCCPAOptOut = true
+	proj.Publish.EnableDPDPNotice = false
+	proj.Publish.EnableCrossAppTracking = false
+	proj.Publish.AudienceAgeRating = "general_13"
+	proj.SystemScreens = &SystemScreensConfig{
+		Legal: LegalPoliciesConfig{
+			CompanyName:  "Nordic Goods AB",
+			ContactEmail: "privacy@nordicgoods.example",
+			Privacy: LegalPolicyItem{
+				Enabled:   boolPtr(true),
+				Mode:      "wp_sync",
+				Title:     "Privacy Policy",
+				WPSlug:    "privacy-policy",
+				PublicURL: "https://nordicgoods.example/privacy-policy",
+			},
+			Terms: LegalPolicyItem{
+				Enabled:   boolPtr(true),
+				Mode:      "wp_sync",
+				Title:     "Terms of Service",
+				WPSlug:    "terms",
+				PublicURL: "https://nordicgoods.example/terms",
+			},
+			Refunds: LegalPolicyItem{
+				Enabled:   boolPtr(true),
+				Mode:      "wp_sync",
+				Title:     "Refund Policy",
+				WPSlug:    "refunds",
+				PublicURL: "https://nordicgoods.example/refunds",
+			},
+			Accessibility: LegalPolicyItem{
+				Enabled:   boolPtr(true),
+				Mode:      "wp_sync",
+				Title:     "Accessibility Statement",
+				WPSlug:    "accessibility",
+				PublicURL: "https://nordicgoods.example/accessibility",
+			},
+		},
+	}
+	if err := mgr.Save(proj); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+
+	outDir := filepath.Join(tmp, "exports", "nordic-goods-out")
+	if _, err := mgr.ExportExpoProject(ipc.ExportExpoParams{
+		Slug:      proj.Slug,
+		OutputDir: outDir,
+	}); err != nil {
+		t.Fatalf("ExportExpoProject failed: %v", err)
+	}
+
+	loaded, err := mgr.Load(proj.Slug)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+
+	rep := CheckCompliance(loaded, outDir)
+	if len(rep.Checks) != 22 {
+		t.Fatalf("expected 22 compliance checks, got %d", len(rep.Checks))
+	}
+	for _, c := range rep.Checks {
+		if c.Status != "pass" {
+			t.Errorf("check %q (%s) did not pass: status=%s detail=%s fix=%s", c.ID, c.Label, c.Status, c.Detail, c.FixHint)
+		}
+	}
+	if rep.OverallStatus != "pass" || rep.PassCount != 22 || rep.FailCount != 0 || rep.WarnCount != 0 {
+		t.Fatalf("expected 22/22 PASS (0 fail, 0 warn), got status=%s pass=%d fail=%d warn=%d", rep.OverallStatus, rep.PassCount, rep.FailCount, rep.WarnCount)
+	}
+}

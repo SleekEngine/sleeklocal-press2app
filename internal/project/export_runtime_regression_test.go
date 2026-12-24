@@ -225,11 +225,11 @@ func TestExportRuntimeHardeningAcrossDiverseKits(t *testing.T) {
 		t.Fatal("GutenbergRenderer.tsx buttons must open safe http/https URLs")
 	}
 
-	// BlockRenderer: lightweight props.style overrides, ListingCards absoluteFillObject, Reviews custom binding, ContactForm i18n, WebEmbed allowlist
+	// BlockRenderer: lightweight props.style overrides, ListingCards absoluteFill, Reviews custom binding, ContactForm i18n, WebEmbed allowlist
 	shopBlocks := mustReadExportedFile(t, shopOut, "src", "components", "BlockRenderer.tsx")
 	for _, needle := range []string{
 		"function resolveBlockVisualOverrides(",
-		"StyleSheet.absoluteFillObject",
+		"StyleSheet.absoluteFill",
 		`data_binding === "custom"`,
 		"hasValidBookingUrl",
 		"correo",
@@ -264,14 +264,303 @@ func TestExportRuntimeHardeningAcrossDiverseKits(t *testing.T) {
 		"resolveTabRoute(\"cart\")",
 		"Math.max(minQty, Math.min(maxQty, q))",
 		"pair.value !== \"\"",
+		"flashAddedConfirm()",
+		"\"#059669\"",
+		"name=\"check\"",
+		"readPdpBlockConfig()",
+		"GutenbergRenderer",
+		"parseHtmlToGutenbergNodes",
+		"@expo/vector-icons/Ionicons",
+		"name={wished ? \"heart\" : \"heart-outline\"}",
+		"\"#F43F5E\"",
+		"<Stack.Screen options={headerOptions}",
+		"fetchProductDetailExtra",
+		"submitProductReview",
+		"Write a Review",
+		"KeyboardAvoidingView",
+		"COLOR_SWATCH_MAP",
+		"Buy Now",
+		"router.push(\"/checkout\"",
+		"copyToClipboard(",
+		"recentProducts",
+		"You May Also Like",
+		"Recently Viewed",
 	} {
 		if !strings.Contains(pdpTSX, needle) {
 			t.Fatalf("product/[id].tsx missing %q", needle)
 		}
 	}
+	if strings.Contains(pdpTSX, "stripHtml(") {
+		t.Fatal("product/[id].tsx must render rich descriptions via GutenbergRenderer, not stripHtml()")
+	}
+	if strings.Contains(pdpTSX, "Share.share(") {
+		t.Fatal("product/[id].tsx must copy SKUs via copyToClipboard (expo-clipboard), never Share.share()")
+	}
+
+	// Verify Store API Bridge /detail, POST /reviews, and 24-item zero-plugin variation cap
+	for _, needle := range []string{
+		"/wp-json/sleek/v1/products/",
+		"/detail",
+		"/reviews",
+		"fetchProductDetailExtra",
+		"submitProductReview",
+		".slice(0, 24)",
+		"price_range",
+	} {
+		if !strings.Contains(storeAPITS, needle) {
+			t.Fatalf("storeApi.ts missing %q", needle)
+		}
+	}
+
+	// Verify selective expo-clipboard manifest inclusion (included on commerce, omitted on editorial news-magazine)
+	shopPkg := mustReadExportedFile(t, shopOut, "package.json")
+	if !strings.Contains(shopPkg, `"expo-clipboard"`) {
+		t.Fatal("commerce export package.json must selectively include expo-clipboard")
+	}
+	shopClipboard := mustReadExportedFile(t, shopOut, "src", "core", "utils", "clipboard.ts")
+	if !strings.Contains(shopClipboard, "Clipboard.setStringAsync") {
+		t.Fatal("commerce export clipboard.ts must call Clipboard.setStringAsync")
+	}
+	newsPkg := mustReadExportedFile(t, drawerOut, "package.json")
+	if strings.Contains(newsPkg, `"expo-clipboard"`) {
+		t.Fatal("non-commerce news-magazine export package.json must omit expo-clipboard")
+	}
+	newsClipboard := mustReadExportedFile(t, drawerOut, "src", "core", "utils", "clipboard.ts")
+	if strings.Contains(newsClipboard, `from "expo-clipboard"`) {
+		t.Fatal("non-commerce clipboard.ts must not import expo-clipboard")
+	}
+
+	// Verify product_detail block props parity & clean Action (never bogus Target: "cart") in app-schema.json
+	shopSchemaText := mustReadExportedFile(t, shopOut, "src", "config", "app-schema.json")
+	for _, needle := range []string{
+		`"pdp_preset"`,
+		`"details_style"`,
+		`"show_buy_now"`,
+		`"show_qty_stepper"`,
+		`"show_specs"`,
+		`"show_reviews"`,
+		`"show_related"`,
+		`"show_recent"`,
+		`"show_trust_bar"`,
+		`"show_sku_stock"`,
+		`"trust_item_1"`,
+		`"trust_item_2"`,
+	} {
+		if !strings.Contains(shopSchemaText, needle) {
+			t.Fatalf("app-schema.json missing PDP prop %q", needle)
+		}
+	}
+	loadedShop, err := mgr.Load(shopProj.Slug)
+	if err != nil {
+		t.Fatalf("Load shop project: %v", err)
+	}
+	foundPDPBlock := false
+	for _, scr := range loadedShop.Screens {
+		for _, blk := range scr.Blocks {
+			if blk.Type == "product_detail" {
+				foundPDPBlock = true
+				if blk.Action.Type != "none" || blk.Action.Target == "cart" {
+					t.Fatalf("product_detail default action must be none (never Target=cart); got %+v", blk.Action)
+				}
+			}
+		}
+	}
+	if !foundPDPBlock {
+		t.Fatal("expected product_detail block in modern-shop starter kit")
+	}
+	blockRendererTSX := mustReadExportedFile(t, shopOut, "src", "components", "BlockRenderer.tsx")
+	for _, needle := range []string{
+		"function UnifiedProductCard(",
+		"function ProductQuickAddButton(",
+		"@expo/vector-icons/Ionicons",
+		`name={wished ? "heart" : "heart-outline"}`,
+		`"#059669"`,
+		`name="check"`,
+		`hideCheckoutCta={hasCheckoutHandoff}`,
+		`!hideCheckoutCta`,
+		// Commerce & editorial block parity assertions
+		`layoutStyle === "photo_circles"`,
+		`layoutStyle === "photo_cards"`,
+		`categoryId: String(catId)`,
+		"function HeroSliderBlock(",
+		"function HeroScrimOverlay(",
+		"function RichTextBlock(",
+		"Explore →",
+		"Biometric App Lock",
+		"Buy Again",
+		"hasLegalLinksBlock",
+		"POPULAR SEARCHES",
+		`gridViewMode === "list"`,
+		"injectedJavaScript",
+		".site-header",
+		"evaluateLocalHoursOpen",
+		"Booking Request",
+		"Instant Booking Link",
+		`wp:cpt_`,
+		"#065F46",
+		`st.text_size || st.font_size`,
+		`lock: "lock"`,
+		`clock: "clock"`,
+		`copyToClipboard(code)`,
+		`b.type === "search_bar"`,
+		`/\b(cart|bag|order)\b/i`,
+		`name="trash-2"`,
+	} {
+		if !strings.Contains(blockRendererTSX, needle) {
+			t.Fatalf("BlockRenderer.tsx missing %q", needle)
+		}
+	}
+	if strings.Contains(blockRendererTSX, "#bae6fd") {
+		t.Fatal("BlockRenderer.tsx bento_grid must not contain hardcoded #bae6fd tint")
+	}
+
+	// Verify theme tokens, nav chrome, overlays, and account sub-screens parity
+	themeTokensTS := mustReadExportedFile(t, shopOut, "src", "hooks", "useThemeTokens.ts")
+	if !strings.Contains(themeTokensTS, `errorText: isDark ? "#F87171" : "#DC2626"`) {
+		t.Fatal("useThemeTokens.ts missing dark-safe errorText token")
+	}
+	tabsLayoutTSX := mustReadExportedFile(t, shopOut, "src", "app", "(tabs)", "_layout.tsx")
+	for _, needle := range []string{
+		"width: 22",
+		"borderWidth: 3",
+		"#131C2E",
+	} {
+		if !strings.Contains(tabsLayoutTSX, needle) {
+			t.Fatalf("(tabs)/_layout.tsx missing %q", needle)
+		}
+	}
+	screenViewTSX := mustReadExportedFile(t, shopOut, "src", "screens", "ScreenView.tsx")
+	if !strings.Contains(screenViewTSX, `accessibilityLabel="Go back"`) || !strings.Contains(screenViewTSX, "chevron-left") {
+		t.Fatal("ScreenView.tsx must render back navigation bar for hidden secondary routes")
+	}
+	splashTSX := mustReadExportedFile(t, shopOut, "src", "core", "components", "SplashTransitionOverlay.tsx")
+	for _, needle := range []string{
+		`logoMode === "monogram"`,
+		"Animated.loop(",
+	} {
+		if !strings.Contains(splashTSX, needle) {
+			t.Fatalf("SplashTransitionOverlay.tsx missing %q", needle)
+		}
+	}
+	drawerSalonTSX := mustReadExportedFile(t, salonOut, "src", "core", "components", "AppDrawer.tsx")
+	if !strings.Contains(drawerSalonTSX, "fetchWordPressCategories") {
+		t.Fatal("AppDrawer.tsx must support WordPress post categories for non-commerce apps")
+	}
+	offlineBannerTSX := mustReadExportedFile(t, shopOut, "src", "core", "compliance", "OfflineBanner.tsx")
+	if !strings.Contains(offlineBannerTSX, "useSafeAreaInsets") {
+		t.Fatal("OfflineBanner.tsx must use safe-area top inset")
+	}
+	supportFabTSX := mustReadExportedFile(t, shopOut, "src", "core", "components", "SupportFab.tsx")
+	if !strings.Contains(supportFabTSX, "width: 52") {
+		t.Fatal("SupportFab.tsx must render compact circular 52x52 action button")
+	}
+	loginTSX := mustReadExportedFile(t, shopOut, "src", "app", "account", "login.tsx")
+	registerTSX := mustReadExportedFile(t, shopOut, "src", "app", "account", "register.tsx")
+	if !strings.Contains(loginTSX, "eye-off") || !strings.Contains(registerTSX, "eye-off") {
+		t.Fatal("login.tsx and register.tsx must include password visibility eye toggle")
+	}
+	ordersRouteTSX := mustReadExportedFile(t, shopOut, "src", "app", "account", "orders.tsx")
+	if !strings.Contains(ordersRouteTSX, "Could Not Load Orders") || !strings.Contains(ordersRouteTSX, "Retry") {
+		t.Fatal("orders.tsx must render distinct error state with Retry action")
+	}
+	addressesTSX := mustReadExportedFile(t, shopOut, "src", "app", "account", "addresses.tsx")
+	if !strings.Contains(addressesTSX, "Same as Billing") {
+		t.Fatal("addresses.tsx must include Same as Billing toggle")
+	}
+	downloadsTSX := mustReadExportedFile(t, shopOut, "src", "app", "account", "downloads.tsx")
+	if !strings.Contains(downloadsTSX, "EmptyStateCard") {
+		t.Fatal("downloads.tsx must render EmptyStateCard when empty")
+	}
+	wishlistTSX := mustReadExportedFile(t, shopOut, "src", "app", "account", "wishlist.tsx")
+	if !strings.Contains(wishlistTSX, "Move to Cart") || !strings.Contains(wishlistTSX, "sleek_wishlist_cache_v1") {
+		t.Fatal("wishlist.tsx must support Move to Cart and offline snapshot cache")
+	}
+	ageGateRouteTSX := mustReadExportedFile(t, salonOut, "src", "core", "compliance", "AgeGateModal.tsx")
+	if !strings.Contains(ageGateRouteTSX, "Change Selection") {
+		t.Fatal("AgeGateModal.tsx must allow undoing an accidental under-18 tap")
+	}
+	postDetailRouteTSX := mustReadExportedFile(t, shopOut, "src", "app", "post", "[id].tsx")
+	if !strings.Contains(postDetailRouteTSX, "headerRight") || !strings.Contains(postDetailRouteTSX, "show_font_controls") {
+		t.Fatal("post/[id].tsx must expose header bookmark/share actions and honor show_font_controls")
+	}
+	reportContentTSX := mustReadExportedFile(t, shopOut, "src", "app", "report-content.tsx")
+	if !strings.Contains(reportContentTSX, "setTimeout(") {
+		t.Fatal("report-content.tsx must allow confirmation card to remain visible before navigating back")
+	}
+	if strings.Contains(blockRendererTSX, "Share.share(") {
+		t.Fatal("BlockRenderer.tsx must never use Share.share() for clipboard copy")
+	}
+	if strings.Contains(blockRendererTSX, `wished ? "Saved": "Save"`) {
+		t.Fatal("BlockRenderer.tsx must use Ionicons hearts instead of raw Save/Saved text pills")
+	}
+
+	// Verify KeyboardAvoidingView across auth, addresses, comments, delete-account, report-content, and ScreenView
+	for _, rel := range [][]string{
+		{"src", "app", "account", "login.tsx"},
+		{"src", "app", "account", "register.tsx"},
+		{"src", "app", "account", "forgot-password.tsx"},
+		{"src", "app", "account", "addresses.tsx"},
+		{"src", "app", "post", "[id].tsx"},
+		{"src", "core", "compliance", "DeleteAccountScreen.tsx"},
+		{"src", "core", "compliance", "ReportCommentSheet.tsx"},
+		{"src", "screens", "ScreenView.tsx"},
+	} {
+		txt := mustReadExportedFile(t, shopOut, rel...)
+		if !strings.Contains(txt, "KeyboardAvoidingView") {
+			t.Fatalf("%s must wrap inputs in KeyboardAvoidingView", strings.Join(rel, "/"))
+		}
+	}
+
+	// Verify checkout double-header removal + native Order Receipt
+	checkoutRouteTSX := mustReadExportedFile(t, shopOut, "src", "app", "checkout.tsx")
+	for _, needle := range []string{
+		"<Stack.Screen",
+		"Track My Order",
+		"Continue Shopping",
+		`"#059669"`,
+		`name="check"`,
+	} {
+		if !strings.Contains(checkoutRouteTSX, needle) {
+			t.Fatalf("checkout.tsx missing %q", needle)
+		}
+	}
+	if strings.Contains(checkoutRouteTSX, ">Secure Checkout<") {
+		t.Fatal("checkout.tsx must not render a duplicate custom 'Secure Checkout' header beneath native Stack header")
+	}
+
+	// Verify WCAG AA pickContrastInk threshold, AccentSurface dark veil, and dark Stack header theming
+	useThemeTS := mustReadExportedFile(t, shopOut, "src", "hooks", "useThemeTokens.ts")
+	for _, needle := range []string{
+		"onWhite >= 4.5",
+		"computeGradientVeil",
+		"gradientVeilAlpha",
+		"surfaceInk",
+	} {
+		if !strings.Contains(useThemeTS, needle) {
+			t.Fatalf("useThemeTokens.ts missing %q", needle)
+		}
+	}
+	accentSurfaceTSX := mustReadExportedFile(t, shopOut, "src", "core", "components", "AccentSurface.tsx")
+	if !strings.Contains(accentSurfaceTSX, "rgba(15, 23, 42, ") || !strings.Contains(accentSurfaceTSX, "tokens.gradientStart") {
+		t.Fatal("AccentSurface.tsx must apply contrast-safe gradient stops and dark veil")
+	}
+	for _, needle := range []string{
+		"headerStyle: { backgroundColor: tokens.bg }",
+		"headerTintColor: tokens.text",
+		"headerTitleStyle: { color: tokens.text",
+	} {
+		if !strings.Contains(rootLayout, needle) {
+			t.Fatalf("_layout.tsx missing themed Stack header option %q", needle)
+		}
+	}
+
+	// Verify offline sample product & post detail hydration
+	if !strings.Contains(pdpTSX, "findSampleProduct(") {
+		t.Fatal("product/[id].tsx must hydrate offline sample products via findSampleProduct()")
+	}
 	postTSX := mustReadExportedFile(t, shopOut, "src", "app", "post", "[id].tsx")
-	if !strings.Contains(postTSX, "await hydrateOfflineArticles()") || !strings.Contains(postTSX, "resolveDeepLinkTargetAsync") {
-		t.Fatal("post/[id].tsx must await hydrateOfflineArticles and resolve slugs")
+	if !strings.Contains(postTSX, "await hydrateOfflineArticles()") || !strings.Contains(postTSX, "resolveDeepLinkTargetAsync") || !strings.Contains(postTSX, "findSamplePost(") {
+		t.Fatal("post/[id].tsx must await hydrateOfflineArticles, resolve slugs, and hydrate offline sample posts via findSamplePost()")
 	}
 	offlineReaderTS := mustReadExportedFile(t, shopOut, "src", "core", "storage", "offlineReader.ts")
 	if !strings.Contains(offlineReaderTS, "hydrationPromise") {
@@ -282,8 +571,8 @@ func TestExportRuntimeHardeningAcrossDiverseKits(t *testing.T) {
 		t.Fatal("account/orders.tsx must guard concurrent pagination via loadingMoreRef")
 	}
 	orderDetailTSX := mustReadExportedFile(t, shopOut, "src", "app", "account", "order", "[id].tsx")
-	if !strings.Contains(orderDetailTSX, "item.variation_id > 0") || !strings.Contains(orderDetailTSX, "failedNames") {
-		t.Fatal("account/order/[id].tsx must isolate per-item reorder errors and only forward variation meta when variation_id > 0")
+	if !strings.Contains(orderDetailTSX, "item.variation_id > 0") || !strings.Contains(orderDetailTSX, "failedNames") || !strings.Contains(orderDetailTSX, "Alert.alert(") {
+		t.Fatal("account/order/[id].tsx must isolate per-item reorder errors, guard variation meta, and confirm Cancel Order via Alert.alert()")
 	}
 
 	// Kit 3 checks: BiometricLockGate non-unmounting overlay + 30s grace, BarcodeScanner inline disclosure + openSettings,
@@ -291,7 +580,7 @@ func TestExportRuntimeHardeningAcrossDiverseKits(t *testing.T) {
 	// ConsentGate manual open on /legal, ATT mount trigger when GDPR is off.
 	bioTSX := mustReadExportedFile(t, salonOut, "src", "core", "components", "BiometricLockGate.tsx")
 	for _, needle := range []string{
-		"StyleSheet.absoluteFillObject",
+		"StyleSheet.absoluteFill",
 		"AppState.addEventListener",
 		"30_000",
 		"setUnlocked(false)",
@@ -308,7 +597,7 @@ func TestExportRuntimeHardeningAcrossDiverseKits(t *testing.T) {
 		t.Fatal("BarcodeScannerModal.tsx must offer Open Settings when camera permission is permanently denied")
 	}
 	disclosureTSX := mustReadExportedFile(t, salonOut, "src", "core", "compliance", "PermissionDisclosureModal.tsx")
-	if !strings.Contains(disclosureTSX, "if (inline)") || !strings.Contains(disclosureTSX, "StyleSheet.absoluteFillObject") {
+	if !strings.Contains(disclosureTSX, "if (inline)") || !strings.Contains(disclosureTSX, "StyleSheet.absoluteFill") {
 		t.Fatal("PermissionDisclosureModal.tsx must support inline overlay rendering without nested Modal")
 	}
 	pushTSX := mustReadExportedFile(t, salonOut, "src", "core", "utils", "push.tsx")
@@ -325,7 +614,7 @@ func TestExportRuntimeHardeningAcrossDiverseKits(t *testing.T) {
 	for _, needle := range []string{
 		"onRequestClose={() => {}}",
 		"if (!hydrated)",
-		"StyleSheet.absoluteFillObject",
+		"StyleSheet.absoluteFill",
 		"{denied ? (",
 	} {
 		if !strings.Contains(ageGateTSX, needle) {
@@ -396,6 +685,8 @@ const ambientStubs = [
   '  export type ReactElement = any;',
   '  export type FC<P = {}> = (props: P) => any;',
   '  export type ComponentProps<T> = any;',
+  '  export type ComponentRef<T> = any;',
+  '  export type ComponentType<P = any> = any;',
   '  export type Dispatch<A> = (value: A) => void;',
   '  export type SetStateAction<S> = S | ((prev: S) => S);',
   '  export interface Context<T> { Provider: any; Consumer: any; }',
@@ -429,13 +720,14 @@ const ambientStubs = [
   '  interface IntrinsicElements { [k: string]: any; }',
   '}',
   'declare module "react-native" {',
-  '  export const ActivityIndicator: any; export const Animated: any; export const AppState: any; export const BackHandler: any;',
+  '  export const ActivityIndicator: any; export const Alert: { alert: (title: string, message?: string, buttons?: any[], options?: any) => void }; export const Animated: any; export const AppState: any; export const BackHandler: any;',
   '  export class FlatList<ItemT = any> { props: any; constructor(props: any); scrollToIndex(p: any): void; scrollToOffset(p: any): void; }',
-  '  export const Linking: any; export const Modal: any;',
+  '  export const KeyboardAvoidingView: any; export const Linking: any; export const Modal: any; export const PanResponder: { create: (cfg: any) => { panHandlers: Record<string, any> } };',
   '  export const Platform: { OS: "ios" | "android" | "web"; select: <T>(o: Record<string, T>) => T };',
-  '  export const Pressable: any; export const RefreshControl: any; export const ScrollView: any;',
+  '  export const Pressable: any; export const RefreshControl: any;',
+  '  export class ScrollView { props: any; constructor(props: any); scrollTo(p: any): void; }',
   '  export const Share: any; export const Switch: any; export const Text: any; export const TextInput: any; export const View: any;',
-  '  export const StyleSheet: { create: <T>(s: T) => T; absoluteFillObject: any; hairlineWidth: number };',
+  '  export const StyleSheet: { create: <T>(s: T) => T; absoluteFill: any; hairlineWidth: number };',
   '  export function useColorScheme(): "light" | "dark" | null | undefined;',
   '  export function useWindowDimensions(): { width: number; height: number; scale: number; fontScale: number };',
   '  export type ColorValue = string;',
@@ -492,11 +784,13 @@ const ambientStubs = [
   'declare module "expo-audio" { export function useAudioPlayer(s: any): any; export function useAudioPlayerStatus(p: any): any; }',
   'declare module "expo-haptics" { export function impactAsync(s?: any): Promise<void>; export const ImpactFeedbackStyle: Record<string, any>; }',
   'declare module "expo-sharing" { export function isAvailableAsync(): Promise<boolean>; export function shareAsync(u: string, o?: any): Promise<void>; }',
+  'declare module "expo-clipboard" { export function setStringAsync(text: string): Promise<boolean>; export function getStringAsync(): Promise<string>; }',
   'declare module "expo-tracking-transparency" {',
   '  export function getTrackingPermissionsAsync(): Promise<{ status: string }>;',
   '  export function requestTrackingPermissionsAsync(): Promise<{ status: string }>;',
   '}',
   'declare module "@expo/vector-icons/Feather" { const F: any; export default F; }',
+  'declare module "@expo/vector-icons/Ionicons" { const I: any; export default I; }',
   'declare module "@react-native-async-storage/async-storage" {',
   '  const AS: { getItem(k: string): Promise<string | null>; setItem(k: string, v: string): Promise<void>; removeItem(k: string): Promise<void>; multiRemove(keys: string[]): Promise<void>; };',
   '  export default AS;',
@@ -560,4 +854,143 @@ if (errors.length > 0) {
 		t.Fatalf("TypeScript strict verification failed:\n%s", string(out))
 	}
 	t.Log(strings.TrimSpace(string(out)))
+}
+
+func TestNewBlocksAndSelectiveExportZeroBloat(t *testing.T) {
+	tmp := t.TempDir()
+	mgr := NewManager(filepath.Join(tmp, "apps"), filepath.Join(tmp, "exports"))
+
+	// 1. Validate SupportChatURL security guard (blocks javascript: and data:, accepts https://)
+	proj, err := mgr.Create(ipc.AppCreateParams{
+		Slug:       "new-blocks-demo",
+		Name:       "New Blocks Demo",
+		StarterKit: "modern-shop",
+		SourceMode: "sample",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	proj.Publish.SupportChatURL = "javascript:alert(1)"
+	if err := ValidateProject(&proj); err == nil {
+		t.Fatal("ValidateProject must reject javascript: in SupportChatURL")
+	}
+	proj.Publish.SupportChatURL = "data:text/html,<script>alert(1)</script>"
+	if err := ValidateProject(&proj); err == nil {
+		t.Fatal("ValidateProject must reject data: in SupportChatURL")
+	}
+	proj.Publish.SupportChatURL = "https://tawk.to/chat/demo-store"
+	if err := ValidateProject(&proj); err != nil {
+		t.Fatalf("ValidateProject should accept valid https SupportChatURL: %v", err)
+	}
+
+	// 2. Add all 6 new blocks + enable filter sheet and size guide props
+	newTypes := []string{
+		"category_grid",
+		"image_gallery",
+		"menu_list",
+		"newsletter_card",
+		"order_status_card",
+		"before_after",
+	}
+	for _, bt := range newTypes {
+		proj.Screens[0].Blocks = append(proj.Screens[0].Blocks, DefaultBlockForType("blk-"+bt, bt, ""))
+	}
+	for si := range proj.Screens {
+		for bi := range proj.Screens[si].Blocks {
+			switch proj.Screens[si].Blocks[bi].Type {
+			case "product_grid":
+				if proj.Screens[si].Blocks[bi].Props == nil {
+					proj.Screens[si].Blocks[bi].Props = map[string]any{}
+				}
+				proj.Screens[si].Blocks[bi].Props["show_filter_sheet"] = true
+			case "product_detail":
+				if proj.Screens[si].Blocks[bi].Props == nil {
+					proj.Screens[si].Blocks[bi].Props = map[string]any{}
+				}
+				proj.Screens[si].Blocks[bi].Props["show_size_guide"] = true
+				proj.Screens[si].Blocks[bi].Props["size_guide_slug"] = "size-guide"
+			}
+		}
+	}
+	if err := mgr.Save(proj); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	outDir := filepath.Join(tmp, "out-new-blocks")
+	res, err := mgr.ExportExpoProject(ipc.ExportExpoParams{Slug: "new-blocks-demo", OutputDir: outDir})
+	if err != nil {
+		t.Fatalf("ExportExpoProject: %v", err)
+	}
+
+	// 3. Zero new native npm dependencies added (no reanimated/gesture-handler/maps/video)
+	for _, d := range res.Manifest.Dependencies {
+		switch d.Name {
+		case "react-native-reanimated", "react-native-gesture-handler", "react-native-maps", "expo-video":
+			t.Fatalf("unexpected heavy native dependency %q in manifest", d.Name)
+		}
+	}
+
+	// 4. Verify exported runtime files include all 6 new blocks & new capabilities
+	br := mustReadExportedFile(t, outDir, "src", "components", "BlockRenderer.tsx")
+	for _, needle := range []string{
+		"CategoryGridBlock",
+		"ImageGalleryBlock",
+		"MenuListBlock",
+		"NewsletterCardBlock",
+		"OrderStatusCardBlock",
+		"BeforeAfterBlock",
+		"PanResponder",
+		"Filter Products",
+		"fetchStoreCollectionData",
+		"loyalty_points",
+	} {
+		if !strings.Contains(br, needle) {
+			t.Fatalf("BlockRenderer.tsx missing %q", needle)
+		}
+	}
+
+	pdp := mustReadExportedFile(t, outDir, "src", "app", "product", "[id].tsx")
+	for _, needle := range []string{
+		"show_size_guide",
+		"size_guide_slug",
+		"Size Guide",
+		"Notify Me When Back in Stock",
+		"Back in Stock Request",
+	} {
+		if !strings.Contains(pdp, needle) {
+			t.Fatalf("product/[id].tsx missing %q", needle)
+		}
+	}
+
+	wish := mustReadExportedFile(t, outDir, "src", "app", "account", "wishlist.tsx")
+	if !strings.Contains(wish, "Share Wishlist") || !strings.Contains(wish, "shareContent") {
+		t.Fatal("wishlist.tsx missing Share Wishlist integration")
+	}
+
+	fab := mustReadExportedFile(t, outDir, "src", "core", "components", "SupportFab.tsx")
+	if !strings.Contains(fab, "Live Chat") || !strings.Contains(fab, "openBrowserAsync") {
+		t.Fatal("SupportFab.tsx missing Live Chat WebBrowser integration")
+	}
+
+	appSchema := mustReadExportedFile(t, outDir, "src", "config", "app-schema.json")
+	if !strings.Contains(appSchema, "https://tawk.to/chat/demo-store") {
+		t.Fatal("app-schema.json missing sanitized support_chat_url")
+	}
+
+	// 5. Verify blank non-commerce kit without new blocks emits zero unused commerce/native packages
+	blankProj, err := mgr.Create(ipc.AppCreateParams{
+		Slug:       "blank-clean",
+		Name:       "Blank Clean",
+		StarterKit: "blank-canvas",
+		SourceMode: "sample",
+	})
+	if err != nil {
+		t.Fatalf("Create(blank): %v", err)
+	}
+	blankManifest := ComputeExportManifest(blankProj)
+	for _, d := range blankManifest.Dependencies {
+		if d.Name == "react-native-webview" || d.Name == "expo-clipboard" || d.Name == "react-native-reanimated" {
+			t.Fatalf("blank-canvas must not bundle unused dependency %q", d.Name)
+		}
+	}
 }

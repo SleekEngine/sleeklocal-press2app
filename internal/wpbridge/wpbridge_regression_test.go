@@ -87,3 +87,31 @@ func TestDiagnoseSiteDetectsPlainPermalinks(t *testing.T) {
 		t.Fatalf("expected plain_permalinks check in %+v", res.Checks)
 	}
 }
+
+func TestSamplePreviewProductsContainRichPDPFields(t *testing.T) {
+	for _, kit := range []string{"modern-shop", "boutique-fashion", "electronics-megastore"} {
+		data := SamplePreviewData(kit)
+		if len(data.Products) == 0 {
+			t.Fatalf("expected products for starter kit %q", kit)
+		}
+		first := data.Products[0]
+		if first.SKU == "" {
+			t.Errorf("kit %q first product missing SKU", kit)
+		}
+		if len(first.Gallery) < 2 {
+			t.Errorf("kit %q first product expected multi-image gallery, got %v", kit, first.Gallery)
+		}
+		if len(first.Specs) < 2 {
+			t.Errorf("kit %q first product expected specs rows, got %v", kit, first.Specs)
+		}
+		if len(first.Reviews) < 2 {
+			t.Errorf("kit %q first product expected realistic reviews, got %v", kit, first.Reviews)
+		}
+		if len(first.Attributes) == 0 {
+			t.Errorf("kit %q first product expected selectable attributes", kit)
+		}
+		if first.RegularPrice == "" {
+			t.Errorf("kit %q first product expected regular_price for strikethrough pricing", kit)
+		}
+	}
+}

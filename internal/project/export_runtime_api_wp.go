@@ -18,6 +18,15 @@ const storeApiTmplEndpoints = `export async function fetchStoreProductsPage(opts
   if (opts.inStock) params.set("stock_status", "instock");
   if (typeof opts.minPrice === "number" && opts.minPrice >= 0) params.set("min_price", String(opts.minPrice));
   if (typeof opts.maxPrice === "number" && opts.maxPrice > 0) params.set("max_price", String(opts.maxPrice));
+  if (opts.attributes && opts.attributes.length > 0) {
+    opts.attributes.forEach((pair, idx) => {
+      if (pair.attribute && pair.term) {
+        params.set("attributes[" + idx + "][attribute]", pair.attribute);
+        params.set("attributes[" + idx + "][slug]", pair.term);
+        params.set("attributes[" + idx + "][operator]", "in");
+      }
+    });
+  }
   if (opts.include && opts.include.length > 0) params.set("include", opts.include.join(","));
   appendLangParam(params, opts.lang);
 
@@ -125,8 +134,9 @@ export async function fetchProductVariations(productId: number): Promise<Product
     attrTermLookup.set(attr.slug, termMap);
   }
 
-  // Fetch up to 100 variation details in bounded concurrency batches (4 at a time) so multi-SKU catalogs never truncate at 12.
-  const rawVars = (prod.variations || []).slice(0, 100);
+  // Cap zero-plugin fallback variation hydration at 24 items (in batches of 4) to prevent N+1 HTTP storms
+  // when the companion Bridge plugin is not installed.
+  const rawVars = (prod.variations || []).slice(0, 24);
   const fetchedVarDetails: Array<StoreProduct | null> = new Array(rawVars.length).fill(null);
   const batchSize = 4;
   for (let start = 0; start < rawVars.length; start += batchSize) {
@@ -195,6 +205,63 @@ export async function fetchStoreCategories(lang?: string): Promise<StoreCategory
   return (Array.isArray(raw) ? raw : []).map((c) => ({ ...c, name: decodeHtmlEntities(c.name || "") }));
 }
 
+export async function fetchStoreCollectionData(lang?: string): Promise<StoreAttributeFacet[]> {
+  if (isOfflineSource()) return [];
+  try {
+    const attrRes = await fetch(baseUrl() + "/wp-json/wc/store/v1/products/attributes", {
+      headers: await storeHeaders(),
+    });
+    if (!attrRes.ok) return [];
+    const rawAttrs = await safeJson<Array<{ id: number; name: string; taxonomy: string }>>(attrRes);
+    const topAttrs = (Array.isArray(rawAttrs) ? rawAttrs : []).filter((a) => a.taxonomy).slice(0, 2);
+    if (topAttrs.length === 0) return [];
+
+    const qs = new URLSearchParams();
+    topAttrs.forEach((a, idx) => {
+      qs.set("calculate_attribute_counts[" + idx + "][taxonomy]", a.taxonomy);
+      qs.set("calculate_attribute_counts[" + idx + "][query_type]", "or");
+    });
+    appendLangParam(qs, lang);
+    const colRes = await fetch(baseUrl() + "/wp-json/wc/store/v1/products/collection-data?" + qs.toString(), {
+      headers: await storeHeaders(),
+    });
+    const colData = colRes.ok
+      ? await safeJson<{ attribute_counts?: Array<{ term: number; count: number }> }>(colRes).catch(() => ({ attribute_counts: [] }))
+      : { attribute_counts: [] };
+    const countMap = new Map<number, number>();
+    for (const c of colData.attribute_counts || []) {
+      countMap.set(c.term, c.count);
+    }
+
+    const facets: StoreAttributeFacet[] = [];
+    for (const attr of topAttrs) {
+      const termRes = await fetch(
+        baseUrl() + "/wp-json/wc/store/v1/products/attributes/" + attr.id + "/terms?per_page=12&hide_empty=true",
+        { headers: await storeHeaders() }
+      ).catch(() => null);
+      if (!termRes || !termRes.ok) continue;
+      const rawTerms = await safeJson<Array<{ id: number; name: string; slug: string; count?: number }>>(termRes).catch(() => []);
+      const terms = (Array.isArray(rawTerms) ? rawTerms : [])
+        .map((t) => ({
+          slug: t.slug,
+          name: decodeHtmlEntities(t.name || t.slug),
+          count: countMap.get(t.id) ?? (t.count || 0),
+        }))
+        .filter((t) => t.slug && t.name);
+      if (terms.length > 0) {
+        facets.push({
+          taxonomy: attr.taxonomy,
+          name: decodeHtmlEntities(attr.name || attr.taxonomy),
+          terms: terms.slice(0, 8),
+        });
+      }
+    }
+    return facets;
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchProductReviews(productId: number, page = 1, perPage = 10): Promise<PaginatedResult<ProductReview>> {
   if (isOfflineSource()) {
     return { items: [], total: 0, totalPages: 1, page, hasMore: false };
@@ -214,6 +281,71 @@ export async function fetchProductReviews(productId: number, page = 1, perPage =
     review: stripHtml(r.review || ""),
   }));
   return parsePagination(items, res.headers, page, perPage);
+}
+
+export async function fetchProductDetailExtra(productId: number): Promise<ProductDetailExtra | null> {
+  if (isOfflineSource() || productId <= 0) {
+    return null;
+  }
+  try {
+    const res = await fetch(baseUrl() + "/wp-json/sleek/v1/products/" + encodeURIComponent(String(productId)) + "/detail", {
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const data = await safeJson<ProductDetailExtra>(res);
+    return {
+      ...data,
+      additional_info: Array.isArray(data.additional_info)
+        ? data.additional_info.map((row) => ({
+            label: decodeHtmlEntities(row.label || ""),
+            value: decodeHtmlEntities(row.value || ""),
+          }))
+        : [],
+      tags: Array.isArray(data.tags)
+        ? data.tags.map((t) => ({ ...t, name: decodeHtmlEntities(t.name || "") }))
+        : [],
+      price_range: data.price_range
+        ? {
+            ...data.price_range,
+            currency_symbol: decodeHtmlEntities(data.price_range.currency_symbol || "$"),
+          }
+        : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function submitProductReview(
+  productId: number,
+  payload: SubmitProductReviewPayload
+): Promise<SubmitProductReviewResult> {
+  if (isOfflineSource()) {
+    throw new Error("Connect a live WordPress store to submit reviews.");
+  }
+  const body = JSON.stringify({
+    rating: Math.max(1, Math.min(5, Math.round(payload.rating))),
+    review: (payload.review || "").trim(),
+    author_name: (payload.author_name || "").trim() || undefined,
+    author_email: (payload.author_email || "").trim() || undefined,
+  });
+  const loggedIn = await hasStoredSession();
+  if (loggedIn) {
+    const { data } = await authBridgeFetch<SubmitProductReviewResult>(
+      "/wp-json/sleek/v1/products/" + encodeURIComponent(String(productId)) + "/reviews",
+      { method: "POST", body }
+    );
+    return data;
+  }
+  const res = await fetch(
+    baseUrl() + "/wp-json/sleek/v1/products/" + encodeURIComponent(String(productId)) + "/reviews",
+    {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body,
+    }
+  );
+  return safeJson<SubmitProductReviewResult>(res);
 }
 
 export async function fetchRecentStoreReviews(perPage = 6): Promise<ProductReview[]> {
@@ -254,20 +386,8 @@ export async function getCachedProductsPageOffline(): Promise<StoreProduct[]> {
 
 export async function fetchCart(): Promise<StoreCart> {
   if (isOfflineSource()) {
-    return {
-      items: [],
-      coupons: [],
-      items_count: 0,
-      totals: {
-        total_items: "0",
-        total_discount: "0",
-        total_shipping: "0",
-        total_tax: "0",
-        total_price: "0",
-        currency_symbol: "$",
-        currency_minor_unit: 2,
-      },
-    };
+    const state = await readOfflineDemoCartState();
+    return buildOfflineDemoCart(state);
   }
   const res = await fetch(baseUrl() + "/wp-json/wc/store/v1/cart", {
     headers: await storeHeaders(),
@@ -801,6 +921,9 @@ export async function submitPostComment(
   authorName?: string,
   authorEmail?: string
 ): Promise<{ status: "approved" | "hold"; comment: WordPressComment }> {
+  if (isOfflineSource()) {
+    throw new Error("Connect your live WordPress site to post comments.");
+  }
   const trimmed = content.trim();
   const loggedIn = await hasStoredSession();
   if (loggedIn) {
@@ -861,5 +984,176 @@ export async function submitPostComment(
       content: { rendered: stripHtml(created.content?.rendered || trimmed) },
     },
   };
+}
+
+export const SAMPLE_PRODUCTS: StoreProduct[] = [
+  {
+    id: 1,
+    name: "Tailored Wool Trench Coat",
+    slug: "fashion-trench",
+    type: "simple",
+    sku: "DEMO-001",
+    short_description: "Structured double-breasted wool blend trench built for crisp everyday layering.",
+    description:
+      "<p>Crafted from a breathable Italian wool blend with clean modern tailoring and storm-flap detailing. Connect your live WooCommerce store in Step 1 to stream real inventory automatically.</p><ul><li>Soft satin half-lining for effortless layering</li><li>Verified quality materials and easy 30-day returns</li></ul>",
+    average_rating: "4.9",
+    review_count: 34,
+    on_sale: true,
+    is_in_stock: true,
+    categories: [{ id: 101, name: "Apparel", slug: "apparel" }],
+    attributes: [
+      { id: 1, name: "Color", taxonomy: "pa_color", terms: [{ name: "Camel", slug: "camel" }, { name: "Charcoal", slug: "charcoal" }] },
+      { id: 2, name: "Size", taxonomy: "pa_size", terms: [{ name: "S", slug: "s" }, { name: "M", slug: "m" }, { name: "L", slug: "l" }] },
+    ],
+    prices: { price: "14800", regular_price: "18500", currency_symbol: "$", currency_minor_unit: 2 },
+    images: [],
+  },
+  {
+    id: 2,
+    name: "CloudStride Runner Sneakers",
+    slug: "sneakers",
+    type: "simple",
+    sku: "DEMO-002",
+    short_description: "Featherlight knit running sneakers with responsive dual-density cushioning.",
+    description:
+      "<p>Engineered for all-day comfort with a breathable engineered mesh upper and grippy outsole. Connect your live store to display your full footwear catalog and variations.</p><ul><li>Ultra-light 235g midsole geometry</li><li>Removable anatomical insole</li></ul>",
+    average_rating: "4.8",
+    review_count: 28,
+    on_sale: false,
+    is_in_stock: true,
+    categories: [{ id: 102, name: "Footwear", slug: "footwear" }],
+    attributes: [
+      { id: 1, name: "Color", taxonomy: "pa_color", terms: [{ name: "Chalk", slug: "chalk" }, { name: "Slate", slug: "slate" }] },
+      { id: 2, name: "Size", taxonomy: "pa_size", terms: [{ name: "US 8", slug: "us-8" }, { name: "US 9", slug: "us-9" }, { name: "US 10", slug: "us-10" }] },
+    ],
+    prices: { price: "11200", regular_price: "11200", currency_symbol: "$", currency_minor_unit: 2 },
+    images: [],
+  },
+  {
+    id: 3,
+    name: "Apex Titanium Smartwatch",
+    slug: "smartwatch",
+    type: "simple",
+    sku: "DEMO-003",
+    short_description: "Sapphire-glass GPS smartwatch with 10-day battery and live health metrics.",
+    description:
+      "<p>Brushed Grade-5 titanium case with bright AMOLED display, swim-proof 5ATM rating, and effortless notification sync.</p><ul><li>10-day battery life on a single charge</li><li>Interchangeable fluoroelastomer and leather bands</li></ul>",
+    average_rating: "4.9",
+    review_count: 41,
+    on_sale: true,
+    is_in_stock: true,
+    categories: [{ id: 103, name: "Accessories", slug: "accessories" }],
+    attributes: [
+      { id: 3, name: "Finish", taxonomy: "pa_finish", terms: [{ name: "Natural Titanium", slug: "titanium" }, { name: "Obsidian", slug: "obsidian" }] },
+    ],
+    prices: { price: "18900", regular_price: "22900", currency_symbol: "$", currency_minor_unit: 2 },
+    images: [],
+  },
+  {
+    id: 4,
+    name: "Studio ANC Wireless Headphones",
+    slug: "headphones",
+    type: "simple",
+    sku: "DEMO-004",
+    short_description: "Reference-grade active noise cancellation with 45 hours of playback.",
+    description:
+      "<p>Custom 40mm acoustic drivers tuned for warm lows and crisp vocal clarity, wrapped in memory-foam ear cushions.</p><ul><li>Adaptive noise cancellation + transparency mode</li><li>USB-C fast charge: 10 min gives 5 hours</li></ul>",
+    average_rating: "4.8",
+    review_count: 19,
+    on_sale: false,
+    is_in_stock: true,
+    categories: [{ id: 104, name: "Audio", slug: "audio" }],
+    attributes: [
+      { id: 1, name: "Color", taxonomy: "pa_color", terms: [{ name: "Matte Black", slug: "black" }, { name: "Silver Mist", slug: "silver" }] },
+    ],
+    prices: { price: "15900", regular_price: "15900", currency_symbol: "$", currency_minor_unit: 2 },
+    images: [],
+  },
+  {
+    id: 5,
+    name: "Everyday Minimal Crossbody Sling",
+    slug: "sling",
+    type: "simple",
+    sku: "DEMO-005",
+    short_description: "Weather-resistant ballistic nylon sling with magnetic quick-release buckle.",
+    description:
+      "<p>Compact 4L organizer built for daily essentials, phone, passport, and compact camera with dedicated microfiber-lined pocket.</p><ul><li>Water-repellent YKK AquaGuard zippers</li><li>Ambidextrous padded strap</li></ul>",
+    average_rating: "4.7",
+    review_count: 16,
+    on_sale: true,
+    is_in_stock: true,
+    categories: [{ id: 103, name: "Accessories", slug: "accessories" }],
+    attributes: [
+      { id: 1, name: "Color", taxonomy: "pa_color", terms: [{ name: "Jet Black", slug: "jet-black" }, { name: "Olive", slug: "olive" }] },
+    ],
+    prices: { price: "6400", regular_price: "7800", currency_symbol: "$", currency_minor_unit: 2 },
+    images: [],
+  },
+  {
+    id: 6,
+    name: "Artisan Ceramic Pour-Over Set",
+    slug: "pourover",
+    type: "simple",
+    sku: "DEMO-006",
+    short_description: "Hand-glazed stoneware dripper and carafe crafted for clean morning rituals.",
+    description:
+      "<p>Precision-ribbed ceramic cone promotes even extraction and heat retention for bright, balanced cups every morning.</p><ul><li>Dishwasher-safe matte stoneware glaze</li><li>Includes 40 unbleached paper filters</li></ul>",
+    average_rating: "4.9",
+    review_count: 22,
+    on_sale: false,
+    is_in_stock: true,
+    categories: [{ id: 105, name: "Home & Lifestyle", slug: "home" }],
+    attributes: [
+      { id: 3, name: "Finish", taxonomy: "pa_finish", terms: [{ name: "Ivory Stone", slug: "ivory" }, { name: "Matte Charcoal", slug: "charcoal" }] },
+    ],
+    prices: { price: "4200", regular_price: "4200", currency_symbol: "$", currency_minor_unit: 2 },
+    images: [],
+  },
+];
+
+export const SAMPLE_POSTS: WordPressPost[] = [
+  {
+    id: 1,
+    date: "2026-01-15T10:00:00",
+    title: { rendered: "Welcome to Your Offline Sample Reader" },
+    excerpt: { rendered: "Connect a live WordPress URL in Step 1 to stream real posts, Gutenberg blocks, and comments." },
+    content: {
+      rendered:
+        "<p>This offline sample article lets you verify typography, Gutenberg block rendering, offline caching, and navigation before connecting a live WordPress site.</p><blockquote><p>Connect your live WordPress site anytime to stream real editorial posts, featured photography, and threaded reader comments.</p></blockquote><p>All layout choices, theme colors, and reading controls carry straight through to your connected site.</p>",
+    },
+  },
+  {
+    id: 2,
+    date: "2026-01-12T09:30:00",
+    title: { rendered: "Designing Calm Mobile Reading Experiences" },
+    excerpt: { rendered: "Clean typography, fast image caching, and distraction-free article layouts built for mobile." },
+    content: {
+      rendered:
+        "<p>Readers stay longer when articles open instantly with generous line height, clear hierarchy, and reliable offline support.</p><p>Connect your WordPress site in Step 1 to populate this archive with your own published posts.</p>",
+    },
+  },
+];
+
+export function findSampleProduct(idOrSlug: number | string): StoreProduct {
+  const num = typeof idOrSlug === "number" ? idOrSlug : parseInt(String(idOrSlug || "0"), 10);
+  if (Number.isFinite(num) && num > 0) {
+    const byId = SAMPLE_PRODUCTS.find((p) => p.id === num);
+    if (byId) return byId;
+  }
+  const slug = String(idOrSlug || "").trim().toLowerCase();
+  if (slug) {
+    const bySlug = SAMPLE_PRODUCTS.find((p) => p.slug.toLowerCase() === slug);
+    if (bySlug) return bySlug;
+  }
+  return SAMPLE_PRODUCTS[0];
+}
+
+export function findSamplePost(idOrSlug: number | string): WordPressPost {
+  const num = typeof idOrSlug === "number" ? idOrSlug : parseInt(String(idOrSlug || "0"), 10);
+  if (Number.isFinite(num) && num > 0) {
+    const byId = SAMPLE_POSTS.find((p) => p.id === num);
+    if (byId) return byId;
+  }
+  return SAMPLE_POSTS[0];
 }
 `

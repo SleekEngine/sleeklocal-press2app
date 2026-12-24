@@ -310,6 +310,29 @@ export interface AccentFillResult {
   scrimBg: string;
 }
 
+/**
+ * Deepens a brand color cleanly until pure white (#FFFFFF) achieves >= 4.8:1 WCAG AA contrast,
+ * preventing blinding neon pastel "brand" tab bars in Dark Mode.
+ */
+export function deepenBrandSurfaceForWhite(hex: string): string {
+  const [r, g, b] = parseHexRGB(hex);
+  if (contrastRatio(rgbToHex(r, g, b), '#FFFFFF') >= 4.8) {
+    return rgbToHex(r, g, b);
+  }
+  const target: [number, number, number] = [11, 18, 32];
+  for (let t = 0.14; t <= 0.85; t += 0.06) {
+    const cand = rgbToHex(
+      r * (1 - t) + target[0] * t,
+      g * (1 - t) + target[1] * t,
+      b * (1 - t) + target[2] * t
+    );
+    if (contrastRatio(cand, '#FFFFFF') >= 4.8) {
+      return cand;
+    }
+  }
+  return '#0F172A';
+}
+
 export function buildAccentFill(
   theme: ThemeConfig | undefined,
   phoneDark: boolean,
@@ -328,7 +351,10 @@ export function buildAccentFill(
     };
   }
   const basePrimary = theme?.primary_hex || '#2563EB';
-  const solidHex = phoneDark ? (theme?.dark_hex || deriveDarkHex(basePrimary)) : basePrimary;
+  let solidHex = phoneDark ? (theme?.dark_hex || deriveDarkHex(basePrimary)) : basePrimary;
+  if (phoneDark && contrastRatio(solidHex, '#151A25') < 4.5) {
+    solidHex = deriveDarkHex(basePrimary);
+  }
   const isGrad = (theme?.color_style || 'solid') === 'gradient';
   if (isGrad) {
     const startHex = basePrimary;

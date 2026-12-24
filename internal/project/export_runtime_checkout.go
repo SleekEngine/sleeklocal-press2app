@@ -10,7 +10,7 @@ func buildCheckoutWebViewTSX(hasCommerce bool) string {
 import { Pressable, Text, View } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import { WORDPRESS_URL } from "../api/storeApi";
-import { pickContrastInk } from "../../hooks/useThemeTokens";
+import { pickContrastInk, useThemeTokens } from "../../hooks/useThemeTokens";
 
 export interface CheckoutWebViewProps {
   checkoutUrl: string;
@@ -34,23 +34,24 @@ function isTrustedCheckoutOrigin(targetUrl: string): boolean {
 }
 
 export function CheckoutWebView({ checkoutUrl, accentHex, onOpenExternal }: CheckoutWebViewProps) {
+  const tokens = useThemeTokens();
   const validOrigin = isTrustedCheckoutOrigin(checkoutUrl);
   if (!validOrigin) {
     return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10 }}>
-        <Text style={{ fontSize: 16, fontWeight: "700", color: "#DC2626", textAlign: "center" }}>
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10, backgroundColor: tokens.bg }}>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.errorText, textAlign: "center" }}>
           Checkout Origin Mismatch
         </Text>
-        <Text style={{ fontSize: 13.5, color: "#525B6C", textAlign: "center" }}>
+        <Text style={{ fontSize: 13.5, color: tokens.muted, textAlign: "center" }}>
           Refused to open checkout because the checkout URL does not match your connected store domain.
         </Text>
       </View>
     );
   }
   return (
-    <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 12 }}>
-      <Text style={{ fontSize: 16, fontWeight: "700", textAlign: "center" }}>Secure Checkout</Text>
-      <Text style={{ fontSize: 13.5, color: "#525B6C", textAlign: "center" }}>
+    <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 12, backgroundColor: tokens.bg }}>
+      <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.text, textAlign: "center" }}>Secure Checkout</Text>
+      <Text style={{ fontSize: 13.5, color: tokens.muted, textAlign: "center" }}>
         Continue in your system browser to complete checkout securely.
       </Text>
       <Pressable
@@ -72,7 +73,10 @@ export function CheckoutWebView({ checkoutUrl, accentHex, onOpenExternal }: Chec
 import { ActivityIndicator, BackHandler, Platform, Text, View } from "react-native";
 import { WebView, WebViewMessageEvent } from "react-native-webview";
 import { WORDPRESS_URL } from "../api/storeApi";
+import { useThemeTokens } from "../../hooks/useThemeTokens";
 import { handleExternalCheckoutUrl, isExternalAppScheme } from "../utils/deepLinks";
+
+const NativeWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
 export interface CheckoutWebViewProps {
   checkoutUrl: string;
@@ -152,7 +156,8 @@ export function CheckoutWebView({
   allowMarketingCookies = true,
   onOrderComplete,
 }: CheckoutWebViewProps) {
-  const webViewRef = useRef<WebView>(null);
+  const tokens = useThemeTokens();
+  const webViewRef = useRef<{ goBack?: () => void } | null>(null);
   const canGoBackRef = useRef(false);
   const checkoutOriginValid = useMemo(() => isSameStoreOrigin(checkoutUrl), [checkoutUrl]);
   const postBody = "sleek_handoff_token=" + encodeURIComponent(handoffToken);
@@ -183,7 +188,7 @@ export function CheckoutWebView({
   useEffect(() => {
     if (Platform.OS !== "android") return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (canGoBackRef.current && webViewRef.current) {
+      if (canGoBackRef.current && webViewRef.current?.goBack) {
         webViewRef.current.goBack();
         return true;
       }
@@ -194,11 +199,11 @@ export function CheckoutWebView({
 
   if (!checkoutOriginValid) {
     return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10 }}>
-        <Text style={{ fontSize: 16, fontWeight: "700", color: "#DC2626", textAlign: "center" }}>
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10, backgroundColor: tokens.bg }}>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.errorText, textAlign: "center" }}>
           Checkout Origin Mismatch
         </Text>
-        <Text style={{ fontSize: 13.5, color: "#525B6C", textAlign: "center" }}>
+        <Text style={{ fontSize: 13.5, color: tokens.muted, textAlign: "center" }}>
           Refused to send checkout session token because the checkout URL does not match your connected store domain.
         </Text>
       </View>
@@ -220,7 +225,7 @@ export function CheckoutWebView({
   };
 
   return (
-    <WebView
+    <NativeWebView
       ref={webViewRef}
       originWhitelist={["https://*", "http://*"]}
       source={webSource}
@@ -232,7 +237,7 @@ export function CheckoutWebView({
         </View>
 )}
       onMessage={handleMessage}
-      onShouldStartLoadWithRequest={(req) => {
+      onShouldStartLoadWithRequest={(req: { url?: string }) => {
         const target = (req.url || "").trim();
         if (!target) return false;
         if (isExternalAppScheme(target)) {
@@ -249,7 +254,7 @@ export function CheckoutWebView({
         }
         return false;
       }}
-      onNavigationStateChange={(nav) => {
+      onNavigationStateChange={(nav: { url?: string; canGoBack?: boolean }) => {
         canGoBackRef.current = Boolean(nav.canGoBack);
         if (nav.url && isThankYouUrl(nav.url, orderReceivedEndpoint)) {
           onOrderComplete(extractOrderIdFromUrl(nav.url, orderReceivedEndpoint));
@@ -274,7 +279,7 @@ func buildCheckoutWebViewWebTSX() string {
 import { Pressable, Text, View } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import { WORDPRESS_URL } from "../api/storeApi";
-import { pickContrastInk } from "../../hooks/useThemeTokens";
+import { pickContrastInk, useThemeTokens } from "../../hooks/useThemeTokens";
 
 export interface CheckoutWebViewProps {
   checkoutUrl: string;
@@ -321,26 +326,27 @@ function submitCheckoutPostForm(checkoutUrl: string, handoffToken: string): bool
 }
 
 export function CheckoutWebView({ checkoutUrl, handoffToken, accentHex, sendGPC = false, onOrderComplete, onOpenExternal }: CheckoutWebViewProps) {
+  const tokens = useThemeTokens();
   if (!isSameStoreOrigin(checkoutUrl)) {
     return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10 }}>
-        <Text style={{ fontSize: 17, fontWeight: "700", color: "#DC2626", textAlign: "center" }}>
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 10, backgroundColor: tokens.bg }}>
+        <Text style={{ fontSize: 17, fontWeight: "700", color: tokens.errorText, textAlign: "center" }}>
           Checkout Origin Mismatch
         </Text>
-        <Text style={{ fontSize: 13.5, color: "#525B6C", textAlign: "center", maxWidth: 420 }}>
+        <Text style={{ fontSize: 13.5, color: tokens.muted, textAlign: "center", maxWidth: 420 }}>
           Refused to submit checkout session token because the checkout URL does not match your connected store domain.
         </Text>
       </View>
     );
   }
   return (
-    <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 14 }}>
-      <Text style={{ fontSize: 17, fontWeight: "700", textAlign: "center" }}>Secure WooCommerce Checkout</Text>
-      <Text style={{ fontSize: 13.5, color: "#525B6C", textAlign: "center", maxWidth: 420 }}>
+    <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 14, backgroundColor: tokens.bg }}>
+      <Text style={{ fontSize: 17, fontWeight: "700", color: tokens.text, textAlign: "center" }}>Secure WooCommerce Checkout</Text>
+      <Text style={{ fontSize: 13.5, color: tokens.muted, textAlign: "center", maxWidth: 420 }}>
         Your single-use checkout handoff is ready. Open checkout in your browser to complete payment via your store gateways.
       </Text>
       {sendGPC && (
-        <Text style={{ fontSize: 12, color: "#475569", textAlign: "center" }}>
+        <Text style={{ fontSize: 12, color: tokens.muted, textAlign: "center" }}>
           Privacy preference active (Global Privacy Control).
         </Text>
       )}
@@ -357,9 +363,9 @@ export function CheckoutWebView({ checkoutUrl, handoffToken, accentHex, sendGPC 
       </Pressable>
       <Pressable
         onPress={() => onOrderComplete(undefined)}
-        style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: "#CBD5E1" }}
+        style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: tokens.border }}
       >
-        <Text style={{ fontSize: 13, fontWeight: "600", color: "#334155" }}>I Completed My Order</Text>
+        <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.text }}>I Completed My Order</Text>
       </Pressable>
     </View>
 );
@@ -375,7 +381,8 @@ func buildCheckoutRouteTSX() string {
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
+import Feather from "@expo/vector-icons/Feather";
 import { useThemeTokens } from "../hooks/useThemeTokens";
 import { useStore } from "../core/state/StoreContext";
 import { CheckoutHandoffItem, createCheckoutHandoff, isOfflineSource } from "../core/api/storeApi";
@@ -448,59 +455,111 @@ export default function CheckoutRoute() {
   };
 
   if (completed) {
+    const receiptBorder = tokens.isDark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.1)";
+    const trackRoute = completedOrderId ? "/account/order/" + completedOrderId : "/account/orders";
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: tokens.bg, justifyContent: "center", padding: 24, gap: 14 }}>
-        <Text style={{ fontSize: 12, fontWeight: "700", color: "#059669", textTransform: "uppercase" }}>
-          Order Confirmed
-        </Text>
-        <Text style={{ fontSize: 22, fontWeight: "800", color: tokens.text, fontFamily: tokens.headingFont }}>
-          Thank you for your order{completedOrderId ? " #" + completedOrderId: ""}!
-        </Text>
-        <Text style={{ fontSize: 14, color: tokens.muted, lineHeight: 21 }}>
-          Your order has been received and your cart has been updated.
-        </Text>
-        {completedOrderId ? (
-          <Pressable
-            onPress={() => router.replace(("/account/order/" + completedOrderId) as never)}
-            style={{ backgroundColor: tokens.accent, paddingVertical: 13, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
-          >
-            <Text style={{ color: tokens.accentInk, fontWeight: "700" }}>View Order Details</Text>
-          </Pressable>
-): null}
-        <Pressable
-          onPress={() => router.replace("/(tabs)/" as never)}
-          style={{ borderWidth: 1, borderColor: tokens.isDark ? "rgba(255,255,255,0.14)": "rgba(15,23,42,0.14)", paddingVertical: 13, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
+      <SafeAreaView style={{ flex: 1, backgroundColor: tokens.bg, justifyContent: "center", padding: 24, gap: 16 }}>
+        <Stack.Screen options={{ title: "Order Confirmed", headerRight: () => null }} />
+        <View
+          style={{
+            backgroundColor: tokens.card,
+            borderRadius: tokens.radius + 4,
+            borderCurve: "continuous",
+            borderWidth: 1,
+            borderColor: receiptBorder,
+            padding: 22,
+            alignItems: "center",
+            gap: 10,
+          }}
         >
-          <Text style={{ color: tokens.text, fontWeight: "700" }}>Continue Shopping</Text>
+          <View
+            style={{
+              width: 60,
+              height: 60,
+              borderRadius: 30,
+              backgroundColor: "#059669",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Feather name="check" size={30} color="#FFFFFF" />
+          </View>
+          <Text style={{ fontSize: 12, fontWeight: "800", color: "#059669", textTransform: "uppercase", letterSpacing: 0.8 }}>
+            Order Confirmed
+          </Text>
+          <Text style={{ fontSize: 22, fontWeight: "800", color: tokens.text, fontFamily: tokens.headingFont, textAlign: "center" }}>
+            {completedOrderId ? "Order #" + completedOrderId : "Thank you for your order!"}
+          </Text>
+          <Text style={{ fontSize: 13.5, color: tokens.muted, lineHeight: 20, textAlign: "center" }}>
+            We received your order and cleared your cart. You will receive email updates as soon as it ships.
+          </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.replace(trackRoute as never)}
+          style={{
+            backgroundColor: "#059669",
+            paddingVertical: 14,
+            borderRadius: 12,
+            borderCurve: "continuous",
+            alignItems: "center",
+          }}
+        >
+          <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 14.5 }}>Track My Order</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.replace("/(tabs)/" as never)}
+          style={{
+            borderWidth: 1,
+            borderColor: receiptBorder,
+            backgroundColor: tokens.card,
+            paddingVertical: 13,
+            borderRadius: 12,
+            borderCurve: "continuous",
+            alignItems: "center",
+          }}
+        >
+          <Text style={{ color: tokens.text, fontWeight: "700", fontSize: 14 }}>Continue Shopping</Text>
         </Pressable>
       </SafeAreaView>
 );
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: tokens.bg }}>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingHorizontal: 14,
-          paddingVertical: 10,
-          borderBottomWidth: 1,
-          borderBottomColor: tokens.isDark ? "rgba(255,255,255,0.1)": "rgba(15,23,42,0.1)",
+    <SafeAreaView edges={["bottom"]} style={{ flex: 1, backgroundColor: tokens.bg }}>
+      <Stack.Screen
+        options={{
+          title: "Checkout",
+          headerRight: () => (
+            <Pressable
+              disabled={loading}
+              accessibilityRole="button"
+              accessibilityLabel="Reload Checkout"
+              onPress={() => void startSession()}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 8,
+                backgroundColor: tokens.card,
+                opacity: loading ? 0.55 : 1,
+              }}
+            >
+              {loading ? (
+                <ActivityIndicator size="small" color={tokens.accent} />
+              ) : (
+                <Feather name="refresh-cw" size={13} color={tokens.accent} />
+              )}
+              <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>
+                {loading ? "Loading" : "Reload"}
+              </Text>
+            </Pressable>
+          ),
         }}
-      >
-        <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.text }}>Secure Checkout</Text>
-        <Pressable
-          disabled={loading}
-          onPress={() => void startSession()}
-          style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: tokens.card }}
-        >
-          <Text style={{ fontSize: 11.5, fontWeight: "700", color: tokens.accent }}>
-            {loading ? "Loading...": "Reload Checkout"}
-          </Text>
-        </Pressable>
-      </View>
+      />
 
       {loading ? (
         <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 10 }}>
@@ -509,7 +568,7 @@ export default function CheckoutRoute() {
         </View>
 ): error ? (
         <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 12 }}>
-          <Text style={{ fontSize: 16, fontWeight: "700", color: "#DC2626" }}>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.errorText }}>
             {reloginNeeded ? "Sign In Required": "Checkout Unavailable"}
           </Text>
           <Text style={{ fontSize: 13.5, color: tokens.muted }}>{error}</Text>

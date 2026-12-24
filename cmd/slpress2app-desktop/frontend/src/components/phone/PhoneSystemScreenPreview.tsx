@@ -18,6 +18,7 @@ import {
   Sparkles,
   Trash2,
   Truck,
+  User,
   WifiOff,
   Zap
 } from 'lucide-react';
@@ -46,6 +47,7 @@ export interface PhoneSystemScreenPreviewProps {
   mutedText: string;
   headingFont: string;
   onExitToApp?: () => void;
+  onNotify?: (msg: string) => void;
 }
 
 const SlideGlyph: React.FC<{ icon?: string; color: string; size?: number }> = ({ icon, color, size = 34 }) => {
@@ -87,7 +89,8 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
   textCol,
   mutedText,
   headingFont,
-  onExitToApp
+  onExitToApp,
+  onNotify
 }) => {
   const sys = normalizeSystemScreens(project);
   const [localSlideIdx, setLocalSlideIdx] = useState(0);
@@ -95,6 +98,10 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
   const [localEmptyTab, setLocalEmptyTab] = useState<'cart' | 'search' | 'orders' | 'wishlist'>('cart');
   const [localOfflineTab, setLocalOfflineTab] = useState<'offline' | 'not_found'>('offline');
   const [localLegalTab, setLocalLegalTab] = useState<'hub' | LegalPolicyKey | 'gdpr' | 'age'>('hub');
+  const [gdprPrefsOpen, setGdprPrefsOpen] = useState(false);
+  const [gdprAnalytics, setGdprAnalytics] = useState(false);
+  const [gdprMarketing, setGdprMarketing] = useState(false);
+  const [gdprChoiceFeedback, setGdprChoiceFeedback] = useState('');
 
   const slideIdx = subState?.welcomeSlideIdx ?? localSlideIdx;
   const setSlideIdx = (next: number | ((prev: number) => number)) => {
@@ -108,20 +115,14 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
     onChangeSubState?.({ authTab: next });
   };
   const emptyTab = subState?.emptyTab ?? localEmptyTab;
-  const setEmptyTab = (next: 'cart' | 'search' | 'orders' | 'wishlist') => {
-    setLocalEmptyTab(next);
-    onChangeSubState?.({ emptyTab: next });
-  };
   const offlineTab = subState?.offlineTab ?? localOfflineTab;
-  const setOfflineTab = (next: 'offline' | 'not_found') => {
-    setLocalOfflineTab(next);
-    onChangeSubState?.({ offlineTab: next });
-  };
   const legalTab = subState?.legalTab ?? localLegalTab;
   const setLegalTab = (next: 'hub' | LegalPolicyKey | 'gdpr' | 'age') => {
     setLocalLegalTab(next);
     onChangeSubState?.({ legalTab: next });
   };
+  void setLocalEmptyTab;
+  void setLocalOfflineTab;
 
   const rawInitials = (project.publish.icon_initials || '').trim();
   const initials =
@@ -130,10 +131,6 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
   if (systemScreen === 'splash') {
     const sp = sys.splash;
     const isLightSplash = sp.variant === 'light';
-    const bgFill =
-      sp.bg_style === 'gradient'
-        ? `linear-gradient(135deg, ${sp.bg_hex}, ${sp.gradient_end_hex || primary})`
-        : sp.bg_hex;
     const fg = isLightSplash ? '#0F172A' : '#F8FAFC';
     const subFg = isLightSplash ? '#475569' : 'rgba(248,250,252,0.74)';
     const showCustomImg =
@@ -246,19 +243,7 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
           position: 'relative'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span
-            style={{
-              fontSize: 10,
-              fontWeight: 700,
-              padding: '2px 8px',
-              borderRadius: 999,
-              background: wc.enabled ? `${primary}1A` : subtleBg,
-              color: wc.enabled ? primary : mutedText
-            }}
-          >
-            {wc.enabled ? 'First-Launch Active' : 'Disabled (Off)'}
-          </span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
           <button
             type="button"
             onClick={() => onExitToApp?.()}
@@ -280,7 +265,7 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
             <div
               style={{
                 width: '100%',
-                height: 210,
+                height: 224,
                 borderRadius: radiusPx + 8,
                 overflow: 'hidden',
                 border: `1px solid ${borderCol}`,
@@ -376,46 +361,16 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
     const isCentered = auth.header_style === 'centered';
     const isBranded = auth.header_style === 'branded';
     return (
-      <div className="phone-scroll" style={{ padding: '10px 16px 18px', gap: 12 }}>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr 1fr',
-            gap: 4,
-            padding: 3,
-            borderRadius: 999,
-            background: subtleBg,
-            border: `1px solid ${borderCol}`
-          }}
-        >
-          {(
-            [
-              { id: 'login', label: 'Sign In' },
-              { id: 'register', label: 'Sign Up' },
-              { id: 'forgot', label: 'Reset' }
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setAuthTab(t.id)}
-              style={{
-                border: 'none',
-                borderRadius: 999,
-                padding: '5px 6px',
-                fontSize: 10.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-                background: authTab === t.id ? cardBg : 'transparent',
-                color: authTab === t.id ? textCol : mutedText,
-                boxShadow: authTab === t.id ? '0 1px 4px rgba(0,0,0,0.12)' : 'none'
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
+      <div
+        className="phone-scroll"
+        style={{
+          padding: '20px 18px 24px',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          gap: 14
+        }}
+      >
         <div
           style={{
             display: 'flex',
@@ -435,46 +390,47 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
                 src={customIconDataUrl}
                 alt={project.name}
                 decoding="async"
-                style={{ width: 42, height: 42, borderRadius: 12, objectFit: 'cover' }}
+                style={{ width: 44, height: 44, borderRadius: 12, objectFit: 'cover' }}
               />
             ) : (
               <div
                 style={{
-                  width: 42,
-                  height: 42,
+                  width: 44,
+                  height: 44,
                   borderRadius: 12,
                   background: accentBg,
                   color: accentInk,
                   display: 'grid',
                   placeItems: 'center',
                   fontWeight: 800,
-                  fontSize: 14
+                  fontSize: 14.5
                 }}
               >
                 {initials}
               </div>
             )
           )}
-          <div style={{ fontSize: 18, fontWeight: 800, fontFamily: headingFont, color: textCol }}>
+          <div style={{ fontSize: 19, fontWeight: 800, fontFamily: headingFont, color: textCol }}>
             {authTab === 'register'
               ? auth.register_headline
               : authTab === 'forgot'
-                ? 'Reset Password'
+                ? auth.reset_headline
                 : auth.headline}
           </div>
-          <div style={{ fontSize: 11.5, color: mutedText, lineHeight: 1.45 }}>
+          <div style={{ fontSize: 12, color: mutedText, lineHeight: 1.45 }}>
             {authTab === 'register'
               ? auth.register_subtitle
               : authTab === 'forgot'
-                ? 'Enter your account email to receive reset instructions.'
+                ? auth.reset_subtitle
                 : auth.subtitle}
           </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           {authTab === 'register' && (
-            <div style={{ padding: '10px 12px', borderRadius: radiusPx, background: cardBg, border: `1px solid ${borderCol}`, fontSize: 12, color: mutedText }}>
-              Full name
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', borderRadius: radiusPx, background: cardBg, border: `1px solid ${borderCol}`, fontSize: 12, color: mutedText }}>
+              <User size={13} color={mutedText} />
+              <span>Full name</span>
             </div>
           )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', borderRadius: radiusPx, background: cardBg, border: `1px solid ${borderCol}`, fontSize: 12, color: mutedText }}>
@@ -499,29 +455,68 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
               marginTop: 2
             }}
           >
-            {authTab === 'register' ? 'Create Account' : authTab === 'forgot' ? 'Send Reset Link' : 'Sign In'}
+            {authTab === 'register' ? 'Create Account' : authTab === 'forgot' ? auth.reset_button : 'Sign In'}
           </div>
           {authTab === 'login' && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 600, color: primary, padding: '2px 2px' }}>
-              <span>Forgot Password?</span>
-              <span>Create Account</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, fontWeight: 600, padding: '2px 2px' }}>
+              <button
+                type="button"
+                onClick={() => setAuthTab('forgot')}
+                style={{ border: 'none', background: 'transparent', color: primary, fontWeight: 600, fontSize: 11.5, cursor: 'pointer', padding: 0 }}
+              >
+                Forgot Password?
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthTab('register')}
+                style={{ border: 'none', background: 'transparent', color: primary, fontWeight: 600, fontSize: 11.5, cursor: 'pointer', padding: 0 }}
+              >
+                Create Account
+              </button>
+            </div>
+          )}
+          {authTab === 'register' && (
+            <div style={{ textAlign: 'center', fontSize: 11.5, color: mutedText, paddingTop: 2 }}>
+              Already have an account?{' '}
+              <button
+                type="button"
+                onClick={() => setAuthTab('login')}
+                style={{ border: 'none', background: 'transparent', color: primary, fontWeight: 700, fontSize: 11.5, cursor: 'pointer', padding: 0 }}
+              >
+                Sign In
+              </button>
+            </div>
+          )}
+          {authTab === 'forgot' && (
+            <div style={{ textAlign: 'center', paddingTop: 2 }}>
+              <button
+                type="button"
+                onClick={() => setAuthTab('login')}
+                style={{ border: 'none', background: 'transparent', color: primary, fontWeight: 700, fontSize: 11.5, cursor: 'pointer', padding: 0 }}
+              >
+                ← Back to Sign In
+              </button>
             </div>
           )}
           {auth.allow_guest_browse && authTab !== 'forgot' && (
-            <div
+            <button
+              type="button"
+              onClick={() => onExitToApp?.()}
               style={{
                 padding: '10px 14px',
                 borderRadius: radiusPx,
                 border: `1px solid ${borderCol}`,
+                background: 'transparent',
                 textAlign: 'center',
                 fontSize: 12,
                 fontWeight: 600,
                 color: mutedText,
-                marginTop: 2
+                marginTop: 2,
+                cursor: 'pointer'
               }}
             >
               Continue as Guest
-            </div>
+            </button>
           )}
         </div>
       </div>
@@ -543,65 +538,33 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
       );
 
     return (
-      <div className="phone-scroll" style={{ padding: '10px 16px 18px', gap: 16 }}>
+      <div
+        className="phone-scroll"
+        style={{
+          padding: '20px 18px 24px',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center'
+        }}
+      >
         <div
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
-            gap: 3,
-            padding: 3,
-            borderRadius: 999,
-            background: subtleBg,
-            border: `1px solid ${borderCol}`
-          }}
-        >
-          {(
-            [
-              { id: 'cart', label: 'Cart' },
-              { id: 'search', label: 'Search' },
-              { id: 'orders', label: 'Orders' },
-              { id: 'wishlist', label: 'Saved' }
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setEmptyTab(t.id)}
-              style={{
-                border: 'none',
-                borderRadius: 999,
-                padding: '5px 4px',
-                fontSize: 10,
-                fontWeight: 700,
-                cursor: 'pointer',
-                background: emptyTab === t.id ? cardBg : 'transparent',
-                color: emptyTab === t.id ? textCol : mutedText
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div
-          style={{
-            marginTop: 32,
             background: cardBg,
             borderRadius: radiusPx + 4,
             border: `1px solid ${borderCol}`,
-            padding: '28px 20px',
+            padding: '32px 22px',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             textAlign: 'center',
-            gap: 10
+            gap: 11
           }}
         >
           {es.illustration_style !== 'minimal' && (
             <div
               style={{
-                width: 56,
-                height: 56,
+                width: 58,
+                height: 58,
                 borderRadius: 999,
                 display: 'grid',
                 placeItems: 'center',
@@ -612,26 +575,33 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
               {iconNode}
             </div>
           )}
-          <div style={{ fontSize: 16, fontWeight: 800, fontFamily: headingFont, color: textCol }}>
+          <div style={{ fontSize: 16.5, fontWeight: 800, fontFamily: headingFont, color: textCol }}>
             {activeCopy.headline}
           </div>
-          <div style={{ fontSize: 12, color: mutedText, lineHeight: 1.5, maxWidth: 230 }}>
+          <div style={{ fontSize: 12, color: mutedText, lineHeight: 1.5, maxWidth: 236 }}>
             {activeCopy.message}
           </div>
           {activeCopy.cta_label.trim() !== '' && (
-            <div
+            <button
+              type="button"
+              onClick={() => {
+                onNotify?.(`"${activeCopy.cta_label}" preview clicked.`);
+                onExitToApp?.();
+              }}
               style={{
-                marginTop: 4,
+                marginTop: 6,
+                border: 'none',
                 background: accentBg,
                 color: accentInk,
                 padding: '9px 18px',
                 borderRadius: radiusPx,
                 fontSize: 12.5,
-                fontWeight: 700
+                fontWeight: 700,
+                cursor: 'pointer'
               }}
             >
               {activeCopy.cta_label}
-            </div>
+            </button>
           )}
         </div>
       </div>
@@ -652,7 +622,6 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
       }));
     const gdprOn = Boolean(project.publish.enable_gdpr_consent);
     const ccpaOn = Boolean(project.publish.enable_ccpa_opt_out);
-    const age18 = (project.publish.audience_age_rating || 'general_13') === 'restricted_18';
 
     const renderPolicyDoc = (key: LegalPolicyKey) => {
       const doc = legal[key];
@@ -702,14 +671,36 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
               padding: 12,
               display: 'flex',
               flexDirection: 'column',
-              gap: 8
+              gap: 9
             }}
           >
-            {paras.slice(0, 5).map((para, idx) => (
-              <div key={idx} style={{ fontSize: 11, color: idx === 0 ? primary : mutedText, lineHeight: 1.5, whiteSpace: 'pre-line' }}>
-                {para}
-              </div>
-            ))}
+            {paras.map((para, idx) => {
+              const isStarterNotice = idx === 0 && /starter draft|not legal advice/i.test(para);
+              if (isStarterNotice) {
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      fontSize: 10.5,
+                      lineHeight: 1.45,
+                      padding: '8px 10px',
+                      borderRadius: Math.max(6, radiusPx - 4),
+                      background: phoneDark ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.11)',
+                      border: `1px solid ${phoneDark ? 'rgba(251, 191, 36, 0.34)' : 'rgba(217, 119, 6, 0.28)'}`,
+                      color: phoneDark ? '#FDE68A' : '#92400E',
+                      whiteSpace: 'pre-line'
+                    }}
+                  >
+                    {para}
+                  </div>
+                );
+              }
+              return (
+                <div key={idx} style={{ fontSize: 11.2, color: mutedText, lineHeight: 1.55, whiteSpace: 'pre-line' }}>
+                  {para}
+                </div>
+              );
+            })}
           </div>
           {key === 'privacy' && (legal.grievance_officer_name || legal.grievance_officer_email) && (
             <div style={{ background: cardBg, borderRadius: radiusPx, border: `1px solid ${borderCol}`, padding: 10, fontSize: 10.5 }}>
@@ -724,55 +715,223 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
       );
     };
 
-    return (
-      <div className="phone-scroll" style={{ padding: '10px 14px 18px', gap: 12 }}>
+    if (legalTab === 'gdpr') {
+      return (
         <div
+          className="phone-scroll"
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
-            gap: 3,
-            padding: 3,
-            borderRadius: 999,
-            background: subtleBg,
-            border: `1px solid ${borderCol}`
+            padding: '20px 16px 24px',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center'
           }}
         >
-          {(
-            [
-              { id: 'hub', label: 'Legal Hub' },
-              { id: 'privacy', label: 'Privacy' },
-              { id: 'gdpr', label: 'Cookies' },
-              { id: 'age', label: '18+ Gate' }
-            ] as const
-          ).map((t) => (
+          <div
+            style={{
+              background: cardBg,
+              borderRadius: radiusPx + 6,
+              border: `1px solid ${borderCol}`,
+              padding: 18,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 11
+            }}
+          >
+            <span style={{ fontSize: 9.5, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              Privacy &amp; Cookie Consent
+            </span>
+            <div style={{ fontSize: 17, fontWeight: 800, fontFamily: headingFont, color: textCol, lineHeight: 1.25 }}>
+              Your Privacy Choices in {project.name}
+            </div>
+            <div style={{ fontSize: 11.5, color: mutedText, lineHeight: 1.5 }}>
+              Essential storage keeps your cart and login working. Analytics, marketing cookies, and push stay blocked until you opt in.
+            </div>
+
+            {gdprPrefsOpen && (
+              <div
+                style={{
+                  padding: 10,
+                  borderRadius: radiusPx,
+                  background: subtleBg,
+                  border: `1px solid ${borderCol}`,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11 }}>
+                  <span style={{ fontWeight: 600, color: textCol }}>Essential Cookies</span>
+                  <span style={{ fontSize: 10, fontWeight: 700, color: '#059669' }}>Always On</span>
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: textCol, cursor: 'pointer' }}>
+                  <span>Analytics &amp; Performance</span>
+                  <input
+                    type="checkbox"
+                    checked={gdprAnalytics}
+                    onChange={(e) => setGdprAnalytics(e.target.checked)}
+                  />
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: textCol, cursor: 'pointer' }}>
+                  <span>Marketing &amp; Offers</span>
+                  <input
+                    type="checkbox"
+                    checked={gdprMarketing}
+                    onChange={(e) => setGdprMarketing(e.target.checked)}
+                  />
+                </label>
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 2 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setGdprAnalytics(false);
+                  setGdprMarketing(false);
+                  setGdprChoiceFeedback('Saved: Essential Only');
+                }}
+                style={{
+                  padding: '10px 8px',
+                  borderRadius: radiusPx,
+                  border: `1.5px solid ${primary}`,
+                  background: 'transparent',
+                  textAlign: 'center',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: textCol,
+                  cursor: 'pointer'
+                }}
+              >
+                Essential Only
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGdprAnalytics(true);
+                  setGdprMarketing(true);
+                  setGdprChoiceFeedback('Saved: All Preferences Accepted');
+                }}
+                style={{
+                  padding: '10px 8px',
+                  borderRadius: radiusPx,
+                  border: 'none',
+                  background: accentBg,
+                  color: accentInk,
+                  textAlign: 'center',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Accept All
+              </button>
+            </div>
             <button
-              key={t.id}
               type="button"
-              onClick={() => setLegalTab(t.id)}
+              onClick={() => setGdprPrefsOpen((v) => !v)}
               style={{
-                border: 'none',
-                borderRadius: 999,
-                padding: '5px 4px',
-                fontSize: 9.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-                background: legalTab === t.id ? cardBg : 'transparent',
-                color: legalTab === t.id ? textCol : mutedText
+                padding: '9px 8px',
+                borderRadius: radiusPx,
+                border: `1px solid ${borderCol}`,
+                background: 'transparent',
+                textAlign: 'center',
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: textCol,
+                cursor: 'pointer'
               }}
             >
-              {t.label}
+              {gdprPrefsOpen ? 'Hide Preferences' : 'Manage Preferences'}
             </button>
-          ))}
+            {gdprChoiceFeedback && (
+              <div style={{ fontSize: 10.5, fontWeight: 600, color: '#059669', textAlign: 'center' }}>
+                ✓ {gdprChoiceFeedback}
+              </div>
+            )}
+          </div>
         </div>
+      );
+    }
 
-        {legalTab === 'hub' && (
+    if (legalTab === 'age') {
+      return (
+        <div
+          className="phone-scroll"
+          style={{
+            padding: '20px 16px 24px',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center'
+          }}
+        >
+          <div
+            style={{
+              background: cardBg,
+              borderRadius: radiusPx + 6,
+              border: `1px solid ${borderCol}`,
+              padding: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 11,
+              textAlign: 'center'
+            }}
+          >
+            <span style={{ fontSize: 9.5, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+              Age Verification (18+)
+            </span>
+            <div style={{ fontSize: 17.5, fontWeight: 800, fontFamily: headingFont, color: textCol }}>
+              Confirm You Are 18 or Older
+            </div>
+            <div style={{ fontSize: 11.5, color: mutedText, lineHeight: 1.5 }}>
+              {project.name} contains age-restricted products or content intended solely for adults aged 18 and above.
+            </div>
+            <button
+              type="button"
+              onClick={() => onNotify?.('Confirmed 18+ in preview.')}
+              style={{
+                padding: '10px 12px',
+                borderRadius: radiusPx,
+                border: 'none',
+                background: accentBg,
+                color: accentInk,
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              I am 18 or older — Enter
+            </button>
+            <button
+              type="button"
+              onClick={() => onNotify?.('Under-18 restriction screen triggered in preview.')}
+              style={{
+                padding: '10px 12px',
+                borderRadius: radiusPx,
+                border: `1px solid ${borderCol}`,
+                background: 'transparent',
+                color: textCol,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              I am under 18
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="phone-scroll" style={{ padding: '12px 14px 18px', gap: 12 }}>
+        {legalTab === 'hub' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
             <div>
               <div style={{ fontSize: 17, fontWeight: 800, fontFamily: headingFont, color: textCol }}>
                 Legal &amp; Privacy Center
               </div>
               <div style={{ fontSize: 11, color: mutedText, marginTop: 2 }}>
-                Linked from Profile &amp; Drawer · {enabledPolicies.length} active policy {enabledPolicies.length === 1 ? 'page' : 'pages'}
+                Linked from Profile &amp; Menu · {enabledPolicies.length} active policy {enabledPolicies.length === 1 ? 'page' : 'pages'}
               </div>
             </div>
 
@@ -887,114 +1046,9 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
               </div>
             </div>
           </div>
+        ) : (
+          renderPolicyDoc(legalTab)
         )}
-
-        {legalTab === 'gdpr' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
-            <div
-              style={{
-                background: cardBg,
-                borderRadius: radiusPx + 6,
-                border: `1px solid ${borderCol}`,
-                padding: 16,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 9.5, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                  EU Cookie Consent (GDPR)
-                </span>
-                <span style={{ fontSize: 9.5, fontWeight: 700, color: gdprOn ? primary : mutedText }}>
-                  {gdprOn ? 'Active on Launch' : 'Off in Publish'}
-                </span>
-              </div>
-              <div style={{ fontSize: 16, fontWeight: 800, fontFamily: headingFont, color: textCol }}>
-                Your Privacy Choices in {project.name}
-              </div>
-              <div style={{ fontSize: 11, color: mutedText, lineHeight: 1.5 }}>
-                Essential storage keeps your cart and login working. Analytics, marketing cookies, and push stay blocked until you opt in.
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 4 }}>
-                <div
-                  style={{
-                    padding: '10px 8px',
-                    borderRadius: radiusPx,
-                    border: `1.5px solid ${primary}`,
-                    textAlign: 'center',
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    color: textCol
-                  }}
-                >
-                  Essential Only
-                </div>
-                <div
-                  style={{
-                    padding: '10px 8px',
-                    borderRadius: radiusPx,
-                    background: accentBg,
-                    color: accentInk,
-                    textAlign: 'center',
-                    fontSize: 11.5,
-                    fontWeight: 700
-                  }}
-                >
-                  Accept All
-                </div>
-              </div>
-              <div
-                style={{
-                  padding: '9px 8px',
-                  borderRadius: radiusPx,
-                  border: `1px solid ${borderCol}`,
-                  textAlign: 'center',
-                  fontSize: 11.5,
-                  fontWeight: 600,
-                  color: textCol
-                }}
-              >
-                Manage Preferences
-              </div>
-            </div>
-          </div>
-        )}
-
-        {legalTab === 'age' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 22 }}>
-            <div
-              style={{
-                background: cardBg,
-                borderRadius: radiusPx + 6,
-                border: `1px solid ${borderCol}`,
-                padding: 18,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                textAlign: 'center'
-              }}
-            >
-              <span style={{ fontSize: 9.5, fontWeight: 800, color: primary, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                Age Verification (18+) · {age18 ? 'Active' : 'Only when 18+ Restricted'}
-              </span>
-              <div style={{ fontSize: 17, fontWeight: 800, fontFamily: headingFont, color: textCol }}>
-                Confirm You Are 18 or Older
-              </div>
-              <div style={{ fontSize: 11.5, color: mutedText, lineHeight: 1.5 }}>
-                {project.name} contains age-restricted products or content intended solely for adults aged 18 and above.
-              </div>
-              <div style={{ padding: '10px 12px', borderRadius: radiusPx, background: accentBg, color: accentInk, fontSize: 12, fontWeight: 700 }}>
-                I am 18 or older — Enter
-              </div>
-              <div style={{ padding: '10px 12px', borderRadius: radiusPx, border: `1px solid ${borderCol}`, color: textCol, fontSize: 12, fontWeight: 600 }}>
-                I am under 18
-              </div>
-            </div>
-          </div>
-        )}
-
-        {legalTab !== 'hub' && legalTab !== 'gdpr' && legalTab !== 'age' && renderPolicyDoc(legalTab)}
       </div>
     );
   }
@@ -1002,47 +1056,18 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
   // Offline & 404 Not Found
   const onf = sys.offline_not_found;
   return (
-    <div className="phone-scroll" style={{ padding: '10px 16px 18px', gap: 16 }}>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: 4,
-          padding: 3,
-          borderRadius: 999,
-          background: subtleBg,
-          border: `1px solid ${borderCol}`
-        }}
-      >
-        {(
-          [
-            { id: 'offline', label: 'Offline Banner' },
-            { id: 'not_found', label: '404 — Page Not Found' }
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setOfflineTab(t.id)}
-            style={{
-              border: 'none',
-              borderRadius: 999,
-              padding: '5px 8px',
-              fontSize: 10.5,
-              fontWeight: 700,
-              cursor: 'pointer',
-              background: offlineTab === t.id ? cardBg : 'transparent',
-              color: offlineTab === t.id ? textCol : mutedText
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
+    <div
+      className="phone-scroll"
+      style={{
+        padding: '18px 16px 24px',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        gap: 14
+      }}
+    >
       {offlineTab === 'offline' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {/* Live Offline Banner as rendered at top of app */}
           <div
             style={{
               borderRadius: radiusPx,
@@ -1104,33 +1129,36 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
               {onf.offline_headline}
             </div>
             <div style={{ fontSize: 12, color: mutedText, lineHeight: 1.5 }}>{onf.offline_message}</div>
-            <div
+            <button
+              type="button"
+              onClick={() => onNotify?.('Retrying connection in preview...')}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
                 marginTop: 4,
+                border: 'none',
                 background: accentBg,
                 color: accentInk,
                 padding: '8px 16px',
                 borderRadius: radiusPx,
                 fontSize: 12,
-                fontWeight: 700
+                fontWeight: 700,
+                cursor: 'pointer'
               }}
             >
               <RefreshCw size={12} />
               <span>{onf.offline_retry_label}</span>
-            </div>
+            </button>
           </div>
         </div>
       ) : (
         <div
           style={{
-            marginTop: 28,
             background: cardBg,
             borderRadius: radiusPx + 4,
             border: `1px solid ${borderCol}`,
-            padding: '28px 20px',
+            padding: '32px 22px',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -1157,19 +1185,26 @@ export const PhoneSystemScreenPreview: React.FC<PhoneSystemScreenPreviewProps> =
           <div style={{ fontSize: 12, color: mutedText, lineHeight: 1.5, maxWidth: 230 }}>
             {onf.not_found_message}
           </div>
-          <div
+          <button
+            type="button"
+            onClick={() => {
+              onNotify?.('Returning to Home page...');
+              onExitToApp?.();
+            }}
             style={{
               marginTop: 6,
+              border: 'none',
               background: accentBg,
               color: accentInk,
               padding: '9px 18px',
               borderRadius: radiusPx,
               fontSize: 12.5,
-              fontWeight: 700
+              fontWeight: 700,
+              cursor: 'pointer'
             }}
           >
             {onf.not_found_cta_label}
-          </div>
+          </button>
         </div>
       )}
     </div>

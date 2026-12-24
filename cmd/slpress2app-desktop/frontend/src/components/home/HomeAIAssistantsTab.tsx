@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Copy,
   Link2,
   Lock,
   Plug,
@@ -13,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { MCPEditorStatus, PressDualStatusResult } from '../../types';
 import { desktopAPI } from '../../api/bridge';
+import { CopyButton } from '../StudioControls';
 
 function toPrivacyPath(raw?: string): string {
   if (!raw) return '—';
@@ -31,7 +31,7 @@ const MCP_TOOL_GROUPS: Array<{ group: string; tools: string[] }> = [
     tools: ['wp_diagnose', 'wp_discover_apis', 'wp_fetch_preview', 'wp_legal_discover', 'local_press_sites', 'press_dual_status']
   },
   {
-    group: 'Visual Blocks, Menu & System (10)',
+    group: 'Visual Sections, Menu & Built-in Screens (10)',
     tools: [
       'screen_list',
       'screen_add',
@@ -196,8 +196,26 @@ export const HomeAIAssistantsTab: React.FC<HomeAIAssistantsTabProps> = ({ notify
                 ))
               : editors.map((ed) => {
                   const cleanPath = toPrivacyPath(ed.config_path);
+                  const isInstalled = Boolean(ed.detected && !ed.connected);
+                  const cardStyle: React.CSSProperties = ed.connected
+                    ? {
+                        justifyContent: 'space-between',
+                        borderColor: 'rgba(16, 185, 129, 0.42)',
+                        background: 'color-mix(in srgb, var(--ok) 6%, var(--recessed-bg))'
+                      }
+                    : isInstalled
+                      ? {
+                          justifyContent: 'space-between',
+                          borderColor: 'var(--accent-ring)',
+                          background: 'color-mix(in srgb, var(--accent) 7%, var(--recessed-bg))',
+                          boxShadow: '0 2px 10px rgba(37, 99, 235, 0.08)'
+                        }
+                      : {
+                          justifyContent: 'space-between',
+                          opacity: 0.78
+                        };
                   return (
-                    <div key={ed.id} className="bento-subtile" style={{ justifyContent: 'space-between' }}>
+                    <div key={ed.id} className="bento-subtile" style={cardStyle}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                           <span style={{ fontWeight: 600, fontSize: 12.5 }}>{ed.name}</span>
@@ -206,15 +224,17 @@ export const HomeAIAssistantsTab: React.FC<HomeAIAssistantsTabProps> = ({ notify
                               <CheckCircle2 size={10} /> Connected
                             </span>
                           ) : ed.detected ? (
-                            <span className="badge badge-accent" style={{ fontSize: 9.5, padding: '1px 6px' }}>Installed</span>
+                            <span className="badge badge-accent" style={{ fontSize: 9.5, padding: '1px 6px', fontWeight: 700 }}>
+                              ● Installed
+                            </span>
                           ) : (
-                            <span className="badge" style={{ fontSize: 9.5, padding: '1px 6px' }}>Ready</span>
+                            <span className="badge" style={{ fontSize: 9.5, padding: '1px 6px', opacity: 0.85 }}>Not Detected</span>
                           )}
                         </div>
                         <div
                           style={{
                             fontSize: 10.5,
-                            color: 'var(--text-soft)',
+                            color: ed.detected || ed.connected ? 'var(--text-muted)' : 'var(--text-soft)',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap'
@@ -225,11 +245,11 @@ export const HomeAIAssistantsTab: React.FC<HomeAIAssistantsTabProps> = ({ notify
                             ? 'Connected to Press2App'
                             : ed.detected
                               ? 'Installed on this PC — ready to connect'
-                              : 'Ready for 1-click setup'}
+                              : 'Install app or connect manually'}
                         </div>
                       </div>
                       <button
-                        className={`btn btn-sm btn-editor-connect ${ed.connected ? 'is-connected' : ''}`}
+                        className={`btn btn-sm btn-editor-connect ${ed.connected ? 'is-connected' : isInstalled ? 'btn-primary' : ''}`}
                         style={{ width: '100%', height: 26, fontSize: 11 }}
                         disabled={connectingEditor === ed.id}
                         onClick={() => void handleConnectEditor(ed.id)}
@@ -278,7 +298,7 @@ export const HomeAIAssistantsTab: React.FC<HomeAIAssistantsTabProps> = ({ notify
                       <div className="mono" style={{ fontSize: 9.5, color: 'var(--text-soft)' }}>{s.url}</div>
                     </div>
                     <span className="badge" style={{ fontSize: 9.5 }}>
-                      {s.has_bridge_plugin ? 'Plugin Ready' : 'Standard WordPress'}
+                      {s.has_bridge_plugin ? 'Companion Plugin Ready' : 'Standard WordPress'}
                     </span>
                   </div>
                 ))}
@@ -350,18 +370,14 @@ export const HomeAIAssistantsTab: React.FC<HomeAIAssistantsTabProps> = ({ notify
                     </button>
                   ))}
                 </div>
-                <button
+                <CopyButton
+                  text={mcpConfigSnippet}
+                  label={`Copy ${customFormat === 'toml' ? 'TOML' : 'JSON'}`}
                   className="btn btn-sm"
-                  onClick={() => {
-                    void navigator.clipboard
-                      .writeText(mcpConfigSnippet)
-                      .then(() => notify(`Copied ${customFormat.toUpperCase()} setup config.`))
-                      .catch(() => notify('Could not copy setup config.'));
-                  }}
-                >
-                  <Copy size={12} />
-                  <span>Copy {customFormat === 'toml' ? 'TOML' : 'JSON'}</span>
-                </button>
+                  iconSize={12}
+                  onCopied={() => notify(`Copied ${customFormat.toUpperCase()} setup config.`)}
+                  onError={() => notify('Could not copy setup config.')}
+                />
               </div>
               <pre className="terminal-card mono" style={{ margin: 0 }}>{mcpConfigSnippet}</pre>
             </div>

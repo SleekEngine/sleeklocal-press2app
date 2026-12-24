@@ -33,7 +33,7 @@ func intProp(desc string) map[string]any {
 func AllTools() []ToolDef {
 	return []ToolDef{
 		{Name: "project_status", Description: "Free preflight tool returning full workspace health, active apps, connected WordPress/Bridge status, Expo SDK 58 version, compliance summary, AI Lock state, and live preview status in one call.", InputSchema: objSchema(map[string]any{})},
-		{Name: "catalog_list", Description: "Inspect all 20 built-in starter kits, 39 visual block types, and 15 curated section presets in one call.", InputSchema: objSchema(map[string]any{})},
+		{Name: "catalog_list", Description: "Inspect all 20 built-in starter kits, 45 visual block types, and 18 curated section presets in one call.", InputSchema: objSchema(map[string]any{})},
 		{Name: "app_list", Description: "List all mobile app projects in SleekLocal Press2App.", InputSchema: objSchema(map[string]any{})},
 		{Name: "app_get", Description: "Get full app.json schema and screens for a project slug.", InputSchema: objSchema(map[string]any{"slug": strProp("App slug")}, "slug")},
 		{Name: "app_create", Description: "Create a new mobile app project from one of the 20 curated offline starter kits (or a saved custom kit via custom:<slug>).", InputSchema: objSchema(map[string]any{
@@ -56,25 +56,25 @@ func AllTools() []ToolDef {
 			"title": strProp("Screen title"),
 			"kind":  strProp("tab | detail"),
 		}, "slug", "title")},
-		{Name: "block_add", Description: "Add any of the 39 visual blocks to an unlocked screen (auto-snapshots before edit). Supports optional props (including header_style, header logo_display/logo_url, hero_style, props.style, and props.spacing).", InputSchema: objSchema(map[string]any{
+		{Name: "block_add", Description: "Add any of the 45 visual blocks to an unlocked screen (auto-snapshots before edit). Supports optional props (including header_style, header logo_display/logo_url, hero_style, product_grid show_filter_sheet, product_detail show_size_guide/size_guide_slug, loyalty_card points_source, props.style, and props.spacing).", InputSchema: objSchema(map[string]any{
 			"slug":      strProp("App slug"),
 			"screen_id": strProp("Target screen ID"),
-			"type":      strProp("One of 39 block types (header, hero_slider, quick_action_grid, listing_cards, bento_grid, category_strip, product_grid, product_carousel, tabbed_feed, flash_sale_countdown, pricing_tiers, loyalty_card, announcement_bar, stories_bar, promo_banner_grid, brand_strip, stats_counter, reviews_carousel, video_spotlight, search_bar, cta_banner, posts_feed, feature_cards, booking_slots, team_grid, schedule_timeline, contact_form, faq_accordion, location_hours, trust_strip, legal_links, spacer_divider, web_embed, etc.)"),
+			"type":      strProp("One of 45 block types (header, hero_slider, quick_action_grid, listing_cards, bento_grid, category_strip, category_grid, product_grid, product_carousel, tabbed_feed, flash_sale_countdown, menu_list, pricing_tiers, loyalty_card, order_status_card, announcement_bar, stories_bar, promo_banner_grid, image_gallery, before_after, newsletter_card, brand_strip, stats_counter, reviews_carousel, video_spotlight, search_bar, cta_banner, posts_feed, feature_cards, booking_slots, team_grid, schedule_timeline, contact_form, faq_accordion, location_hours, trust_strip, legal_links, spacer_divider, web_embed, etc.)"),
 			"title":     strProp("Block heading"),
 			"position":  intProp("Optional 0-based index"),
-			"props":     map[string]any{"type": "object", "description": "Optional block content (e.g. header: header_style standard|search|editorial, logo_display text|logo_text|logo_only, logo_url local-asset:|https://; hero_slider: hero_style card|full_bleed|split_promo; product_grid/posts_feed: pagination_style infinite|load_more|numbered, per_page 4-40; listing_cards: cpt_slug, limit, layout stack|compact; loyalty_card: sync_orders bool), props.style (bg_color, text_color, font_preset, font_size, text_align, radius, card_style), and props.spacing (preset, full_bleed, mt, mb, py, px)"},
+			"props":     map[string]any{"type": "object", "description": "Optional block content (e.g. header: header_style standard|search|editorial, logo_display text|logo_text|logo_only, logo_url local-asset:|https://; hero_slider: hero_style card|full_bleed|split_promo; category_grid: columns 2|3, card_style photo_overlay|clean_tile, show_count, show_subcategories; image_gallery: layout grid_2|grid_3|strip, aspect square|portrait|wide, items[]; menu_list: show_photos, button_action quick_add|book, items[]; newsletter_card: incentive, button_label, card_style soft_tint|brand_gradient; order_status_card: show_on_home, label, preview_state processing|shipped|hidden; before_after: before_photo, after_photo, before_label, after_label, caption; product_grid/posts_feed: pagination_style infinite|load_more|numbered, per_page 4-40, show_filter_sheet bool; product_detail: show_size_guide bool, size_guide_slug; listing_cards: cpt_slug, limit, layout stack|compact; loyalty_card: sync_orders bool, points_source custom|orders|woo_points), props.style (bg_color, text_color, font_preset, font_size, text_align, radius, card_style), and props.spacing (preset, full_bleed, mt, mb, py, px)"},
 		}, "slug", "screen_id", "type")},
-		{Name: "block_update", Description: "Update a block's title, data binding, style preset, accent, visibility, tap action, or props (including header logo_display/logo_url, props.style, and props.spacing).", InputSchema: objSchema(map[string]any{
+		{Name: "block_update", Description: "Update a block's title, data binding, style preset, accent, visibility, tap action, or props (including header logo_display/logo_url, product_grid show_filter_sheet, product_detail show_size_guide/size_guide_slug, loyalty_card points_source, props.style, and props.spacing).", InputSchema: objSchema(map[string]any{
 			"slug":         strProp("App slug"),
 			"screen_id":    strProp("Screen ID"),
 			"block_id":     strProp("Block ID"),
 			"title":        strProp("New title"),
-			"data_binding": strProp("Data binding (e.g. custom, woo:all, woo:featured, woo:on_sale, woo:newest, woo:orders, wp:latest_posts, wp:cpt)"),
+			"data_binding": strProp("Data binding (e.g. custom, woo:all, woo:featured, woo:on_sale, woo:newest, woo:orders, woo:categories, wp:latest_posts, wp:categories, wp:cpt)"),
 			"style_preset": strProp("minimal | editorial | compact | elevated"),
 			"accent":       strProp("Hex color (#RRGGBB)"),
 			"visible":      boolProp("Show or hide block"),
 			"action":       map[string]any{"type": "object", "description": "Optional tap action {type, target}"},
-			"props":        map[string]any{"type": "object", "description": "Optional block props (including header logo_display/logo_url, product_grid/posts_feed pagination_style infinite|load_more|numbered & per_page, listing_cards cpt_slug/limit/layout, loyalty_card sync_orders), props.style (bg_color, text_color, font_preset, font_size, text_align, radius, card_style), and props.spacing"},
+			"props":        map[string]any{"type": "object", "description": "Optional block props (including header logo_display/logo_url, product_grid/posts_feed pagination_style infinite|load_more|numbered & per_page & show_filter_sheet, product_detail show_size_guide & size_guide_slug, category_grid columns/card_style/show_count/show_subcategories, image_gallery layout/aspect/items, menu_list show_photos/button_action/items, newsletter_card incentive/button_label/card_style, order_status_card show_on_home/label/preview_state, before_after before_photo/after_photo/before_label/after_label/caption, listing_cards cpt_slug/limit/layout, loyalty_card sync_orders & points_source custom|orders|woo_points), props.style (bg_color, text_color, font_preset, font_size, text_align, radius, card_style), and props.spacing"},
 		}, "slug", "screen_id", "block_id")},
 		{Name: "block_reorder", Description: "Reorder blocks on an unlocked screen.", InputSchema: objSchema(map[string]any{
 			"slug":      strProp("App slug"),
@@ -86,10 +86,10 @@ func AllTools() []ToolDef {
 			"screen_id": strProp("Screen ID"),
 			"block_id":  strProp("Block ID"),
 		}, "slug", "screen_id", "block_id")},
-		{Name: "preset_apply", Description: "Insert one of the 15 curated multi-block section presets onto an unlocked screen (auto-snapshots first). Call catalog_list to see valid preset IDs.", InputSchema: objSchema(map[string]any{
+		{Name: "preset_apply", Description: "Insert one of the 18 curated multi-block section presets onto an unlocked screen (auto-snapshots first). Call catalog_list to see valid preset IDs.", InputSchema: objSchema(map[string]any{
 			"slug":      strProp("App slug"),
 			"screen_id": strProp("Target screen ID (defaults to home)"),
-			"preset_id": strProp("Section preset ID (e.g. flash-sale-product-row, testimonials-strip, lead-newsletter-card)"),
+			"preset_id": strProp("Section preset ID (e.g. flash-sale-product-row, categories-showcase, lookbook-gallery, menu-booking-pack, testimonials-strip, lead-newsletter-card)"),
 		}, "slug", "preset_id")},
 		{Name: "theme_update", Description: "Update brand colors (solid or gradient), surface mood, spacing density, theme mode, typography, corner radius, bottom tab navigation style/surface/labels, or slide-out drawer layout.", InputSchema: objSchema(map[string]any{
 			"slug":                   strProp("App slug"),

@@ -1,10 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
   ChevronDown,
   ChevronRight,
-  Copy,
   Download,
   QrCode,
   RefreshCw,
@@ -18,6 +16,7 @@ import {
 import type { AIFixErrorResponse, PreviewQRState } from '../types';
 import { desktopAPI } from '../api/bridge';
 import { generateQRMatrix } from '../utils/qr';
+import { CopyButton } from './StudioControls';
 
 interface QRModalProps {
   open: boolean;
@@ -76,7 +75,6 @@ export const QRModal: React.FC<QRModalProps> = ({
 }) => {
   const [busy, setBusy] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [fixAttempt, setFixAttempt] = useState(0);
   const [fixDiagnosis, setFixDiagnosis] = useState<AIFixErrorResponse | null>(null);
@@ -131,18 +129,6 @@ export const QRModal: React.FC<QRModalProps> = ({
   const isActive = isSameApp && rawActive;
   const logLines = isSameApp ? (qrState?.logs || []).slice(-20) : [];
   const hasError = isSameApp && (phase === 'error' || Boolean(qrState?.last_error) || logLines.some((l) => /error|failed|unable to resolve/i.test(l)));
-
-  const handleCopyURL = async () => {
-    if (!url) return;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      notify(`Copied ${url}`);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      notify('Could not copy URL to clipboard.');
-    }
-  };
 
   const handleStart = async () => {
     setBusy(true);
@@ -223,7 +209,7 @@ export const QRModal: React.FC<QRModalProps> = ({
         >
           <div id="qr-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13.5 }}>
             <QrCode size={16} color="var(--accent)" />
-            <span>Preview on Your Phone (Wi-Fi)</span>
+            <span>Wi-Fi Phone Preview</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className={`badge ${badge.cls}`} style={{ fontSize: 10.5 }}>
@@ -378,10 +364,15 @@ export const QRModal: React.FC<QRModalProps> = ({
                     <span className="mono badge badge-accent" style={{ fontSize: 11, padding: '3px 9px' }}>
                       {url}
                     </span>
-                    <button className="btn btn-sm" style={{ height: 24, padding: '0 8px' }} onClick={() => void handleCopyURL()}>
-                      {copied ? <Check size={11} color="var(--ok)" />: <Copy size={11} />}
-                      <span>{copied ? 'Copied': 'Copy URL'}</span>
-                    </button>
+                    <CopyButton
+                      text={url}
+                      label="Copy URL"
+                      className="btn btn-sm"
+                      style={{ height: 24, padding: '0 8px' }}
+                      iconSize={11}
+                      onCopied={() => notify(`Copied ${url}`)}
+                      onError={() => notify('Could not copy URL to clipboard.')}
+                    />
                   </>
 ): (
                   <span className="badge" style={{ fontSize: 11, padding: '3px 9px' }}>
@@ -392,7 +383,7 @@ export const QRModal: React.FC<QRModalProps> = ({
 
               <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                 {qrState?.note ||
-                  'Start a live Wi-Fi preview whenever you want to test your app on a real iPhone or Android phone using the free Expo Go app.'}
+                  'Start a Wi-Fi Phone Preview whenever you want to test your app on a real iPhone or Android phone using the free Expo Go preview app.'}
               </p>
 
               {qrState?.hot_synced_at && (
@@ -493,7 +484,7 @@ export const QRModal: React.FC<QRModalProps> = ({
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 600 }}>
                 <Terminal size={12} />
-                <span>Technical Preview Logs ({logLines.length} lines)</span>
+                <span>Diagnostic Log ({logLines.length} lines)</span>
               </span>
               {logsOpen ? <ChevronDown size={13} />: <ChevronRight size={13} />}
             </button>

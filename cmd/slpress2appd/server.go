@@ -130,12 +130,14 @@ func newDaemonServer(homeRes config.HomeResolution, paths config.Paths, cfg conf
 			return ""
 		},
 		func(slug, projectID string) error {
-			proj, loadErr := projects.Load(slug)
-			if loadErr != nil {
-				return loadErr
-			}
-			proj.Publish.EASProjectID = strings.TrimSpace(projectID)
-			return projects.Save(proj)
+			return projects.ApplyWithLock(slug, func(tx *project.LockedProjectTx) error {
+				proj, loadErr := tx.Load()
+				if loadErr != nil {
+					return loadErr
+				}
+				proj.Publish.EASProjectID = strings.TrimSpace(projectID)
+				return tx.Save(proj)
+			})
 		},
 	)
 	srv := &daemonServer{

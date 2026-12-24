@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Copy } from 'lucide-react';
 
 export interface SelectOption {
   value: string;
@@ -116,6 +116,79 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({ checked, onChange, t
       onClick={() => onChange(!checked)}
     >
       <span className="toggle-thumb" />
+    </button>
+  );
+};
+
+export interface CopyButtonProps {
+  text: string | (() => string);
+  label?: string;
+  copiedLabel?: string;
+  className?: string;
+  style?: React.CSSProperties;
+  iconSize?: number;
+  title?: string;
+  disabled?: boolean;
+  onCopied?: (copiedText: string) => void;
+  onError?: () => void;
+}
+
+export const CopyButton: React.FC<CopyButtonProps> = ({
+  text,
+  label = 'Copy',
+  copiedLabel = 'Copied',
+  className = 'btn btn-sm',
+  style,
+  iconSize = 11,
+  title,
+  disabled = false,
+  onCopied,
+  onError
+}) => {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleCopy = async () => {
+    if (disabled) return;
+    const payload = typeof text === 'function' ? text() : text;
+    if (!payload) return;
+    try {
+      await navigator.clipboard.writeText(payload);
+      setCopied(true);
+      onCopied?.(payload);
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      onError?.();
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className={className}
+      disabled={disabled}
+      title={title}
+      style={{
+        ...style,
+        ...(copied
+          ? {
+              background: '#059669',
+              borderColor: '#059669',
+              color: '#FFFFFF'
+            }
+          : null)
+      }}
+      onClick={() => void handleCopy()}
+    >
+      {copied ? <Check size={iconSize} /> : <Copy size={iconSize} />}
+      <span>{copied ? copiedLabel : label}</span>
     </button>
   );
 };

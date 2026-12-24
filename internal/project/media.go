@@ -240,11 +240,11 @@ func (m *Manager) ImportProjectMedia(slug, sourcePath string, fromAgent ...bool)
 	if _, err := m.loadUnlocked(slug); err != nil {
 		return ProjectMediaItem{}, err
 	}
-	cleanPath := strings.TrimSpace(sourcePath)
-	if cleanPath == "" {
-		return ProjectMediaItem{}, ipc.NewError(ipc.CodeInvalidArgument, "Image file path cannot be empty.", "Select a PNG, JPG, or WebP file.", false)
+	cleanPath, err := config.ValidateLocalFilePath(sourcePath, ".png", ".jpg", ".jpeg", ".webp")
+	if err != nil {
+		return ProjectMediaItem{}, err
 	}
-	fi, err := os.Stat(cleanPath)
+	fi, err := os.Lstat(cleanPath)
 	if err != nil {
 		return ProjectMediaItem{}, ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Could not open image file: %v", err), "Choose a readable PNG, JPG, or WebP file.", false)
 	}
@@ -334,6 +334,9 @@ func (m *Manager) ListProjectMedia(slug string) ([]ProjectMediaItem, error) {
 	if err := config.ValidateSlug(slug); err != nil {
 		return nil, err
 	}
+	unlock := m.lockSlug(slug)
+	defer unlock()
+
 	mediaDir := m.projectMediaDir(slug)
 	entries, err := os.ReadDir(mediaDir)
 	if err != nil {

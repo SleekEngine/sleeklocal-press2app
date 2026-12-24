@@ -142,6 +142,18 @@ function sleek_p2a_register_routes() {
 		'permission_callback' => 'sleek_p2a_perm_public_readonly',
 	) );
 
+	register_rest_route( $ns, '/products/(?P<id>\d+)/detail', array(
+		'methods'             => WP_REST_Server::READABLE,
+		'callback'            => 'sleek_p2a_route_product_detail',
+		'permission_callback' => 'sleek_p2a_perm_public_readonly',
+	) );
+
+	register_rest_route( $ns, '/products/(?P<id>\d+)/reviews', array(
+		'methods'             => WP_REST_Server::CREATABLE,
+		'callback'            => 'sleek_p2a_route_product_review_create',
+		'permission_callback' => 'sleek_p2a_perm_review_post',
+	) );
+
 	register_rest_route( $ns, '/checkout/session', array(
 		'methods'             => WP_REST_Server::CREATABLE,
 		'callback'            => 'sleek_p2a_route_checkout_session',

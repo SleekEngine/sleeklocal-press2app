@@ -54,6 +54,9 @@ export interface NormalizedSystemScreens {
     subtitle: string;
     register_headline: string;
     register_subtitle: string;
+    reset_headline: string;
+    reset_subtitle: string;
+    reset_button: string;
     allow_guest_browse: boolean;
   };
   empty_states: {
@@ -298,6 +301,9 @@ export function normalizeSystemScreens(project: AppProject): NormalizedSystemScr
       subtitle: src.auth?.subtitle || 'Sign in to sync your cart, track orders, and manage saved items.',
       register_headline: src.auth?.register_headline || 'Create your account',
       register_subtitle: src.auth?.register_subtitle || 'Enjoy faster checkout, order tracking, and saved favorites.',
+      reset_headline: src.auth?.reset_headline || 'Reset Password',
+      reset_subtitle: src.auth?.reset_subtitle || 'Enter your account email to receive reset instructions.',
+      reset_button: src.auth?.reset_button || 'Send Reset Link',
       allow_guest_browse: src.auth?.allow_guest_browse !== false
     },
     empty_states: {
@@ -322,7 +328,7 @@ export function normalizeSystemScreens(project: AppProject): NormalizedSystemScr
       },
       wishlist: {
         headline: src.empty_states?.wishlist?.headline || 'Nothing saved yet',
-        message: src.empty_states?.wishlist?.message || 'Tap Save on any item to keep it handy for later.',
+        message: src.empty_states?.wishlist?.message || 'Tap the heart icon on any item to save it for later.',
         cta_label: src.empty_states?.wishlist?.cta_label || 'Explore Picks'
       }
     },
@@ -331,7 +337,7 @@ export function normalizeSystemScreens(project: AppProject): NormalizedSystemScr
       offline_message: src.offline_not_found?.offline_message || 'Viewing cached products & articles. Reconnect to refresh.',
       offline_retry_label: src.offline_not_found?.offline_retry_label || 'Retry',
       not_found_headline: src.offline_not_found?.not_found_headline || 'Page not found',
-      not_found_message: src.offline_not_found?.not_found_message || "The screen or link you opened isn't available in this app.",
+      not_found_message: src.offline_not_found?.not_found_message || "The page or link you opened isn't available in this app.",
       not_found_cta_label: src.offline_not_found?.not_found_cta_label || 'Back to Home'
     },
     legal: {

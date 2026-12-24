@@ -116,7 +116,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
     let normalizedWpUrl = wpUrl.trim();
     if (sourceChoice === 'wp_live') {
       if (!normalizedWpUrl || /\s/.test(normalizedWpUrl)) {
-        setErrorMsg('Enter a valid WordPress URL (e.g. https://mystore.com), or switch to Sample Preview.');
+        setErrorMsg('Enter a valid WordPress website address (e.g. https://mystore.com), or switch to Sample Preview.');
         return;
       }
       if (!normalizedWpUrl.includes('://')) {
@@ -131,7 +131,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
         }
         normalizedWpUrl = parsed.toString().replace(/\/+$/, '');
       } catch {
-        setErrorMsg('Enter a valid http:// or https:// WordPress URL, or switch to Sample Preview.');
+        setErrorMsg('Enter a valid WordPress website address (e.g. https://mystore.com), or switch to Sample Preview.');
         return;
       }
     }
@@ -163,7 +163,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop" role="presentation" style={{ zIndex: 130 }}>
+    <div className="modal-backdrop" role="presentation" style={{ zIndex: 130 }} onClick={() => !submitting && onSkip()}>
       <div
         className="modal-card onboarding-modal"
         role="dialog"
@@ -399,12 +399,12 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: 13 }}>
                     <Layers size={14} color="var(--accent)" />
-                    <span>Start with Sample Preview (Recommended)</span>
+                    <span>Design Offline First (Sample Data &amp; Templates)</span>
                   </span>
                   <span className="badge badge-ok" style={{ fontSize: 10 }}>Instant · Offline</span>
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
-                  Jump straight into the visual canvas with realistic sample items. Connect your real WordPress site anytime from 1. Connect.
+                  Build your full app layout or create reusable starter templates offline — your entire design stays intact when you connect a real WordPress site later.
                 </div>
               </button>
 
@@ -422,7 +422,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: 13 }}>
                       <PackageCheck size={14} color="var(--ok)" />
-                      <span>Pair a Local SleekLocal Press Site</span>
+                      <span>My Local WordPress Sites (SleekLocal Press)</span>
                     </span>
                     <span className="badge" style={{ fontSize: 10 }}>{localPress.sites.length} detected</span>
                   </div>
@@ -453,7 +453,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: 13 }}>
                   <Globe size={14} color="var(--text-muted)" />
-                  <span>Connect a Live WordPress or WooCommerce URL</span>
+                  <span>Connect Your Live WordPress Website</span>
                 </div>
                 <input
                   className="input mono"
@@ -489,7 +489,7 @@ export const OnboardingWizardModal: React.FC<OnboardingWizardModalProps> = ({
               </button>
             ) : (
               <span style={{ fontSize: 11.5, color: 'var(--text-soft)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Palette size={12} /> Works offline · Your API keys stay private
+                <Palette size={12} /> Works offline · Your site details stay private on your PC
               </span>
             )}
           </div>

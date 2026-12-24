@@ -275,12 +275,11 @@ func ValidateReleaseSigning(cfg *ReleaseSigningConfig) error {
 			false,
 		)
 	}
-	fi, err := os.Stat(strings.TrimSpace(cfg.KeystorePath))
-	if err != nil || fi.IsDir() {
+	if _, err := config.ValidateLocalFilePath(cfg.KeystorePath, ".jks", ".keystore"); err != nil {
 		return ipc.NewError(
 			ipc.CodeInvalidArgument,
-			fmt.Sprintf("Your Android release keystore file was not found: %q.", cfg.KeystorePath),
-			"Verify the .jks or .keystore path in 3. Publish → 2. Build & Download.",
+			fmt.Sprintf("Invalid Android release keystore file %q: %v", cfg.KeystorePath, err),
+			"Select a local .jks or .keystore file in 3. Publish → 2. Build & Download.",
 			false,
 		)
 	}

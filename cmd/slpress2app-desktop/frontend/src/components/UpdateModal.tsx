@@ -142,7 +142,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             <ArrowUpCircle size={16} color="var(--accent)" />
             <span>SleekLocal Press2App Updates</span>
           </div>
-          <button className="btn btn-ghost btn-icon" onClick={onClose} title="Close" aria-label="Close updates modal">
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            disabled={staging || launching}
+            onClick={() => { if (!staging && !launching) onClose(); }}
+            title={staging || launching ? 'Please wait until verification finishes' : 'Close'}
+            aria-label="Close updates modal"
+          >
             <X size={15} />
           </button>
         </div>

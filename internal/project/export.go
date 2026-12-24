@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image/color"
 	"io/fs"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -59,6 +60,7 @@ type PublicWidgetConfig struct {
 	SupportWhatsApp       string  `json:"support_whatsapp"`
 	SupportPhone          string  `json:"support_phone"`
 	SupportEmail          string  `json:"support_email"`
+	SupportChatURL        string  `json:"support_chat_url,omitempty"`
 }
 
 var (
@@ -91,6 +93,17 @@ func sanitizeSupportEmail(raw string) string {
 	return s
 }
 
+func sanitizeSupportChatURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.ContainsAny(s, "<>\"'`\r\n") {
+		return ""
+	}
+	if err := validateSafeOptionalURL(s, "publish.support_chat_url"); err != nil {
+		return ""
+	}
+	return s
+}
+
 func buildPublicAppConfig(proj AppProject) PublicAppConfig {
 	threshold := proj.Publish.FreeShippingThreshold
 	if threshold == 0 {
@@ -115,6 +128,7 @@ func buildPublicAppConfig(proj AppProject) PublicAppConfig {
 			SupportWhatsApp:       sanitizeSupportPhone(proj.Publish.SupportWhatsApp),
 			SupportPhone:          sanitizeSupportPhone(proj.Publish.SupportPhone),
 			SupportEmail:          sanitizeSupportEmail(proj.Publish.SupportEmail),
+			SupportChatURL:        sanitizeSupportChatURL(proj.Publish.SupportChatURL),
 		},
 		Compliance: PublicComplianceConfig{
 			EnableGDPRConsent:      proj.Publish.EnableGDPRConsent,
@@ -129,17 +143,37 @@ func buildPublicAppConfig(proj AppProject) PublicAppConfig {
 	}
 }
 
+var javaKotlinReservedSegments = map[string]bool{
+	"abstract": true, "as": true, "assert": true, "boolean": true, "break": true,
+	"byte": true, "case": true, "catch": true, "char": true, "class": true,
+	"const": true, "continue": true, "default": true, "do": true, "double": true,
+	"else": true, "enum": true, "extends": true, "false": true, "final": true,
+	"finally": true, "float": true, "for": true, "fun": true, "goto": true,
+	"if": true, "implements": true, "import": true, "in": true, "instanceof": true,
+	"int": true, "interface": true, "is": true, "long": true, "native": true,
+	"new": true, "null": true, "object": true, "package": true, "private": true,
+	"protected": true, "public": true, "return": true, "short": true, "static": true,
+	"strictfp": true, "super": true, "switch": true, "synchronized": true, "this": true,
+	"throw": true, "throws": true, "transient": true, "true": true, "try": true,
+	"typealias": true, "typeof": true, "val": true, "var": true, "void": true,
+	"volatile": true, "when": true, "while": true,
+}
+
 // DeriveBundleIDFromDomain derives a globally unique reverse-DNS Bundle ID from a connected WordPress domain
-// (e.g. https://shop.acme.com -> com.acme.shop.app, https://mystore.org -> org.mystore.app).
-// Falls back to SanitizeBundleID("", fallbackSlug) for empty or localhost/.test dev URLs.
+// (e.g. https://shop.acme.com -> com.acme.shop.app, https://mystore.in -> appin.mystore.app).
+// Falls back to SanitizeBundleID("", fallbackSlug) for empty, IP, or localhost/.test dev URLs.
 func DeriveBundleIDFromDomain(rawURL, fallbackSlug string) string {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || u.Hostname() == "" {
 		return SanitizeBundleID("", fallbackSlug)
 	}
 	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	host = strings.TrimRight(host, ".")
 	host = strings.TrimPrefix(host, "www.")
-	if host == "localhost" || host == "127.0.0.1" || host == "::1" || strings.HasSuffix(host, ".test") || strings.HasSuffix(host, ".local") {
+	if host == "" || net.ParseIP(host) != nil {
+		return SanitizeBundleID("", fallbackSlug)
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".test") || strings.HasSuffix(host, ".local") {
 		return SanitizeBundleID("", fallbackSlug)
 	}
 	labels := strings.Split(host, ".")
@@ -157,7 +191,8 @@ func DeriveBundleIDFromDomain(rawURL, fallbackSlug string) string {
 	return SanitizeBundleID(strings.Join(rev, "."), fallbackSlug)
 }
 
-// SanitizeBundleID guarantees a valid Android/iOS reverse-DNS bundle identifier (no hyphens in Android segments).
+// SanitizeBundleID guarantees a valid Android/iOS reverse-DNS bundle identifier
+// (lowercase letters/digits/underscores, letter-leading, no Java/Kotlin reserved keywords).
 func SanitizeBundleID(raw, fallbackSlug string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -172,21 +207,24 @@ func SanitizeBundleID(raw, fallbackSlug string) string {
 				b.WriteRune(r)
 			}
 		}
-		tok := b.String()
+		tok := strings.TrimLeft(b.String(), "_")
 		if tok == "" {
 			continue
 		}
 		if tok[0] >= '0' && tok[0] <= '9' {
 			tok = "a" + tok
 		}
+		if javaKotlinReservedSegments[tok] {
+			tok = "app" + tok
+		}
 		clean = append(clean, tok)
 	}
 	if len(clean) < 2 {
-		slugTok := sanitizeIdent(fallbackSlug)
-		if slugTok == "" || (slugTok[0] >= '0' && slugTok[0] <= '9') {
+		slugTok := strings.TrimLeft(strings.ToLower(sanitizeIdent(fallbackSlug)), "_")
+		if slugTok == "" || (slugTok[0] >= '0' && slugTok[0] <= '9') || javaKotlinReservedSegments[slugTok] {
 			slugTok = "app" + slugTok
 		}
-		return "com.sleeklocal." + strings.ToLower(slugTok)
+		return "com.sleeklocal." + slugTok
 	}
 	return strings.Join(clean, ".")
 }
@@ -364,8 +402,8 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 	preservedFiles := []string{}
 
 	writeText := func(relPath, content string) error {
-		if ipc.ContainsWooAdminSecret(content) {
-			return ipc.NewError(ipc.CodeSecretRejected, "Security check blocked export: detected WooCommerce ck_/cs_ secret.", "Remove any admin secrets before exporting.", false)
+		if ipc.ContainsAnySecret(content) {
+			return ipc.NewError(ipc.CodeSecretRejected, "Security check blocked export: detected an API key, token, or WooCommerce secret.", "Remove any private keys or admin secrets before exporting.", false)
 		}
 		full := filepath.Join(outDir, filepath.FromSlash(relPath))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -629,6 +667,9 @@ func (m *Manager) ExportExpoProject(p ipc.ExportExpoParams) (ExportResult, error
 		return ExportResult{}, err
 	}
 	if err := writeText("src/core/utils/share.ts", buildShareUtilTS(flags.EnableSharing)); err != nil {
+		return ExportResult{}, err
+	}
+	if err := writeText("src/core/utils/clipboard.ts", buildClipboardUtilTS(flags.EnableClipboard)); err != nil {
 		return ExportResult{}, err
 	}
 	if err := writeText("src/core/api/storeApi.ts", buildStoreApiTS(proj.Source.WPURL)); err != nil {
@@ -1011,9 +1052,15 @@ export default function Route_IndexFallback() {
 		return ExportResult{}, err
 	}
 
-	proj.Publish.LastExportedDir = outDir
-	proj.Publish.LastExportedAt = now
-	_ = m.Save(proj)
+	_ = m.ApplyWithLock(proj.Slug, func(tx *LockedProjectTx) error {
+		fresh, lErr := tx.Load()
+		if lErr != nil {
+			return lErr
+		}
+		fresh.Publish.LastExportedDir = outDir
+		fresh.Publish.LastExportedAt = now
+		return tx.Save(fresh)
+	})
 
 	if len(preservedFiles) > 0 {
 		logs = append(logs, fmt.Sprintf("Export complete: %d files written, %d customized files preserved, 0 embedded secrets.", len(filesWritten), len(preservedFiles)))
@@ -1047,8 +1094,8 @@ func (m *Manager) HotSyncPreviewFiles(slug, targetDir string) error {
 		return err
 	}
 	write := func(relPath, content string) error {
-		if ipc.ContainsWooAdminSecret(content) {
-			return ipc.NewError(ipc.CodeSecretRejected, "Blocked hot-sync containing WooCommerce secret.", "", false)
+		if ipc.ContainsAnySecret(content) {
+			return ipc.NewError(ipc.CodeSecretRejected, "Blocked hot-sync containing a private API key, token, or WooCommerce secret.", "", false)
 		}
 		full := filepath.Join(targetDir, filepath.FromSlash(relPath))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {

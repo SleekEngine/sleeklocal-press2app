@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Globe, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { AppProject, LegalPolicyKey } from '../../types';
 import { desktopAPI } from '../../api/bridge';
@@ -21,8 +21,8 @@ const POLICY_TABS: Array<{ key: LegalPolicyKey; short: string; mandatory?: boole
   { key: 'terms', short: 'Terms', hint: 'Required for accounts, stores & user posts' },
   { key: 'refunds', short: 'Refunds', hint: 'Returns, cancellations & purchase rules' },
   { key: 'shipping', short: 'Shipping', hint: 'Optional for stores shipping physical goods' },
-  { key: 'accessibility', short: 'Accessibility', hint: 'Accessibility (EAA) & WCAG 2.2 AA' },
-  { key: 'imprint', short: 'Business Info', hint: 'Business Info / Impressum (EU)' }
+  { key: 'accessibility', short: 'Accessibility', hint: 'Accessibility Rules (EU/US)' },
+  { key: 'imprint', short: 'Business Info', hint: 'Business Details (EU Imprint)' }
 ];
 
 export const LegalPoliciesInspector: React.FC<LegalPoliciesInspectorProps> = ({
@@ -42,6 +42,13 @@ export const LegalPoliciesInspector: React.FC<LegalPoliciesInspectorProps> = ({
   const [discovering, setDiscovering] = useState(false);
   const [fetchingPreview, setFetchingPreview] = useState(false);
   const [syncStatus, setSyncStatus] = useState('');
+  const scrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
 
   const policy = sys.legal[activeKey];
   const tabMeta = POLICY_TABS.find((t) => t.key === activeKey) || POLICY_TABS[0];
@@ -151,7 +158,7 @@ export const LegalPoliciesInspector: React.FC<LegalPoliciesInspectorProps> = ({
             onClick={() => void handleAutoDetectWP()}
           >
             <RefreshCw size={10} />
-            <span>{discovering ? 'Scanning...' : 'Find WP Pages'}</span>
+            <span>{discovering ? 'Scanning...' : 'Find WordPress Pages'}</span>
           </button>
         </div>
 
@@ -227,17 +234,19 @@ export const LegalPoliciesInspector: React.FC<LegalPoliciesInspectorProps> = ({
 
         <div>
           <span className="field-label">Content Source</span>
-          <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
+          <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr', gap: 2 }}>
             <button
               type="button"
               className={policy.mode === 'wp_sync' ? 'active' : ''}
-              onClick={() => patchPolicy({ mode: 'wp_sync' }, `Set ${policy.title} to Sync from WordPress`)}
+              style={{ fontSize: 10.5, minHeight: 26, padding: '3px 6px', whiteSpace: 'nowrap' }}
+              onClick={() => patchPolicy({ mode: 'wp_sync' }, `Set ${policy.title} to WordPress Sync`)}
             >
-              Sync from WordPress
+              WordPress Sync
             </button>
             <button
               type="button"
               className={policy.mode === 'native_draft' ? 'active' : ''}
+              style={{ fontSize: 10.5, minHeight: 26, padding: '3px 6px', whiteSpace: 'nowrap' }}
               onClick={() => patchPolicy({ mode: 'native_draft' }, `Set ${policy.title} to Built-in Draft`)}
             >
               Built-in Draft
@@ -249,7 +258,7 @@ export const LegalPoliciesInspector: React.FC<LegalPoliciesInspectorProps> = ({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 4 }}>
               <label className="field-label" htmlFor="legal-wp-slug-input" style={{ marginBottom: 0 }}>
-                WordPress Page Slug (e.g. privacy-policy)
+                WordPress Page URL Slug (e.g. privacy-policy)
               </label>
               <button
                 type="button"
@@ -276,7 +285,7 @@ export const LegalPoliciesInspector: React.FC<LegalPoliciesInspectorProps> = ({
                     wp_slug: slug,
                     public_url: /^https:\/\//i.test(base) && slug ? `${base}/${slug}` : policy.public_url
                   },
-                  `Updated ${policy.title} WP slug`
+                  `Updated ${policy.title} WordPress Page URL Slug`
                 );
               }}
             />
@@ -333,7 +342,9 @@ export const LegalPoliciesInspector: React.FC<LegalPoliciesInspectorProps> = ({
               setOrgOpen((v) => {
                 const next = !v;
                 if (next) {
-                  window.setTimeout(() => {
+                  if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+                  scrollTimerRef.current = window.setTimeout(() => {
+                    scrollTimerRef.current = null;
                     btn.closest('.inspector-accordion')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                   }, 60);
                 }

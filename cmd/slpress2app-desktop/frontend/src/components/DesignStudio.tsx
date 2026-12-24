@@ -27,7 +27,7 @@ import { PhoneCanvas } from './PhoneCanvas';
 import type { SystemScreenSubState } from './phone/phoneTypes';
 import type { DeviceModel } from '../data/devices';
 import { DesignLeftRail } from './design/DesignLeftRail';
-import { DesignRightInspector } from './design/DesignRightInspector';
+import { DesignRightInspector, type DesignLeftSection } from './design/DesignRightInspector';
 const SaveKitModal = React.lazy(() =>
   import('./SaveKitModal').then((m) => ({ default: m.SaveKitModal }))
 );
@@ -72,6 +72,9 @@ interface DesignStudioProps {
   onCaptureScreenshot: () => void;
   onGoConnect: () => void;
   onGoPublish: () => void;
+  onOpenAIAssistants?: () => void;
+  onOpenSettings?: () => void;
+  onRefreshLiveData?: () => Promise<void>;
   onCreateSnapshot: (label: string) => Promise<void>;
   onRestoreSnapshot: (id: string) => Promise<void>;
   onDeleteSnapshot: (id: string) => Promise<void>;
@@ -88,7 +91,7 @@ interface DesignStudioProps {
   onUndo: () => void;
   canUndo: boolean;
   initialRightTab?: 'design' | 'ai';
-  initialLeftSection?: 'screens' | 'blocks' | 'tabs' | 'backups';
+  initialLeftSection?: DesignLeftSection;
   initialAddTab?: 'blocks' | 'presets';
   initialAIPlanPrompt?: string;
   notify: (msg: string) => void;
@@ -105,6 +108,7 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
   previewLoading = false,
   blockCatalog,
   sectionPresets,
+  starters,
   snapshots,
   projectMedia,
   projectMediaMap,
@@ -130,6 +134,9 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
   onCaptureScreenshot,
   onGoConnect,
   onGoPublish,
+  onOpenAIAssistants,
+  onOpenSettings,
+  onRefreshLiveData,
   onCreateSnapshot,
   onRestoreSnapshot,
   onDeleteSnapshot,
@@ -145,7 +152,7 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
   initialAIPlanPrompt = '',
   notify
 }) => {
-  const [leftSection, setLeftSection] = useState<'screens' | 'blocks' | 'tabs' | 'backups'>(initialLeftSection);
+  const [leftSection, setLeftSection] = useState<DesignLeftSection>(initialLeftSection);
   const [rightTab, setRightTab] = useState<'design' | 'ai'>(initialRightTab);
   const [saveKitOpen, setSaveKitOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(initialDrawerOpen);
@@ -171,15 +178,23 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
 
   // Lazily load custom app icon data URL ONLY when Splash / Auth preview or Drawer is open (zero idle RAM overhead).
   useEffect(() => {
-    if (!desktopAPI.isDesktop()) return;
-    if (!drawerOpen && activeSystemScreen !== 'splash' && activeSystemScreen !== 'auth') return;
+    if (!desktopAPI.isDesktop()) {
+      setCustomIconDataUrl(undefined);
+      return;
+    }
+    if (!project.publish.custom_icon_path || (!drawerOpen && activeSystemScreen !== 'splash' && activeSystemScreen !== 'auth')) {
+      setCustomIconDataUrl(undefined);
+      return;
+    }
     let active = true;
     void desktopAPI
       .getCustomIcon(project.slug)
       .then((info) => {
         if (active) setCustomIconDataUrl(info.configured ? info.data_url : undefined);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setCustomIconDataUrl(undefined);
+      });
     return () => {
       active = false;
     };
@@ -470,9 +485,9 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
       action: defaultActionByType(),
       props: defaultPropsByType[item.type] ? JSON.parse(JSON.stringify(defaultPropsByType[item.type])) : {}
     };
+    onSelectSystemScreen?.(null);
     mutateScreen((blocks) => [...blocks, newBlock], `Added ${item.label}`);
     onSelectBlock(id);
-    setLeftSection('screens');
     notify(`Added ${item.label} to ${screen.title}.`);
   };
 
@@ -496,9 +511,9 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
       action: tpl.action ? { ...tpl.action } : { type: 'none', target: '' },
       props: tpl.props ? deepCloneVal(tpl.props) : {}
     }));
+    onSelectSystemScreen?.(null);
     mutateScreen((blocks) => [...blocks, ...inserted], `Inserted ${preset.name}`);
     if (inserted[0]) onSelectBlock(inserted[0].id);
-    setLeftSection('screens');
     notify(`Inserted "${preset.name}" (${inserted.length} sections) onto ${screen.title}.`);
   };
 
@@ -602,14 +617,15 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
     while (project.screens.some((s) => s.id === nextId)) {
       nextId = `${src.id}_copy_${suffix++}`;
     }
-    const clonedBlocks = src.blocks.map((b) => ({
-      ...b,
-      id: `blk-${Math.random().toString(36).slice(2, 8)}`,
+    const clonedBlocks = src.blocks.map((b, idx) => ({
+      ...deepCloneVal(b),
+      id: `blk-${Math.random().toString(36).slice(2, 8)}-${idx}`,
       locked: false,
-      props: b.props ? { ...b.props } : {}
+      action: b.action ? deepCloneVal(b.action) : { type: 'none', target: '' },
+      props: b.props ? deepCloneVal(b.props) : {}
     }));
     const copyScreen = {
-      ...src,
+      ...deepCloneVal(src),
       id: nextId,
       title: `${src.title} Copy`,
       locked: false,
@@ -680,10 +696,9 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
   };
 
   return (
-    <div className="velvet-workspace">
-      <div className="velvet-dots" />
+    <div className="velvet-workspace design-dots">
 
-      {/* 1. Slim 58px Floating Left Icon Rail */}
+      {/* 1. Slim 58px Floating Left Icon Rail — All 6 icons open real Left Drawers */}
       <aside className="floating-icon-dock glass-panel">
         <button
           className={`dock-rail-btn ${leftSection === 'screens' ? 'active' : ''}`}
@@ -694,7 +709,10 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
         </button>
         <button
           className={`dock-rail-btn ${leftSection === 'blocks' ? 'active' : ''}`}
-          onClick={() => setLeftSection('blocks')}
+          onClick={() => {
+            onSelectSystemScreen?.(null);
+            setLeftSection('blocks');
+          }}
         >
           <Plus size={15} />
           <span>Add</span>
@@ -704,15 +722,11 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
           onClick={() => setLeftSection('tabs')}
         >
           <Layers size={15} />
-          <span>Tabs</span>
+          <span>Menu</span>
         </button>
         <button
-          className="dock-rail-btn"
-          onClick={() => {
-            onSelectSystemScreen?.(null);
-            onSelectBlock(null);
-            setRightTab('design');
-          }}
+          className={`dock-rail-btn ${leftSection === 'theme' ? 'active' : ''}`}
+          onClick={() => setLeftSection('theme')}
           title="Edit global app theme"
         >
           <Palette size={15} />
@@ -722,9 +736,9 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
         <div className="dock-rail-sep" />
 
         <button
-          className="dock-rail-btn"
-          onClick={onGoConnect}
-          title="Open 1. Connect (WordPress website & content)"
+          className={`dock-rail-btn ${leftSection === 'site' ? 'active' : ''}`}
+          onClick={() => setLeftSection('site')}
+          title="Inspect connected WordPress site & preview data"
         >
           <Database size={15} />
           <span>Site</span>
@@ -760,7 +774,18 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
         blockCatalog={blockCatalog}
         sectionPresets={sectionPresets}
         snapshots={snapshots}
-        onSelectScreen={onSelectScreen}
+        previewData={previewData}
+        previewLoading={previewLoading}
+        demoMode={demoMode}
+        onToggleDemoMode={onToggleDemoMode}
+        onRefreshLiveData={onRefreshLiveData}
+        onSyncPhoneDark={(wantDark) => {
+          if (wantDark !== phoneDark) onTogglePhoneDark();
+        }}
+        onSelectScreen={(id) => {
+          onSelectSystemScreen?.(null);
+          onSelectScreen(id);
+        }}
         onSelectBlock={onSelectBlock}
         phoneDark={phoneDark}
         studioDark={studioDark}
@@ -820,6 +845,7 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
         onDeleteCustomDevice={onDeleteCustomDevice}
         onOpenQRModal={onOpenQRModal}
         onCaptureScreenshot={onCaptureScreenshot}
+        onGoConnect={onGoConnect}
         onMoveBlock={moveBlock}
         onDuplicateBlock={duplicateBlock}
         onDeleteBlock={deleteBlock}
@@ -828,13 +854,13 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
         notify={notify}
       />
 
-      {/* 4. Floating Right Glass Inspector (268px): [Design | ✦ AI Helper] */}
+      {/* 4. Floating Right Glass Inspector (268px): [Inspector | ✦ AI Helper] */}
       <aside className="floating-right-sheet glass-panel">
         <div className="panel-header-tabs">
           <div className="pill-toggle">
             <button className={rightTab === 'design' ? 'active' : ''} onClick={() => setRightTab('design')}>
               <Settings2 size={12} />
-              <span>Design</span>
+              <span>Inspector</span>
             </button>
             <button className={rightTab === 'ai' ? 'active' : ''} onClick={() => setRightTab('ai')}>
               <Sparkles size={12} />
@@ -851,8 +877,17 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
               activeSystemScreen={activeSystemScreen}
               systemSubState={systemSubState}
               onChangeSystemSubState={patchSystemSubState}
+              onSelectSystemScreen={(id) => {
+                onSelectBlock(null);
+                onSelectSystemScreen?.(id);
+                if (id) setDrawerOpen(false);
+              }}
               onCloseSystemScreen={() => onSelectSystemScreen?.(null)}
-              onOpenNavigationPanel={() => setLeftSection('tabs')}
+              onOpenLeftSection={(sec) => {
+                if (sec === 'blocks') onSelectSystemScreen?.(null);
+                setLeftSection(sec);
+              }}
+              onToggleScreenLock={toggleScreenLock}
               previewData={previewData}
               projectMedia={projectMedia}
               customIconDataUrl={customIconDataUrl}
@@ -867,9 +902,6 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
               onMoveBlock={moveBlock}
               onDuplicateBlock={duplicateBlock}
               onDeleteBlock={deleteBlock}
-              onSyncPhoneDark={(wantDark) => {
-                if (wantDark !== phoneDark) onTogglePhoneDark();
-              }}
             />
           ) : (
             <Suspense fallback={<div style={{ padding: 14, fontSize: 12, color: 'var(--text-soft)' }}>Loading AI Helper…</div>}>
@@ -884,6 +916,15 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
                 onRefreshSecrets={onRefreshSecrets}
                 onRestoreSnapshot={onRestoreSnapshot}
                 onUndo={onUndo}
+                onOpenAIAssistants={onOpenAIAssistants}
+                onOpenSettings={onOpenSettings}
+                onToggleAppLock={() =>
+                  onUpdateProject(
+                    { ...project, locked: !project.locked },
+                    project.locked ? 'Unlocked app for AI' : 'Protected app from AI edits'
+                  )
+                }
+                onToggleScreenLock={toggleScreenLock}
                 notify={notify}
               />
             </Suspense>
@@ -897,6 +938,7 @@ export const DesignStudio: React.FC<DesignStudioProps> = ({
             open={saveKitOpen}
             appSlug={project.slug}
             appName={project.name}
+            defaultCategory={starters.find((s) => s.id === project.starter_kit)?.group || 'Custom'}
             existingTemplates={customTemplates}
             onSave={onSaveAsTemplate}
             onClose={() => setSaveKitOpen(false)}

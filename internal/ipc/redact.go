@@ -21,6 +21,10 @@ var (
 		regexp.MustCompile(`\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gho_[A-Za-z0-9]{20,})\b`),
 		regexp.MustCompile(`\bexpo_[A-Za-z0-9_-]{16,}\b`),
 		regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
+		regexp.MustCompile(`\bxox[baprs]-[A-Za-z0-9-]{12,}\b`),
+		regexp.MustCompile(`\bgsk_[A-Za-z0-9]{16,}\b`),
+		regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`),
+		regexp.MustCompile(`(?i)[?&](?:api_key|apikey|consumer_key|consumer_secret|access_token|refresh_token|secret_key|private_key|expo_token|password|token|secret)=[^&\s"'<>]{6,}`),
 		regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----`),
 	}
 	secretPatterns = []*regexp.Regexp{

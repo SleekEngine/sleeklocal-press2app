@@ -28,7 +28,7 @@ func samplePreviewExtra(starterKit string) (PreviewData, bool) {
 
 	case "fitness-gym-club":
 		return PreviewData{
-			SiteName:       "Volt Movement Club",
+			SiteName:       "IronPulse Club",
 			SiteURL:        "offline://sample-fitness",
 			Live:           false,
 			SourceLabel:    "Sample Preview",
@@ -140,10 +140,10 @@ func samplePreviewExtra(starterKit string) (PreviewData, bool) {
 				{ID: "luxury", Name: "Luxury", Count: 11, Icon: "star"},
 			},
 			Products: []ProductItem{
-				{ID: "au1", Name: "2026 Apex GT-E Dual Motor", Price: "$64,900", RegularPrice: "$68,500", Category: "Electric", Badge: "EV · 410 mi", Rating: 4.9, InStock: true, ShortDesc: "0-60 in 3.1s, panoramic glass canopy & 160-point certified."},
-				{ID: "au2", Name: "2026 Vanguard Touring AWD", Price: "$52,400", Category: "SUVs", Badge: "Certified", Rating: 4.9, InStock: true, ShortDesc: "Adaptive air suspension, 7-seat cabin & towing package."},
-				{ID: "au3", Name: "2025 Solis Sport Sedan", Price: "$43,800", RegularPrice: "$46,200", Category: "Sedans", Badge: "Low Miles", Rating: 4.8, InStock: true, ShortDesc: "8,200 miles, leather interior & 5-year powertrain warranty."},
-				{ID: "au4", Name: "Weekend GT-E Rental Pass", Price: "$149.00", Category: "Luxury", Badge: "Per Day", Rating: 5.0, InStock: true, ShortDesc: "250 miles/day included with doorstep concierge delivery."},
+				{ID: "au1", Name: "2026 Apex GT-E Dual Motor", Price: "$64,900", RegularPrice: "$68,500", Category: "Electric", Badge: "EV · 410 mi", Rating: 4.9, InStock: true, Gallery: []string{"auto", "autoInterior"}, ShortDesc: "0-60 in 3.1s, panoramic glass canopy & 160-point certified."},
+				{ID: "au2", Name: "2026 Vanguard Touring AWD", Price: "$52,400", Category: "SUVs", Badge: "Certified", Rating: 4.9, InStock: true, Gallery: []string{"autoSuv", "autoInterior"}, ShortDesc: "Adaptive air suspension, 7-seat cabin & towing package."},
+				{ID: "au3", Name: "2025 Solis Sport Sedan", Price: "$43,800", RegularPrice: "$46,200", Category: "Sedans", Badge: "Low Miles", Rating: 4.8, InStock: true, Gallery: []string{"autoInterior", "auto"}, ShortDesc: "8,200 miles, leather interior & 5-year powertrain warranty."},
+				{ID: "au4", Name: "Weekend GT-E Rental Pass", Price: "$149.00", Category: "Luxury", Badge: "Per Day", Rating: 5.0, InStock: true, Gallery: []string{"autoSuv", "auto"}, ShortDesc: "250 miles/day included with doorstep concierge delivery."},
 			},
 			Posts: []PostItem{
 				{ID: "aup1", Title: "EV Ownership Guide: Home Charging & Winter Range", Excerpt: "Real-world range benchmarks and Level-2 charger setup tips from our techs.", Category: "Electric", Date: "2026-12-14", Author: "Apex Garage", ReadTime: "4 min read"},
@@ -184,10 +184,25 @@ func samplePreviewExtra(starterKit string) (PreviewData, bool) {
 				{ID: "accessories", Name: "Accessories", Count: 64, Icon: "zap"},
 			},
 			Products: []ProductItem{
-				{ID: "p2", Name: "Studio ANC Over-Ear Pro", Price: "$249.00", RegularPrice: "$319.00", Category: "Audio", Badge: "Save $70", Rating: 4.9, InStock: true, ShortDesc: "Adaptive noise cancelling, 42-hour battery & lossless USB-C audio."},
-				{ID: "p6", Name: "Titanium GPS Watch Ultra", Price: "$299.00", RegularPrice: "$349.00", Category: "Wearables", Badge: "Flagship", Rating: 4.9, InStock: true, ShortDesc: "Sapphire display, dual-band GPS & 10-day battery life."},
-				{ID: "p1", Name: "CNC 75% Mechanical Keyboard", Price: "$159.00", RegularPrice: "$189.00", Category: "Workstations", Badge: "Hot-Swap", Rating: 4.9, InStock: true, ShortDesc: "Gasket-mounted aluminum chassis with wireless tri-mode connectivity."},
-				{ID: "p4", Name: "Weatherproof Tech Sling 6L", Price: "$79.00", RegularPrice: "$98.00", Category: "Accessories", Badge: "Bestseller", Rating: 4.8, InStock: true, ShortDesc: "Padded tablet & charger organizer with magnetic Fidlock buckle."},
+				{
+					ID: "p2", Name: "Studio ANC Over-Ear Pro", Price: "$249.00", RegularPrice: "$319.00", Category: "Audio", Badge: "Save $70", Rating: 4.9, RatingCount: 112, InStock: true, StockStatus: "instock", StockQuantity: 6, SKU: "VM-ANC-249",
+					Gallery:          []string{"headphones", "heroDesk", "commerceHero"},
+					ShortDesc:        "Adaptive noise cancelling, 42-hour battery & lossless USB-C audio.",
+					Description:      "Reference-grade wireless headphones with hybrid adaptive ANC, transparent ambient mode, and direct USB-C lossless DAC playback.\n• 40 mm custom titanium-diaphragm drivers\n• 42-hour battery life + 10-min quick charge\n• Foldable aluminum yoke with travel hard case",
+					Specs:            []ProductSpec{{Label: "Weight", Value: "0.26 kg"}, {Label: "Battery", Value: "42 hours (ANC on)"}, {Label: "Connectivity", Value: "Bluetooth 5.4 + USB-C"}, {Label: "Warranty", Value: "2 Years"}},
+					Attributes:       []ProductAttributeItem{{Name: "Color", Slug: "pa_color", Options: []string{"Graphite", "Silver", "Navy"}}},
+					Reviews: []ProductReviewItem{
+						{Reviewer: "Devon Reyes", Rating: 5, Date: "Dec 16, 2026", Verified: true, Text: "Noise cancellation blocks out cabin hum effortlessly and USB-C audio is crystal clear."},
+						{Reviewer: "Sonia Patel", Rating: 5, Date: "Dec 06, 2026", Verified: true, Text: "Comfortable clamping force even with glasses on."},
+					},
+				},
+				{ID: "p6", Name: "Titanium GPS Watch Ultra", Price: "$299.00", RegularPrice: "$349.00", Category: "Wearables", Badge: "Flagship", Rating: 4.9, RatingCount: 89, InStock: true, StockStatus: "instock", StockQuantity: 4, SKU: "VM-WT-299", Gallery: []string{"smartwatch", "commerceHero"}, ShortDesc: "Sapphire display, dual-band GPS & 10-day battery life.", Specs: []ProductSpec{{Label: "Case", Value: "45mm Grade-5 Titanium"}, {Label: "Battery", Value: "10 Days"}}, Attributes: []ProductAttributeItem{{Name: "Finish", Slug: "pa_color", Options: []string{"Titanium", "Black"}}}},
+				{ID: "p1", Name: "CNC 75% Mechanical Keyboard", Price: "$159.00", RegularPrice: "$189.00", Category: "Workstations", Badge: "Hot-Swap", Rating: 4.9, RatingCount: 74, InStock: true, StockStatus: "instock", StockQuantity: 11, SKU: "VM-KB-159", Gallery: []string{"keyboard", "heroDesk"}, ShortDesc: "Gasket-mounted aluminum chassis with wireless tri-mode connectivity.", Specs: []ProductSpec{{Label: "Weight", Value: "1.18 kg"}, {Label: "Mount", Value: "Poron Gasket"}}, Attributes: []ProductAttributeItem{{Name: "Color", Slug: "pa_color", Options: []string{"Charcoal", "Silver"}}}},
+				{ID: "p4", Name: "Weatherproof Tech Sling 6L", Price: "$79.00", RegularPrice: "$98.00", Category: "Accessories", Badge: "Bestseller", Rating: 4.8, RatingCount: 61, InStock: true, StockStatus: "instock", SKU: "VM-SL-079", Gallery: []string{"sling", "commerceHero"}, ShortDesc: "Padded tablet & charger organizer with magnetic Fidlock buckle.", Specs: []ProductSpec{{Label: "Capacity", Value: "6L"}, {Label: "Weight", Value: "0.39 kg"}}},
+				{ID: "p7", Name: "Thunderbolt 4 12-in-1 Studio Dock", Price: "$189.00", RegularPrice: "$229.00", Category: "Workstations", Badge: "96W PD", Rating: 4.9, RatingCount: 53, InStock: true, StockStatus: "instock", StockQuantity: 15, SKU: "VM-DK-189", Gallery: []string{"heroDesk", "keyboard"}, ShortDesc: "Dual 4K 60Hz display output, 2.5GbE Ethernet & UHS-II SD reader.", Specs: []ProductSpec{{Label: "Power Delivery", Value: "96W Host Charging"}, {Label: "Ports", Value: "12 High-Speed Ports"}}},
+				{ID: "p8", Name: "UltraSharp 27\" 4K USB-C Monitor", Price: "$449.00", RegularPrice: "$529.00", Category: "Workstations", Badge: "Save $80", Rating: 4.9, RatingCount: 67, InStock: true, StockStatus: "instock", StockQuantity: 5, SKU: "VM-MN-449", Gallery: []string{"commerceHero", "heroDesk"}, ShortDesc: "Factory-calibrated 99% DCI-P3 IPS panel with single-cable power.", Specs: []ProductSpec{{Label: "Resolution", Value: "3840 × 2160 (4K)"}, {Label: "Color", Value: "99% DCI-P3"}}},
+				{ID: "e7", Name: "Compact 140W GaN USB-C Charger", Price: "$69.00", RegularPrice: "$89.00", Category: "Accessories", Badge: "Fast Charge", Rating: 4.8, RatingCount: 92, InStock: true, StockStatus: "instock", StockQuantity: 24, SKU: "VM-GN-069", Gallery: []string{"heroDesk", "sling"}, ShortDesc: "3-port PD 3.1 desktop brick powering laptops, tablets & earbuds simultaneously.", Specs: []ProductSpec{{Label: "Output", Value: "140W Max (3 Ports)"}, {Label: "Weight", Value: "0.24 kg"}}},
+				{ID: "e8", Name: "Studio Monitor Compact Speaker Pair", Price: "$219.00", RegularPrice: "$259.00", Category: "Audio", Badge: "Top Rated", Rating: 4.9, RatingCount: 41, InStock: true, StockStatus: "instock", StockQuantity: 8, SKU: "VM-SP-219", Gallery: []string{"headphones", "heroDesk"}, ShortDesc: "Near-field woven-kevlar desktop monitors with optical & Bluetooth input.", Specs: []ProductSpec{{Label: "Power", Value: "60W Class-D RMS"}, {Label: "Inputs", Value: "USB-C, Optical, BT 5.3"}}},
 			},
 			Posts: []PostItem{
 				{ID: "elp1", Title: "2026 ANC Headphones Lab Test: Comfort, Mic & Battery", Excerpt: "Side-by-side acoustic measurements across our top 5 wireless studio models.", Category: "Audio", Date: "2026-12-16", Author: "VoltMart Lab", ReadTime: "4 min read"},
@@ -209,10 +224,10 @@ func samplePreviewExtra(starterKit string) (PreviewData, bool) {
 				{ID: "hvac", Name: "AC & HVAC", Count: 15, Icon: "home"},
 			},
 			Products: []ProductItem{
-				{ID: "ls1", Name: "3-Hr Deep Home Cleaning", Price: "$89.00", RegularPrice: "$115.00", Category: "Cleaning", Badge: "Most Booked", Rating: 4.9, InStock: true, ShortDesc: "2-person vetted crew, eco supplies & kitchen/bath detail checklist."},
-				{ID: "ls2", Name: "Licensed Electrician Visit", Price: "$75.00", Category: "Electrical", Badge: "Same Day", Rating: 4.9, InStock: true, ShortDesc: "Smart switches, ceiling fans, outlet diagnostics & safety test."},
-				{ID: "ls3", Name: "21-Point AC & HVAC Tune-Up", Price: "$95.00", RegularPrice: "$120.00", Category: "AC & HVAC", Badge: "Seasonal", Rating: 4.8, InStock: true, ShortDesc: "Coil flush, refrigerant pressure check & new pleated filter."},
-				{ID: "ls4", Name: "Emergency Leak & Drain Fix", Price: "$85.00", Category: "Plumbing", Badge: "2-Hr Arrival", Rating: 4.9, InStock: true, ShortDesc: "Upfront flat diagnostic with 90-day workmanship guarantee."},
+				{ID: "ls1", Name: "3-Hr Deep Home Cleaning", Price: "$89.00", RegularPrice: "$115.00", Category: "Cleaning", Badge: "Most Booked", Rating: 4.9, InStock: true, Gallery: []string{"serviceCleaning"}, ShortDesc: "2-person vetted crew, eco supplies & kitchen/bath detail checklist."},
+				{ID: "ls2", Name: "Licensed Electrician Visit", Price: "$75.00", Category: "Electrical", Badge: "Same Day", Rating: 4.9, InStock: true, Gallery: []string{"serviceTechnician"}, ShortDesc: "Smart switches, ceiling fans, outlet diagnostics & safety test."},
+				{ID: "ls3", Name: "21-Point AC & HVAC Tune-Up", Price: "$95.00", RegularPrice: "$120.00", Category: "AC & HVAC", Badge: "Seasonal", Rating: 4.8, InStock: true, Gallery: []string{"serviceTechnician"}, ShortDesc: "Coil flush, refrigerant pressure check & new pleated filter."},
+				{ID: "ls4", Name: "Emergency Leak & Drain Fix", Price: "$85.00", Category: "Plumbing", Badge: "2-Hr Arrival", Rating: 4.9, InStock: true, Gallery: []string{"clinic"}, ShortDesc: "Upfront flat diagnostic with 90-day workmanship guarantee."},
 			},
 			Posts: []PostItem{
 				{ID: "lsp1", Title: "Seasonal Home Checklist: 5 Quick Preventive Fixes", Excerpt: "Save on utility bills with filter swaps, caulk seals, and smart thermostat calibration.", Category: "AC & HVAC", Date: "2026-12-15", Author: "HandyHub Pros", ReadTime: "3 min read"},

@@ -19,8 +19,8 @@ func TestAllTenStarterKitsValid(t *testing.T) {
 		t.Fatalf("expected 20 starter kits, got %d", len(kits))
 	}
 	presets := BuiltInSectionPresets()
-	if len(presets) != 15 {
-		t.Fatalf("expected 15 section presets, got %d", len(presets))
+	if len(presets) != 18 {
+		t.Fatalf("expected 18 section presets, got %d", len(presets))
 	}
 	tmp := t.TempDir()
 	mgr := NewManager(filepath.Join(tmp, "apps"), filepath.Join(tmp, "exports"))
@@ -78,6 +78,26 @@ func TestBlocksSnapshotsAILockAndSelectiveExpoSDK58Export(t *testing.T) {
 	snap, err := mgr.CreateSnapshot("mint-shop", "Before lock test", false)
 	if err != nil {
 		t.Fatalf("CreateSnapshot: %v", err)
+	}
+	if snap.ScreenCount < 1 || snap.BlockCount < 1 {
+		t.Fatalf("expected snapshot metadata screen_count and block_count > 0, got %d pages / %d blocks", snap.ScreenCount, snap.BlockCount)
+	}
+	listedSnaps, err := mgr.ListSnapshots("mint-shop")
+	if err != nil || len(listedSnaps) == 0 {
+		t.Fatalf("ListSnapshots: %v (len=%d)", err, len(listedSnaps))
+	}
+	var foundListed *SnapshotMeta
+	for i := range listedSnaps {
+		if listedSnaps[i].ID == snap.ID {
+			foundListed = &listedSnaps[i]
+			break
+		}
+	}
+	if foundListed == nil {
+		t.Fatalf("created snapshot %s not found in ListSnapshots", snap.ID)
+	}
+	if foundListed.ScreenCount != snap.ScreenCount || foundListed.BlockCount != snap.BlockCount {
+		t.Fatalf("listed snapshot metadata mismatch: got %d/%d, want %d/%d", foundListed.ScreenCount, foundListed.BlockCount, snap.ScreenCount, snap.BlockCount)
 	}
 
 	// Lock screen and verify AI agent is blocked with PROTECTED_SCREEN_BLOCKED
@@ -840,7 +860,12 @@ func TestExportBlocksAllHighConfidenceSecretsAndAllowsPromoCodes(t *testing.T) {
 			p.Screens[0].Blocks[0].Props = map[string]any{}
 		}
 		p.Screens[0].Blocks[0].Props["subtitle"] = "leaked " + tc.token
-		if err := mgr.Save(p); err != nil {
+		// ValidateProject / Save must block high-confidence secrets immediately.
+		if saveErr := mgr.Save(p); saveErr == nil || ipc.AsAPIError(saveErr).Code != ipc.CodeSecretRejected {
+			t.Fatalf("expected Save to reject %s key with CodeSecretRejected, got %v", tc.name, saveErr)
+		}
+		// Defense-in-depth: even if tainted JSON already exists on disk, ExportExpoProject must also block it.
+		if err := writeJSONAtomic(filepath.Join(mgr.screensDir(slug), p.Screens[0].ID+".blocks.json"), p.Screens[0]); err != nil {
 			t.Fatal(err)
 		}
 		_, expErr := mgr.ExportExpoProject(ipc.ExportExpoParams{
@@ -869,6 +894,15 @@ func TestDangerousURLRejectionAcrossProjectFields(t *testing.T) {
 	// 1. legal.privacy.public_url = "javascript:alert(1)" rejected in ValidateProject and UpdateSystemScreens.
 	badLegal := proj
 	sys := NormalizeSystemScreensConfig(proj.SystemScreens, proj)
+	if sys.Auth.ResetHeadline == "" || sys.Auth.ResetSubtitle == "" || sys.Auth.ResetButton == "" {
+		t.Fatalf("expected non-empty Auth Reset defaults, got %+v", sys.Auth)
+	}
+	if !strings.Contains(strings.ToLower(sys.EmptyStates.Wishlist.Message), "heart") {
+		t.Fatalf("expected wishlist empty copy to mention heart icon, got %q", sys.EmptyStates.Wishlist.Message)
+	}
+	if strings.Contains(strings.ToLower(sys.OfflineNotFound.NotFoundMessage), "screen") {
+		t.Fatalf("expected 404 copy to use 'page' instead of 'screen', got %q", sys.OfflineNotFound.NotFoundMessage)
+	}
 	sys.Legal.Privacy.PublicURL = "javascript:alert(1)"
 	badLegal.SystemScreens = &sys
 	if err := ValidateProject(&badLegal); err == nil {

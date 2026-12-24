@@ -33,7 +33,8 @@ Include reproduction steps, affected version (`slpress2app version`), Windows ve
 - SleekLocal Press2App **never** embeds WooCommerce REST Admin API consumer keys (`ck_...`) or secrets (`cs_...`) inside exported mobile applications or project configurations.
 - Both the DPAPI vault and the Expo exporter actively reject any WooCommerce `ck_`/`cs_` credential patterns.
 - Public catalog browsing uses `/wp-json/wp/v2/` and the WooCommerce Store API (`/wp-json/wc/store/v1/`).
-- Authenticated mobile actions (customer login, cart/checkout handoff, SKU lookup, and App-Only Mode) route through the companion **MIT-licensed WordPress Bridge plugin (`sleeklocal-press2app-bridge.zip`)**, which issues short-lived HS256 JWT access tokens, rotating refresh tokens, and 60-second single-use checkout handoff tokens.
+- Authenticated mobile actions (customer login, cart/checkout handoff, SKU lookup, verified product reviews, and App-Only Mode) route through the companion **MIT-licensed WordPress Bridge plugin (`sleeklocal-press2app-bridge.zip`)**, which issues short-lived HS256 JWT access tokens, rotating refresh tokens (with AES-256-GCM/libsodium encrypted per-user refresh grace storage and zero plaintext tokens in `wp_options`), and 60-second single-use checkout handoff tokens.
+- Checkout thank-you bridges validate WooCommerce `order_key` and customer ownership before emitting completion events, product review verification (`wc_customer_bought_product`) runs strictly for authenticated users (preventing forged verified-buyer flags or purchase-history probing by guests), and public cacheable catalog routes check `post_password` statelessly without depending on cookies.
 
 ### 2. Encrypted Local BYOK AI Key Vault (Windows DPAPI)
 - Built-in AI Helper API keys (Gemini, OpenAI, Anthropic) are optional. Visual app design, offline preview, and Expo SDK 58 export work 100% without any API key.
@@ -44,11 +45,11 @@ Include reproduction steps, affected version (`slpress2app version`), Windows ve
 ### 3. Protected Workspace ACLs & Named Pipe IPC
 - `slpress2app init` and `slpress2appd` enforce a user-only protected Windows DACL on `<SLPRESS2APP_HOME>` (`D:P(A;OICI;FA;;;<userSID>)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`), stripping inherited broad permissions on non-system NTFS drives.
 - The daemon Named Pipe is scoped per Windows user SID (`\\.\pipe\sleeklocal-press2app-daemon-<sid-hash>`) and uses `PIPE_REJECT_REMOTE_CLIENTS`, `FILE_FLAG_FIRST_PIPE_INSTANCE`, and a user-only DACL, accepting only a fixed allowlist of typed RPC operations (never arbitrary shell execution).
-- Export paths reject drive roots, UNC paths (`\\server\share`), device paths (`\\?\`, `\\.\`), and Windows system directories (`C:\Windows`, `C:\Program Files`, `C:\ProgramData`).
+- Export paths, media imports, keystore paths, and `google-services.json` inputs reject drive roots, UNC paths (`\\server\share`), Windows device paths (`\\?\`, `\\.\`), symlinks, control characters, and Windows system directories (`C:\Windows`, `C:\Program Files`, `C:\ProgramData`). `google-services.json` is strictly validated for `.json` extension, size cap, Firebase structure, and zero embedded secrets before export.
 
 ### 4. AI Lock & Pre-Edit Snapshots (Honest Threat Model)
 - Every AI-initiated edit (via Built-In AI Helper or MCP) creates an automatic restorable snapshot first.
-- Marking an app or screen **AI Locked** blocks mutating MCP/AI operations and non-Studio app/snapshot deletions (`PROTECTED_APP_BLOCKED` / `PROTECTED_SCREEN_BLOCKED`).
+- Marking an app, screen, or block **AI Locked** blocks mutating MCP/AI operations (validated sequentially across multi-op batches and insertion positions) and non-Studio app/snapshot deletions (`PROTECTED_APP_BLOCKED` / `PROTECTED_SCREEN_BLOCKED`).
 - MCP agents cannot disable AI Lock (`app_lock(locked=false)` is refused over MCP; CLI unlock/delete requires an interactive console TTY and explicit typed `<slug>` confirmation, or unlocking directly in the Studio UI).
 - **Honest limitation:** Because local CLI tools and external AI coding editors run under your Windows user account, AI Lock is a guardrail against accidental or automated edits, not an OS sandbox against a malicious process running as the same user. Keep regular snapshots and Git commits of exported code.
 

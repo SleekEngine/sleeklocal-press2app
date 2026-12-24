@@ -325,7 +325,11 @@ func (m *Manager) SaveFromStudio(proj AppProject, fromAgent bool) (AppProject, e
 	if err := ValidateProject(&proj); err != nil {
 		return AppProject{}, err
 	}
-	if _, err := os.Stat(filepath.Join(m.appRoot(proj.Slug), "app.json")); err == nil {
+	_, statErr := os.Stat(filepath.Join(m.appRoot(proj.Slug), "app.json"))
+	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		return AppProject{}, statErr
+	}
+	if statErr == nil {
 		onDisk, loadErr := m.loadUnlocked(proj.Slug)
 		if loadErr != nil {
 			return AppProject{}, loadErr
@@ -755,17 +759,26 @@ func (m *Manager) AddBlock(p ipc.BlockAddParams) (AppProject, Block, error) {
 	if err := validateBlockActionAndProps(blk, p.ScreenID); err != nil {
 		return AppProject{}, Block{}, err
 	}
+	blocks := proj.Screens[idx].Blocks
+	var nextBlocks []Block
+	if p.Position != nil && *p.Position >= 0 && *p.Position < len(blocks) {
+		pos := *p.Position
+		nextBlocks = make([]Block, 0, len(blocks)+1)
+		nextBlocks = append(nextBlocks, blocks[:pos]...)
+		nextBlocks = append(nextBlocks, blk)
+		nextBlocks = append(nextBlocks, blocks[pos:]...)
+		if p.FromAgent {
+			if err := CheckReorderRespectsBlockLocks(blocks, nextBlocks, p.ScreenID, true); err != nil {
+				return AppProject{}, Block{}, err
+			}
+		}
+	} else {
+		nextBlocks = append(append([]Block(nil), blocks...), blk)
+	}
 	if p.FromAgent {
 		_, _ = m.createSnapshotUnlocked(proj.Slug, "Auto before AI add block", true)
 	}
-	blocks := proj.Screens[idx].Blocks
-	if p.Position != nil && *p.Position >= 0 && *p.Position < len(blocks) {
-		pos := *p.Position
-		blocks = append(blocks[:pos], append([]Block{blk}, blocks[pos:]...)...)
-	} else {
-		blocks = append(blocks, blk)
-	}
-	proj.Screens[idx].Blocks = blocks
+	proj.Screens[idx].Blocks = nextBlocks
 	if err := m.saveUnlocked(proj); err != nil {
 		return AppProject{}, Block{}, err
 	}

@@ -639,20 +639,33 @@ add_action( 'woocommerce_store_api_checkout_order_processed', 'sleek_p2a_stamp_s
 
 /**
  * Emit SleekBridge / ReactNativeWebView postMessage on order completion (once per page load).
+ * Verifies WooCommerce order_key and customer ownership before emitting order_key into HTML.
  */
 function sleek_p2a_woocommerce_thankyou_bridge( $order_id ) {
-	if ( ! sleek_p2a_woo_active() || ! $order_id ) {
+	if ( ! sleek_p2a_woo_active() || ! $order_id || ! function_exists( 'wc_get_order' ) ) {
 		return;
 	}
-	$order = wc_get_order( $order_id );
-	if ( ! $order ) {
+	$order = wc_get_order( absint( $order_id ) );
+	if ( ! $order || ! is_a( $order, 'WC_Order' ) ) {
 		return;
 	}
-	$payload = array(
+	$raw_key      = isset( $_GET['key'] ) ? wp_unslash( $_GET['key'] ) : '';
+	$provided_key = is_scalar( $raw_key )
+		? ( function_exists( 'wc_clean' ) ? (string) wc_clean( (string) $raw_key ) : sanitize_text_field( (string) $raw_key ) )
+		: '';
+	if ( '' === $provided_key || ! method_exists( $order, 'key_is_valid' ) || ! $order->key_is_valid( $provided_key ) ) {
+		return;
+	}
+	$customer_id = (int) $order->get_customer_id();
+	if ( $customer_id > 0 && $customer_id !== (int) get_current_user_id() && ! current_user_can( 'view_order', $order->get_id() ) ) {
+		return;
+	}
+	$checkout_url = function_exists( 'wc_get_checkout_url' ) ? wc_get_checkout_url() : home_url( '/checkout/' );
+	$payload      = array(
 		'event'              => 'order_complete',
 		'order_id'           => (int) $order->get_id(),
 		'order_key'          => (string) $order->get_order_key(),
-		'order_received_url' => function_exists( 'wc_get_endpoint_url' ) ? wc_get_endpoint_url( 'order-received', $order->get_id(), wc_get_checkout_url() ) : '',
+		'order_received_url' => function_exists( 'wc_get_endpoint_url' ) ? wc_get_endpoint_url( 'order-received', $order->get_id(), $checkout_url ) : '',
 		'utm_source'         => 'Mobile App',
 	);
 	echo '<script>(function(){if(window.__sleekOrderCompleteSent)return;window.__sleekOrderCompleteSent=true;var d=' . wp_json_encode( $payload, JSON_HEX_TAG | JSON_HEX_AMP ) . ';if(window.SleekBridge&&typeof window.SleekBridge.postMessage==="function"){window.SleekBridge.postMessage(JSON.stringify(d));}else if(window.ReactNativeWebView&&typeof window.ReactNativeWebView.postMessage==="function"){window.ReactNativeWebView.postMessage(JSON.stringify(d));}})();</script>';
@@ -663,12 +676,28 @@ add_action( 'woocommerce_thankyou', 'sleek_p2a_woocommerce_thankyou_bridge', 20,
  * Fallback order-complete bridge in wp_footer for Block Checkout order-received templates.
  */
 function sleek_p2a_footer_order_received_bridge() {
-	if ( ! sleek_p2a_is_active_app_checkout_shell() || ! function_exists( 'is_order_received_page' ) || ! is_order_received_page() ) {
+	if ( ! sleek_p2a_is_active_app_checkout_shell() || ! function_exists( 'is_order_received_page' ) || ! is_order_received_page() || ! function_exists( 'wc_get_order' ) ) {
 		return;
 	}
 	$order_id = absint( get_query_var( 'order-received' ) );
-	if ( $order_id > 0 ) {
-		sleek_p2a_woocommerce_thankyou_bridge( $order_id );
+	if ( $order_id <= 0 ) {
+		return;
 	}
+	$order = wc_get_order( $order_id );
+	if ( ! $order || ! is_a( $order, 'WC_Order' ) ) {
+		return;
+	}
+	$raw_key      = isset( $_GET['key'] ) ? wp_unslash( $_GET['key'] ) : '';
+	$provided_key = is_scalar( $raw_key )
+		? ( function_exists( 'wc_clean' ) ? (string) wc_clean( (string) $raw_key ) : sanitize_text_field( (string) $raw_key ) )
+		: '';
+	if ( '' === $provided_key || ! method_exists( $order, 'key_is_valid' ) || ! $order->key_is_valid( $provided_key ) ) {
+		return;
+	}
+	$customer_id = (int) $order->get_customer_id();
+	if ( $customer_id > 0 && $customer_id !== (int) get_current_user_id() && ! current_user_can( 'view_order', $order->get_id() ) ) {
+		return;
+	}
+	sleek_p2a_woocommerce_thankyou_bridge( $order_id );
 }
 add_action( 'wp_footer', 'sleek_p2a_footer_order_received_bridge', 99 );

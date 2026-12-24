@@ -49,7 +49,13 @@ export const BLOCK_TYPE_NAMES: Record<string, string> = {
   schedule_timeline: 'Schedule Timeline',
   legal_links: 'Legal & Privacy',
   quick_action_grid: 'Quick Action Grid',
-  listing_cards: 'Listing Cards'
+  listing_cards: 'Listing Cards',
+  category_grid: 'Category Grid',
+  image_gallery: 'Image Gallery & Lightbox',
+  menu_list: 'Menu & Service List',
+  newsletter_card: 'Newsletter Sign-Up',
+  order_status_card: 'Active Order Tracker',
+  before_after: 'Before & After Slider'
 };
 
 export interface PhoneCanvasProps {
@@ -82,6 +88,7 @@ export interface PhoneCanvasProps {
   onDeleteCustomDevice: (deviceId: string) => void;
   onOpenQRModal: () => void;
   onCaptureScreenshot: () => void;
+  onGoConnect?: () => void;
   onMoveBlock: (blockId: string, delta: -1 | 1) => void;
   onDuplicateBlock: (blockId: string) => void;
   onDeleteBlock: (blockId: string) => void;
@@ -119,6 +126,7 @@ export interface PhoneBlockRenderContext {
   headingTracking: string;
   cart: Record<string, number>;
   setCart: React.Dispatch<React.SetStateAction<Record<string, number>>>;
+  recentlyAdded: Record<string, boolean>;
   cartTouched: boolean;
   setCartTouched: React.Dispatch<React.SetStateAction<boolean>>;
   cartCoupon: string;
@@ -151,7 +159,7 @@ export interface PhoneBlockRenderContext {
   setActiveStoryIdx: React.Dispatch<React.SetStateAction<number | null>>;
   tabbedFeedTab: Record<string, string>;
   setTabbedFeedTab: React.Dispatch<React.SetStateAction<Record<string, string>>>;
-  addToCart: (productId: string, name: string) => void;
+  addToCart: (productId: string, name: string, quantity?: number) => void;
   triggerAction: (block: Block) => void;
   onOpenDrawer?: () => void;
   onSelectScreen: (screenId: string) => void;

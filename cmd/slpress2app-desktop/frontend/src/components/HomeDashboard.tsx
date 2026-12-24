@@ -31,11 +31,18 @@ import { desktopAPI } from '../api/bridge';
 import { computeMonogram } from '../utils/projectNaming';
 import { StarterMiniPreview } from './StudioArt';
 import type { StarterCategoryFilter } from './home/HomeKitsTab';
-import { HomeAIAssistantsTab } from './home/HomeAIAssistantsTab';
-import { HomeStorageTab } from './home/HomeStorageTab';
-import { OnboardingWizardModal, type OnboardingWizardResult } from './home/OnboardingWizardModal';
+import type { OnboardingWizardResult } from './home/OnboardingWizardModal';
+const OnboardingWizardModal = React.lazy(() =>
+  import('./home/OnboardingWizardModal').then((m) => ({ default: m.OnboardingWizardModal }))
+);
 const HomeKitsTab = React.lazy(() =>
   import('./home/HomeKitsTab').then((m) => ({ default: m.HomeKitsTab }))
+);
+const HomeAIAssistantsTab = React.lazy(() =>
+  import('./home/HomeAIAssistantsTab').then((m) => ({ default: m.HomeAIAssistantsTab }))
+);
+const HomeStorageTab = React.lazy(() =>
+  import('./home/HomeStorageTab').then((m) => ({ default: m.HomeStorageTab }))
 );
 const SaveKitModal = React.lazy(() =>
   import('./SaveKitModal').then((m) => ({ default: m.SaveKitModal }))
@@ -109,7 +116,7 @@ function validateWordPressSiteUrl(rawInput: string): { normalized?: string; erro
     return { error: 'Website URLs cannot contain spaces. Use a valid http:// or https:// address.' };
   }
   if (/(?:ck|cs)_[a-f0-9]{16,}/i.test(s)) {
-    return { error: 'Do not paste WooCommerce admin API keys. Enter only your website URL.' };
+    return { error: 'Do not paste WooCommerce admin secret keys. Enter only your website address.' };
   }
 
   let candidate = s;
@@ -474,7 +481,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         style={anyLocalPressRunning ? undefined : { background: '#94a3b8', boxShadow: 'none' }}
                         title={anyLocalPressRunning ? 'Running local sites available' : 'Local Press sites detected (currently stopped)'}
                       />
-                      <span>Local Press Sites ({localPress.sites.length})</span>
+                      <span>Local WordPress Sites ({localPress.sites.length})</span>
                       <ChevronDown size={12} />
                     </button>
                     {pressMenuOpen && (
@@ -510,7 +517,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                                 <span style={{ fontSize: 9.5, color: 'var(--text-soft)' }}>Stopped</span>
                               )}
                               {site.has_woocommerce && (
-                                <span style={{ fontSize: 10, color: 'var(--accent-text)', fontWeight: 600 }}>Woo</span>
+                                <span style={{ fontSize: 10, color: 'var(--accent-text)', fontWeight: 600 }}>WooCommerce</span>
                               )}
                             </span>
                           </button>
@@ -578,7 +585,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     <div className="starter-meta">
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                         <span style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--text)' }}>{kit.name}</span>
-                        <span style={{ fontSize: 11, color: 'var(--text-soft)' }}>{kit.screens} screens</span>
+                        <span style={{ fontSize: 11, color: 'var(--text-soft)' }}>
+                          {kit.screens} {kit.screens === 1 ? 'page' : 'pages'}
+                        </span>
                       </div>
                       <div
                         style={{
@@ -707,13 +716,15 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                                 <span className={`status-dot ${isLive ? '': 'muted'}`} style={{ flexShrink: 0 }} />
                                 <span>
                                   {app.source_mode === 'press_local'
-                                    ? 'Local Press'
+                                    ? 'Local WordPress'
                                     : app.source_mode === 'wp_live'
                                       ? 'Live WordPress'
                                       : 'Sample'}
                                 </span>
                                 <span>·</span>
-                                <span>{app.screens} screens</span>
+                                <span>
+                                  {app.screens} {app.screens === 1 ? 'page' : 'pages'}
+                                </span>
                               </div>
                             </div>
                           </div>
@@ -805,15 +816,20 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </Suspense>
         )}
 
-        {activeTab === 'mcp' && <HomeAIAssistantsTab notify={notify} />}
+        {activeTab === 'mcp' && (
+          <Suspense fallback={null}>
+            <HomeAIAssistantsTab notify={notify} />
+          </Suspense>
+        )}
 
         {activeTab === 'storage' && (
-          <HomeStorageTab
-            appInfo={appInfo}
-            daemon={daemon}
-            liveRam={liveRam}
-            secrets={secrets}
-            updateInfo={updateInfo}
+          <Suspense fallback={null}>
+            <HomeStorageTab
+              appInfo={appInfo}
+              daemon={daemon}
+              liveRam={liveRam}
+              secrets={secrets}
+              updateInfo={updateInfo}
             updateChannel={updateChannel}
             checkingUpdate={checkingUpdate}
             onOpenUpdates={onOpenUpdates}
@@ -822,6 +838,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             onRefreshSecrets={onRefreshSecrets}
             notify={notify}
           />
+          </Suspense>
         )}
       </div>
 
@@ -881,11 +898,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   <span>This app is protected from AI edits</span>
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                  Type the app ID <code className="mono" style={{ color: 'var(--text)' }}>{deleteTarget.slug}</code> below to confirm deletion.
+                  Type the project ID <code className="mono" style={{ color: 'var(--text)' }}>{deleteTarget.slug}</code> below to confirm deletion.
                 </div>
                 <input
                   className="input"
-                  aria-label="Confirm app ID to delete"
+                  aria-label="Confirm project ID to delete"
                   placeholder={deleteTarget.slug}
                   value={deleteConfirmSlug}
                   onChange={(e) => setDeleteConfirmSlug(e.target.value)}
@@ -936,14 +953,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </Suspense>
       )}
       {onboardingOpen && onCompleteOnboarding && onSkipOnboarding && (
-        <OnboardingWizardModal
-          open={onboardingOpen}
-          starters={starters}
-          customTemplates={customTemplates}
-          localPress={localPress}
-          onComplete={onCompleteOnboarding}
-          onSkip={onSkipOnboarding}
-        />
+        <Suspense fallback={null}>
+          <OnboardingWizardModal
+            open={onboardingOpen}
+            starters={starters}
+            customTemplates={customTemplates}
+            localPress={localPress}
+            onComplete={onCompleteOnboarding}
+            onSkip={onSkipOnboarding}
+          />
+        </Suspense>
       )}
     </main>
 );

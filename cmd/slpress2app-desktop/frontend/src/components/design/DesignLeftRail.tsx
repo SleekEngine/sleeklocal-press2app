@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   Calendar,
   ChevronDown,
@@ -41,6 +42,7 @@ import type {
   AppProject,
   Block,
   BlockCatalogItem,
+  PreviewData,
   ProjectMediaItem,
   Screen,
   SectionPresetMeta,
@@ -51,6 +53,7 @@ import { countEnabledLegalPolicies } from '../../utils/systemScreens';
 import { BLOCK_TYPE_NAMES } from '../phone/phoneTypes';
 import { NavGlyph } from './NavIconPicker';
 import { INNER_PAGE_TEMPLATES, instantiateInnerPageTemplate, type InnerPageTemplate } from '../../data/pageTemplates';
+import type { DesignLeftSection } from './DesignRightInspector';
 
 const DesignLeftSecondaryTabs = React.lazy(() =>
   import('./DesignLeftSecondaryTabs').then((m) => ({ default: m.DesignLeftSecondaryTabs }))
@@ -103,7 +106,7 @@ export interface DesignLeftRailProps {
   tabScreens: Screen[];
   detailScreens: Screen[];
   primaryHex: string;
-  leftSection: 'screens' | 'blocks' | 'tabs' | 'backups';
+  leftSection: DesignLeftSection;
   initialAddTab?: 'blocks' | 'presets';
   selectedBlockId: string | null;
   activeSystemScreen?: SystemScreenId | null;
@@ -113,6 +116,12 @@ export interface DesignLeftRailProps {
   blockCatalog: BlockCatalogItem[];
   sectionPresets: SectionPresetMeta[];
   snapshots: SnapshotMeta[];
+  previewData?: PreviewData;
+  previewLoading?: boolean;
+  demoMode?: boolean;
+  onToggleDemoMode?: (demo: boolean) => void;
+  onRefreshLiveData?: () => Promise<void>;
+  onSyncPhoneDark?: (wantDark: boolean) => void;
   onSelectScreen: (id: string) => void;
   onSelectBlock: (id: string | null) => void;
   phoneDark: boolean;
@@ -129,7 +138,7 @@ export interface DesignLeftRailProps {
   onMovePage?: (screenId: string, delta: -1 | 1) => void;
   onDeletePage?: (screenId: string) => void;
   onToggleScreenLock: () => void;
-  onSetLeftSection: (sec: 'screens' | 'blocks' | 'tabs' | 'backups') => void;
+  onSetLeftSection: (sec: DesignLeftSection) => void;
   onSetRightTab: (tab: 'design' | 'ai') => void;
   onCreateSnapshot: (label: string) => Promise<void>;
   onRestoreSnapshot: (id: string) => Promise<void>;
@@ -158,6 +167,12 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
   blockCatalog,
   sectionPresets,
   snapshots,
+  previewData,
+  previewLoading = false,
+  demoMode = true,
+  onToggleDemoMode,
+  onRefreshLiveData,
+  onSyncPhoneDark,
   onSelectScreen,
   onSelectBlock,
   phoneDark,
@@ -342,8 +357,10 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
           ? [...project.bottom_tabs, { screen_id: id, label: title, icon: 'layers' }]
           : project.bottom_tabs
     };
-    onUpdateProject(updated, `Added screen ${title}`);
+    onUpdateProject(updated, `Added page ${title}`);
+    onSelectSystemScreen?.(null);
     onSelectScreen(id);
+    onSelectBlock(null);
     setNewScreenTitle('');
     setAddingScreen(false);
   };
@@ -725,7 +742,7 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
                   icon: React.ReactNode;
                   badge?: string;
                 }> = [
-                  { id: 'splash', label: 'App Loading (Splash)', icon: <Sparkles size={12} /> },
+                  { id: 'splash', label: 'App Loading Screen', icon: <Sparkles size={12} /> },
                   {
                     id: 'welcome',
                     label: 'Welcome Slides',
@@ -733,8 +750,8 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
                     badge: welcomeOn ? 'On' : 'Off'
                   },
                   { id: 'auth', label: 'Login & Sign-Up', icon: <LogIn size={12} /> },
-                  { id: 'empty', label: 'Empty States', icon: <Package size={12} /> },
-                  { id: 'offline', label: 'Offline & 404', icon: <WifiOff size={12} /> },
+                  { id: 'empty', label: 'Empty Page Messages', icon: <Package size={12} /> },
+                  { id: 'offline', label: 'Offline & Missing Page', icon: <WifiOff size={12} /> },
                   {
                     id: 'legal',
                     label: 'Legal & Policies',
@@ -751,7 +768,7 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
                       aria-expanded={sysScreensOpen}
                       onClick={() => setSysScreensOpen((v) => !v)}
                     >
-                      <span>System Screens ({sysEntries.length})</span>
+                      <span>Built-in App Screens ({sysEntries.length})</span>
                       {sysScreensOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                     </button>
                     {sysScreensOpen && (
@@ -787,7 +804,35 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
 
             <div style={{ height: 1, background: 'var(--glass-border)' }} />
 
-            {/* Clean Sections / Layers List on Current Page */}
+            {/* Clean Sections / Layers List on Current Page (hidden while editing a Built-in Screen to prevent context leaks) */}
+            {activeSystemScreen ? (
+              <div
+                className="glass-card"
+                style={{
+                  padding: 11,
+                  borderRadius: 11,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 7
+                }}
+              >
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text)' }}>
+                  Editing Built-in Screen
+                </div>
+                <div style={{ fontSize: 10.5, color: 'var(--text-soft)', lineHeight: 1.4 }}>
+                  Use the Right Inspector to customize this built-in screen, or return to your page sections.
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  style={{ width: '100%', height: 27, fontSize: 11 }}
+                  onClick={() => onSelectSystemScreen?.(null)}
+                >
+                  <ArrowLeft size={11} />
+                  <span>Back to {screen.title}</span>
+                </button>
+              </div>
+            ) : (
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 7 }}>
               <div className="rail-header">
                 <span>Sections · {screen.title}</span>
@@ -827,6 +872,7 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
                     <span
                       style={{
                         flex: 1,
+                        minWidth: 0,
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
@@ -904,12 +950,16 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
               <button
                 className="btn btn-soft btn-sm"
                 style={{ width: '100%', marginTop: 4 }}
-                onClick={() => setLeftSection('blocks')}
+                onClick={() => {
+                  onSelectSystemScreen?.(null);
+                  setLeftSection('blocks');
+                }}
               >
                 <Plus size={12} />
                 <span>Add Section</span>
               </button>
             </div>
+            )}
           </>
         )}
 
@@ -925,6 +975,12 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
               sectionPresets={sectionPresets}
               snapshots={snapshots}
               initialCombosOpen={initialAddTab === 'presets'}
+              previewData={previewData}
+              previewLoading={previewLoading}
+              demoMode={demoMode}
+              onToggleDemoMode={onToggleDemoMode}
+              onRefreshLiveData={onRefreshLiveData}
+              onSyncPhoneDark={onSyncPhoneDark}
               onUpdateProject={onUpdateProject}
               onAddBlockFromCatalog={addBlockFromCatalog}
               onAddSectionPreset={addSectionPreset}
@@ -937,6 +993,7 @@ export const DesignLeftRail: React.FC<DesignLeftRailProps> = ({
               onRefreshProjectMedia={onRefreshProjectMedia}
               onGoConnect={onGoConnect}
               customIconDataUrl={customIconDataUrl}
+              notify={notify}
             />
           </Suspense>
         )}

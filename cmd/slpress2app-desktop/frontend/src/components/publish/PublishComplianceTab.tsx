@@ -78,13 +78,30 @@ function toPrivacyPath(raw?: string): string {
     .replace(/^\/(Users|home)\/[^/]+\//i, '~/');
 }
 
-function isPendingExportCheck(chk: ComplianceCheckItem): boolean {
-  return (
-    chk.status === 'warn' &&
+const EXPORT_VERIFIED_CHECK_IDS = new Set([
+  'apple_5_1_1_delete_account',
+  'apple_privacy_manifest',
+  'apple_ios_sdk_floor',
+  'play_target_sdk_36',
+  'play_16kb_page_size',
+  'play_edge_to_edge_large_screens',
+  'play_data_safety_csv',
+  'offline_resilience',
+  'gdpr_consent_gate',
+  'zero_embedded_secrets',
+  'eaa_wcag_accessibility'
+]);
+
+function isPendingExportCheck(chk: ComplianceCheckItem, hasExported: boolean): boolean {
+  if (chk.status !== 'warn') return false;
+  if (
     /export app first|export & verify now|not verified yet|will be created when you export|will be verified automatically when you export/i.test(
       chk.detail
     )
-  );
+  ) {
+    return true;
+  }
+  return !hasExported && EXPORT_VERIFIED_CHECK_IDS.has(chk.id);
 }
 
 function splitCheckLabel(raw: string): { title: string; policyRef: string } {
@@ -163,8 +180,8 @@ function summarizeCheckPlainEnglish(chk: ComplianceCheckItem): { title: string; 
       summary: 'Built-in offline banner and saved content caching are included automatically when you export or build.'
     },
     native_craft_ai_export: {
-      title: 'Unique App ID (Bundle ID) & Clean App Structure',
-      summary: 'Replace the default com.sleeklocal.* Unique App ID (Bundle ID) with your own domain (e.g. com.yourstore.app) in 1. App Name & Icon before store upload.'
+      title: 'Store App ID & Clean App Structure',
+      summary: 'Replace the default com.sleeklocal.* Store App ID with your own domain (e.g. com.yourstore.app) in 1. App Name & Icon before store upload.'
     },
     legal_privacy_policy: {
       title: 'Privacy Policy Page',
@@ -175,15 +192,15 @@ function summarizeCheckPlainEnglish(chk: ComplianceCheckItem): { title: string; 
       summary: 'Review or sync your Terms of Service and Refund Policy pages so customers can view them inside your app.'
     },
     gdpr_consent_gate: {
-      title: 'EU Cookie Consent (GDPR) & US Opt-Out (CCPA)',
+      title: 'EU Cookie Consent (GDPR) & California Privacy Opt-Out (CCPA)',
       summary: 'Privacy consent settings are included automatically when you export or build your app.'
     },
     ios_att_consistency: {
-      title: 'iPhone Ad Tracking Permission (ATT) & Kids Safety',
-      summary: 'Keep iPhone Ad Tracking Permission (ATT) turned OFF unless your app uses cross-app ad tracking (required OFF for Kids apps).'
+      title: 'iPhone Ad Tracking Popup (ATT) & Kids Safety',
+      summary: 'Keep iPhone Ad Tracking Popup (ATT) turned OFF unless your app uses cross-app ad tracking (required OFF for Kids apps).'
     },
     eaa_wcag_accessibility: {
-      title: 'Accessibility (EAA) Statement',
+      title: 'Accessibility Rules (EU/US)',
       summary: 'Your Accessibility statement and screen-reader support are ready for review.'
     },
     digital_goods_iap_notice: {
@@ -297,6 +314,7 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
   const handleGenerateBridge = onGenerateBridge;
   const handleInstallBridgeLocal = onInstallBridgeLocal;
 
+  const hasExported = Boolean(exportResult?.output_dir || project.publish.last_exported_at);
   const manifest = exportResult?.manifest || compliance?.manifest;
   const allChecks = compliance?.checks || [];
   const appleChecks = allChecks.filter((c) => c.category === 'apple');
@@ -309,23 +327,33 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
 : allChecks.filter((c) => c.category === complianceFilter);
 
   const actionNeededChecks = visibleChecks.filter(
-    (c) => c.status === 'fail' || (c.status === 'warn' && !isPendingExportCheck(c))
+    (c) => c.status === 'fail' || (c.status === 'warn' && !isPendingExportCheck(c, hasExported))
 );
-  const pendingExportChecks = visibleChecks.filter((c) => isPendingExportCheck(c));
+  const pendingExportChecks = visibleChecks.filter((c) => isPendingExportCheck(c, hasExported));
   const passedChecks = visibleChecks.filter((c) => c.status === 'pass');
 
   const totalChecksCount = allChecks.length || 22;
   const passCount = compliance?.pass_count ?? 0;
-  const allActionCount = allChecks.filter((c) => c.status === 'fail' || (c.status === 'warn' && !isPendingExportCheck(c))).length;
-  const allOptionalCount = allChecks.filter((c) => isPendingExportCheck(c)).length;
+  const allActionCount = allChecks.filter((c) => c.status === 'fail' || (c.status === 'warn' && !isPendingExportCheck(c, hasExported))).length;
+  const allOptionalCount = allChecks.filter((c) => isPendingExportCheck(c, hasExported)).length;
   const builtInReadyCount = Math.min(totalChecksCount, passCount);
   const readinessPct = compliance ? Math.min(100, Math.round((builtInReadyCount / Math.max(1, totalChecksCount)) * 100)) : 0;
   const isDeepLinksExpanded =
     deepLinksOpen || teamIdInvalid || teamIdDummy || shaDebugDummy || shaDebugMalformed || shaReleaseDummy || shaReleaseMalformed;
 
+  const deepLinksTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (deepLinksTimerRef.current !== null) window.clearTimeout(deepLinksTimerRef.current);
+    };
+  }, []);
+
   const focusDeepLinksCard = () => {
     setDeepLinksOpen(true);
-    window.setTimeout(() => {
+    if (deepLinksTimerRef.current !== null) window.clearTimeout(deepLinksTimerRef.current);
+    deepLinksTimerRef.current = window.setTimeout(() => {
+      deepLinksTimerRef.current = null;
       deepLinksRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       teamIdInputRef.current?.focus();
     }, 120);
@@ -375,11 +403,12 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
         );
       }
     }
-    if (chk.id === 'apple_1_2_ugc_moderation' && !bridgeActive && !isPendingExportCheck(chk)) {
+    if (chk.id === 'apple_1_2_ugc_moderation' && !bridgeActive && !isPendingExportCheck(chk, hasExported)) {
       return (
         <button type="button" className="btn btn-soft btn-sm" style={{ height: 24, fontSize: 10.5 }} onClick={onGoConnect}>
           <Plug size={10} />
-          <span>Connect Website</span>
+          <span>Go to 1. Connect</span>
+          <ArrowRight size={10} />
         </button>
       );
     }
@@ -485,7 +514,7 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
                       )}
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
-                      You can test an Android <code>.apk</code> anytime in <strong>2. Build &amp; Download</strong>. Complete the remaining items before submitting publicly to Google Play or Apple App Store.
+                      You can test an Android App File (<code>.apk</code>) anytime in <strong>2. Build &amp; Download</strong>. Complete the remaining items before submitting publicly to Google Play or Apple App Store.
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
@@ -573,8 +602,8 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
                         style={{ width: 22, height: 22 }}
                         onClick={() => void runComplianceCheck()}
                         disabled={checkingCompliance}
-                        title="Re-run 22-point compliance audit"
-                        aria-label="Re-run compliance audit"
+                        title="Re-run Store Readiness Check"
+                        aria-label="Re-run Store Readiness Check"
                       >
                         <RefreshCw size={11} />
                       </button>
@@ -642,6 +671,8 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
                             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
                               {chk.status === 'fail' ? (
                                 <XCircle size={13} color="var(--danger)" style={{ flexShrink: 0, marginTop: 2 }} />
+                              ) : !hasExported ? (
+                                <ShieldCheck size={13} color="var(--text-muted)" style={{ flexShrink: 0, marginTop: 2 }} />
                               ) : (
                                 <AlertTriangle size={13} color="var(--warn)" style={{ flexShrink: 0, marginTop: 2 }} />
                               )}
@@ -649,10 +680,20 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                                   <span style={{ fontSize: 12, fontWeight: 600 }}>{title}</span>
                                   <span
-                                    className={`badge ${chk.status === 'fail' ? 'badge-danger' : 'badge-warn'}`}
+                                    className={`badge ${
+                                      chk.status === 'fail'
+                                        ? 'badge-danger'
+                                        : !hasExported
+                                          ? ''
+                                          : 'badge-warn'
+                                    }`}
                                     style={{ fontSize: 9.5, padding: '1px 6px' }}
                                   >
-                                    {chk.status === 'fail' ? 'Store Required' : 'Before Publish'}
+                                    {chk.status === 'fail'
+                                      ? 'Store Required'
+                                      : !hasExported
+                                        ? 'Ready on Export'
+                                        : 'Before Publish'}
                                   </span>
                                 </div>
                                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2, lineHeight: 1.45 }}>
@@ -770,7 +811,7 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
                                 }}
                               >
                                 <span style={{ fontWeight: 500, color: 'var(--text)' }}>{title}</span>
-                                <span style={{ fontSize: 10 }}>Verifies on export</span>
+                                <span className="badge" style={{ fontSize: 9.5, padding: '1px 6px' }}>Ready on Export</span>
                               </div>
                             );
                           })}
@@ -905,9 +946,9 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
                       {(
                         [
                           { key: 'enable_gdpr_consent', label: 'EU Cookie Consent (GDPR)', sub: 'Asks EU & UK visitors first' },
-                          { key: 'enable_ccpa_opt_out', label: 'US Privacy Opt-Out (CCPA)', sub: 'Adds Do Not Sell switch' },
+                          { key: 'enable_ccpa_opt_out', label: 'California Privacy Opt-Out (CCPA)', sub: 'Adds Do Not Sell switch' },
                           { key: 'enable_dpdp_notice', label: 'India Privacy Notice (DPDP)', sub: 'Signup notice & contact' },
-                          { key: 'enable_cross_app_tracking', label: 'iPhone Ad Tracking Permission (ATT)', sub: 'Keep OFF unless using ads' }
+                          { key: 'enable_cross_app_tracking', label: 'iPhone Ad Tracking Popup (ATT)', sub: 'Keep OFF unless using ads' }
                         ] as const
                       ).map((opt) => (
                         <div
@@ -975,7 +1016,7 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
                       {coppaTrackingConflict && (
                         <div style={{ fontSize: 10.5, color: 'var(--danger)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
                           <AlertTriangle size={12} style={{ flexShrink: 0 }} />
-                          <span>Kids app rule: Turn OFF iPhone Ad Tracking Permission (ATT) for Family &amp; Kids apps.</span>
+                          <span>Kids app rule: Turn OFF iPhone Ad Tracking Popup (ATT) for Family &amp; Kids apps.</span>
                         </div>
                       )}
                     </div>
@@ -1178,13 +1219,13 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
                           )}
                         </div>
                         <div>
-                          <label className="field-label" htmlFor="android-sha256-debug-input">Android Debug SHA-256</label>
+                          <label className="field-label" htmlFor="android-sha256-debug-input">Android Test Signing Code (SHA-256)</label>
                           <input
                             id="android-sha256-debug-input"
                             className="input mono"
                             maxLength={96}
                             aria-invalid={shaDebugDummy || shaDebugMalformed}
-                            placeholder="Optional 64-hex SHA-256 fingerprint..."
+                            placeholder="Optional Android signing code (SHA-256)..."
                             value={project.publish.android_sha256_debug || ''}
                             onChange={(e) =>
                               onUpdateProject(
@@ -1207,13 +1248,13 @@ export const PublishComplianceTab: React.FC<PublishComplianceTabProps> = ({
                           )}
                         </div>
                         <div>
-                          <label className="field-label" htmlFor="android-sha256-release-input">Android Release SHA-256</label>
+                          <label className="field-label" htmlFor="android-sha256-release-input">Android Store Signing Code (Google Play SHA-256)</label>
                           <input
                             id="android-sha256-release-input"
                             className="input mono"
                             maxLength={96}
                             aria-invalid={shaReleaseDummy || shaReleaseMalformed}
-                            placeholder="Optional Google Play App Signing SHA-256..."
+                            placeholder="Optional signing code from Google Play Console..."
                             value={project.publish.android_sha256_release || ''}
                             onChange={(e) =>
                               onUpdateProject(

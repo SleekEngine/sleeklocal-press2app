@@ -1,9 +1,32 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Globe, Image as ImageIcon, Loader2, Trash2, Upload, X } from 'lucide-react';
 import { desktopAPI } from '../../api/bridge';
 import type { ProjectMediaItem, WPMediaItem } from '../../types';
 import { CURATED_PHOTO_GALLERY, resolveCanvasImageUrl, resolveLogoImageUrl, STUDIO_PHOTOS } from '../../utils/studioPhotos';
+
+type GalleryNicheFilter = 'All' | 'Commerce' | 'Food' | 'Fashion' | 'Services' | 'Editorial';
+
+const GALLERY_NICHE_FILTERS: GalleryNicheFilter[] = ['All', 'Commerce', 'Food', 'Fashion', 'Services', 'Editorial'];
+
+function matchesGalleryNiche(niche: string, label: string, filter: GalleryNicheFilter): boolean {
+  if (filter === 'All') return true;
+  const sig = `${niche} ${label}`.toLowerCase();
+  switch (filter) {
+    case 'Commerce':
+      return /commerce|store|shop|tech|electronics|audio|product|desk|watch|sneaker|keyboard|headphone|auto|motor/.test(sig);
+    case 'Food':
+      return /food|cafe|coffee|restaurant|grocery|market|kitchen|dining|pour-over/.test(sig);
+    case 'Fashion':
+      return /fashion|boutique|apparel|lookbook|style|salon|spa|beauty/.test(sig);
+    case 'Services':
+      return /service|clinic|fitness|gym|real estate|home|travel|hotel|directory|agency|booking|business|event/.test(sig);
+    case 'Editorial':
+      return /editorial|news|magazine|blog|podcast|course|education|community|nonprofit|charity|story/.test(sig);
+    default:
+      return true;
+  }
+}
 
 export interface PhotoPickerFieldProps {
   label?: string;
@@ -40,8 +63,11 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<PickerTab>(logoMode ? 'upload' : 'curated');
+  const [nicheFilter, setNicheFilter] = useState<GalleryNicheFilter>('All');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [urlError, setUrlError] = useState('');
+  const [confirmDeleteFile, setConfirmDeleteFile] = useState<string | null>(null);
   const [urlDraft, setUrlDraft] = useState(
     imageUrl && /^https?:\/\//i.test(imageUrl) ? imageUrl : ''
   );
@@ -50,6 +76,22 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
   const [wpLoadedFor, setWpLoadedFor] = useState('');
   const [wpRetryNonce, setWpRetryNonce] = useState(0);
   const [wpError, setWpError] = useState('');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const triggerBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    setOpen(false);
+    setUploadError('');
+    setUrlError('');
+    setConfirmDeleteFile(null);
+    setWpError('');
+    setWpItems([]);
+    setWpLoadedFor('');
+  }, [projectSlug]);
+
+  useEffect(() => {
+    setUrlDraft(imageUrl && /^https?:\/\//i.test(imageUrl) ? imageUrl : '');
+  }, [imageUrl]);
 
   const mediaMap = React.useMemo(() => {
     const m: Record<string, string> = {};
@@ -64,14 +106,55 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const shell = document.querySelector('.studio-mesh > :first-child') as HTMLElement | null;
+    const hadInert = shell?.hasAttribute('inert') ?? false;
+    if (shell && !hadInert) {
+      shell.setAttribute('inert', '');
+      shell.setAttribute('aria-hidden', 'true');
+    }
+    const focusTimer = window.requestAnimationFrame(() => {
+      const firstFocusable = dialogRef.current?.querySelector<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      firstFocusable?.focus();
+    });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         setOpen(false);
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.offsetParent !== null);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !dialogRef.current.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !dialogRef.current.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.cancelAnimationFrame(focusTimer);
+      window.removeEventListener('keydown', onKey, true);
+      if (shell && !hadInert) {
+        shell.removeAttribute('inert');
+        shell.removeAttribute('aria-hidden');
+      }
+      triggerBtnRef.current?.focus();
+    };
   }, [open]);
 
   useEffect(() => {
@@ -153,15 +236,16 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
   const handleApplyUrl = () => {
     const clean = urlDraft.trim();
     if (!clean) {
+      setUrlError('');
       onSelectPhoto({ image_url: '' });
       setOpen(false);
       return;
     }
     if (!/^https?:\/\//i.test(clean)) {
-      setUploadError('Enter a valid http:// or https:// image URL.');
+      setUrlError('Enter a valid http:// or https:// image URL.');
       return;
     }
-    setUploadError('');
+    setUrlError('');
     onSelectPhoto({ image_url: clean });
     setOpen(false);
   };
@@ -214,11 +298,12 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
               : imageUrl
                 ? 'Connected web image'
                 : logoMode
-                  ? emptyLabel || 'Auto-inherited'
+                  ? 'Auto-inherited'
                   : 'Built-in gallery'}
           </div>
         </div>
         <button
+          ref={triggerBtnRef}
           type="button"
           className="btn btn-sm"
           aria-label={logoMode ? 'Choose Logo' : 'Choose Photo'}
@@ -226,6 +311,9 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
           style={{ padding: '0 8px', flexShrink: 0 }}
           onClick={() => {
             setUploadError('');
+            setUrlError('');
+            setConfirmDeleteFile(null);
+            setNicheFilter('All');
             setTab(logoMode ? 'upload' : 'curated');
             setUrlDraft(imageUrl && /^https?:\/\//i.test(imageUrl) ? imageUrl : '');
             setOpen(true);
@@ -250,6 +338,7 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
           style={{ zIndex: 260 }}
         >
           <div
+            ref={dialogRef}
             className="modal-card photo-picker-modal"
             role="dialog"
             aria-modal="true"
@@ -261,13 +350,13 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{logoMode ? 'Choose Brand Logo' : 'Choose Photo'}</div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                   {logoMode
-                    ? 'Upload a transparent PNG, JPG, or WebP logo from your computer or pick one from WordPress Media.'
+                    ? 'Upload a transparent PNG or JPG logo from your computer or pick one from WordPress Media.'
                     : 'Pick from curated niche photography, upload from your computer, or browse WordPress Media.'}
                 </div>
               </div>
               <button
                 type="button"
-                className="btn-icon"
+                className="btn btn-ghost btn-icon-sm"
                 aria-label="Close photo picker"
                 onClick={() => setOpen(false)}
               >
@@ -312,27 +401,46 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
 
             <div className="photo-picker-body">
               {!logoMode && tab === 'curated' && (
-                <div className="photo-picker-grid">
-                  {CURATED_PHOTO_GALLERY.map((item) => {
-                    const active = !imageUrl && photoKey === item.key;
-                    return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="filter-pills-row" role="group" aria-label="Filter photos by category">
+                    {GALLERY_NICHE_FILTERS.map((f) => (
                       <button
-                        key={item.key}
+                        key={f}
                         type="button"
-                        className={`photo-picker-card ${active ? 'active' : ''}`}
-                        onClick={() => {
-                          onSelectPhoto({ photo: item.key, image_url: '' });
-                          setOpen(false);
-                        }}
+                        className={`filter-pill ${nicheFilter === f ? 'active' : ''}`}
+                        style={{ height: 24, padding: '0 9px', fontSize: 11 }}
+                        onClick={() => setNicheFilter(f)}
                       >
-                        <img src={STUDIO_PHOTOS[item.key]} alt={item.label} loading="lazy" decoding="async" />
-                        <div className="photo-picker-card-cap">
-                          <span className="photo-picker-card-name">{item.label}</span>
-                          <span className="photo-picker-card-niche">{item.niche}</span>
-                        </div>
+                        {f}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
+                  <div className="photo-picker-grid">
+                    {CURATED_PHOTO_GALLERY.filter((item) => matchesGalleryNiche(item.niche, item.label, nicheFilter)).map(
+                      (item) => {
+                        const active = !imageUrl && photoKey === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            className={`photo-picker-card ${active ? 'active' : ''}`}
+                            onClick={() => {
+                              onSelectPhoto({ photo: item.key, image_url: '' });
+                              setOpen(false);
+                            }}
+                          >
+                            <img src={STUDIO_PHOTOS[item.key]} alt={item.label} loading="lazy" decoding="async" />
+                            <div className="photo-picker-card-cap">
+                              <span className="photo-picker-card-name" title={item.label}>
+                                {item.label}
+                              </span>
+                              <span className="photo-picker-card-niche">{item.niche}</span>
+                            </div>
+                          </button>
+                        );
+                      }
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -342,7 +450,7 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
                     <div>
                       <div style={{ fontSize: 12.5, fontWeight: 600 }}>Upload from your computer</div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        PNG, JPG, or WebP (under 4 MB). Bundled automatically into your exported mobile app.
+                        PNG or JPG image (under 4 MB). Bundled automatically into your exported mobile app.
                       </div>
                     </div>
                     <button
@@ -352,7 +460,7 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
                       onClick={() => void handleUploadFromDisk()}
                     >
                       {uploading ? <Loader2 size={12} className="spin" /> : <Upload size={12} />}
-                      <span>{uploading ? 'Importing…' : 'Upload Photo…'}</span>
+                      <span>{uploading ? 'Importing…' : logoMode ? 'Upload Logo…' : 'Upload Photo…'}</span>
                     </button>
                   </div>
 
@@ -388,18 +496,66 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
                                 </span>
                               </div>
                             </button>
-                            <button
-                              type="button"
-                              className="photo-picker-del"
-                              title="Remove uploaded image"
-                              aria-label={`Remove ${m.filename}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleDeleteUploaded(m.filename, m.asset_ref);
-                              }}
-                            >
-                              <Trash2 size={11} />
-                            </button>
+                            {confirmDeleteFile === m.filename ? (
+                              <div
+                                style={{
+                                  position: 'absolute',
+                                  inset: 0,
+                                  background: 'rgba(15, 23, 42, 0.88)',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: 7,
+                                  padding: 8
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <span style={{ fontSize: 11, fontWeight: 600, color: '#FFFFFF', textAlign: 'center' }}>
+                                  Delete this image?
+                                </span>
+                                <div style={{ display: 'flex', gap: 5 }}>
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    style={{
+                                      height: 24,
+                                      fontSize: 10.5,
+                                      background: '#DC2626',
+                                      borderColor: '#DC2626',
+                                      color: '#FFFFFF'
+                                    }}
+                                    onClick={() => {
+                                      setConfirmDeleteFile(null);
+                                      void handleDeleteUploaded(m.filename, m.asset_ref);
+                                    }}
+                                  >
+                                    Confirm Delete
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    style={{ height: 24, fontSize: 10.5 }}
+                                    onClick={() => setConfirmDeleteFile(null)}
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                className="photo-picker-del"
+                                title="Remove uploaded image"
+                                aria-label={`Remove ${m.filename}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmDeleteFile(m.filename);
+                                }}
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            )}
                           </div>
                         );
                       })}
@@ -410,7 +566,13 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
                     </div>
                   )}
 
-                  <div style={{ borderTop: '1px solid var(--glass-border)', paddingTop: 10 }}>
+                  <form
+                    style={{ borderTop: '1px solid var(--glass-border)', paddingTop: 10 }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleApplyUrl();
+                    }}
+                  >
                     <label className="field-label" htmlFor="photo-picker-url-input">
                       Or paste an image URL (https://)
                     </label>
@@ -418,15 +580,24 @@ export const PhotoPickerField: React.FC<PhotoPickerFieldProps> = ({
                       <input
                         id="photo-picker-url-input"
                         className="input mono"
+                        aria-invalid={Boolean(urlError)}
                         placeholder="https://yoursite.com/wp-content/uploads/hero.jpg"
                         value={urlDraft}
-                        onChange={(e) => setUrlDraft(e.target.value)}
+                        onChange={(e) => {
+                          setUrlDraft(e.target.value);
+                          if (urlError) setUrlError('');
+                        }}
                       />
-                      <button type="button" className="btn btn-sm" onClick={handleApplyUrl}>
+                      <button type="submit" className="btn btn-sm">
                         Apply
                       </button>
                     </div>
-                  </div>
+                    {urlError && (
+                      <div className="field-error-hint" role="alert" style={{ marginTop: 5 }}>
+                        {urlError}
+                      </div>
+                    )}
+                  </form>
                 </div>
               )}
 

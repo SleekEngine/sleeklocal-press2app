@@ -132,7 +132,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshCart = useCallback(async () => {
-    if (isOfflineSource()) return;
     setCartLoading(true);
     setCartError("");
     try {

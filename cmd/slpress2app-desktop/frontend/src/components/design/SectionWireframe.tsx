@@ -260,6 +260,76 @@ export const SectionWireframe: React.FC<SectionWireframeProps> = ({ type, accent
           <rect x="69" y="22" width="10" height="5" rx="2" fill={accent} fillOpacity="0.2" />
         </svg>
       );
+    case 'category_grid':
+      return (
+        <svg viewBox="0 0 88 36" width="84" height="34" aria-hidden="true">
+          <rect x="4" y="2" width="38" height="15" rx="4" fill={accent} fillOpacity="0.22" stroke={accent} strokeOpacity="0.45" />
+          <rect x="8" y="10" width="18" height="3" rx="1.5" fill={accent} />
+          <rect x="46" y="2" width="38" height="15" rx="4" fill={fill} stroke={stroke} />
+          <rect x="50" y="10" width="18" height="3" rx="1.5" fill={ink} fillOpacity="0.6" />
+          <rect x="4" y="19" width="38" height="15" rx="4" fill={fill} stroke={stroke} />
+          <rect x="8" y="27" width="18" height="3" rx="1.5" fill={ink} fillOpacity="0.6" />
+          <rect x="46" y="19" width="38" height="15" rx="4" fill={accent} fillOpacity="0.16" stroke={accent} strokeOpacity="0.35" />
+          <rect x="50" y="27" width="18" height="3" rx="1.5" fill={accent} />
+        </svg>
+      );
+    case 'image_gallery':
+      return (
+        <svg viewBox="0 0 88 36" width="84" height="34" aria-hidden="true">
+          {[4, 32, 60].map((x, idx) => (
+            <g key={x}>
+              <rect x={x} y="3" width="24" height="30" rx="4" fill={idx === 1 ? accent : fill} fillOpacity={idx === 1 ? 0.2 : 1} stroke={idx === 1 ? accent : stroke} />
+              <circle cx={x + 8} cy="12" r="2.5" fill={accent} fillOpacity="0.6" />
+              <path d={`M${x + 4} 27 L${x + 11} 19 L${x + 16} 24 L${x + 20} 21 L${x + 22} 27 Z`} fill={ink} fillOpacity="0.35" />
+            </g>
+          ))}
+        </svg>
+      );
+    case 'menu_list':
+      return (
+        <svg viewBox="0 0 88 36" width="84" height="34" aria-hidden="true">
+          {[3, 19].map((y) => (
+            <g key={y}>
+              <rect x="4" y={y} width="80" height="14" rx="4" fill={fill} stroke={stroke} />
+              <rect x="7" y={y + 2.5} width="9" height="9" rx="2.5" fill={accent} fillOpacity="0.28" />
+              <rect x="20" y={y + 3.5} width="26" height="3" rx="1.5" fill={ink} fillOpacity="0.7" />
+              <rect x="20" y={y + 8.5} width="16" height="2.5" rx="1.2" fill={ink} fillOpacity="0.35" />
+              <rect x="58" y={y + 4.5} width="12" height="5" rx="2.5" fill={accent} fillOpacity="0.25" />
+              <circle cx="77" cy={y + 7} r="4" fill={accent} />
+            </g>
+          ))}
+        </svg>
+      );
+    case 'newsletter_card':
+      return (
+        <svg viewBox="0 0 88 36" width="84" height="34" aria-hidden="true">
+          <rect x="4" y="3" width="80" height="30" rx="6" fill={accent} fillOpacity="0.14" stroke={accent} strokeOpacity="0.45" />
+          <rect x="10" y="8" width="38" height="4" rx="2" fill={accent} />
+          <rect x="10" y="14" width="54" height="2.5" rx="1.2" fill={ink} fillOpacity="0.45" />
+          <rect x="10" y="20" width="44" height="9" rx="4.5" fill={fill} stroke={stroke} />
+          <rect x="57" y="20" width="21" height="9" rx="4.5" fill={accent} />
+        </svg>
+      );
+    case 'order_status_card':
+      return (
+        <svg viewBox="0 0 88 36" width="84" height="34" aria-hidden="true">
+          <rect x="4" y="7" width="80" height="22" rx="11" fill={fill} stroke={accent} strokeOpacity="0.55" />
+          <circle cx="15" cy="18" r="4" fill="#10B981" />
+          <rect x="24" y="13" width="34" height="4" rx="2" fill={ink} fillOpacity="0.7" />
+          <rect x="24" y="19.5" width="22" height="3" rx="1.5" fill={accent} />
+          <path d="M72 14 L76 18 L72 22" fill="none" stroke={accent} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'before_after':
+      return (
+        <svg viewBox="0 0 88 36" width="84" height="34" aria-hidden="true">
+          <rect x="4" y="3" width="40" height="30" rx="5" fill={fill} stroke={stroke} />
+          <rect x="44" y="3" width="40" height="30" rx="5" fill={accent} fillOpacity="0.24" stroke={accent} strokeOpacity="0.55" />
+          <line x1="44" y1="3" x2="44" y2="33" stroke={accent} strokeWidth="2" />
+          <circle cx="44" cy="18" r="6" fill={accent} />
+          <path d="M42.2 16 L40.5 18 L42.2 20 M45.8 16 L47.5 18 L45.8 20" fill="none" stroke="#FFFFFF" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
     default:
       return (
         <svg viewBox="0 0 88 36" width="84" height="34" aria-hidden="true">

@@ -273,7 +273,7 @@ function sleek_p2a_route_account_order_detail( WP_REST_Request $request ) {
 		'discount_total'       => (string) $order->get_discount_total(),
 		'shipping_total'       => (string) $order->get_shipping_total(),
 		'total_tax'            => (string) $order->get_total_tax(),
-		'fee_total'            => wc_format_decimal( $fee_total ),
+		'fee_total'            => function_exists( 'wc_format_decimal' ) ? wc_format_decimal( $fee_total ) : number_format( (float) $fee_total, 2, '.', '' ),
 		'total'                => (string) $order->get_total(),
 		'payment_method_title' => sleek_p2a_decode_label( $order->get_payment_method_title() ),
 		'payment_url'          => $order->needs_payment() ? (string) $order->get_checkout_payment_url() : '',
@@ -358,7 +358,7 @@ function sleek_p2a_route_product_variations( WP_REST_Request $request ) {
 	}
 	$product_id = absint( $request['id'] );
 	$post       = get_post( $product_id );
-	if ( ! $post || 'product' !== $post->post_type || 'publish' !== $post->post_status || post_password_required( $product_id ) ) {
+	if ( ! $post || 'product' !== $post->post_type || 'publish' !== $post->post_status || '' !== (string) $post->post_password ) {
 		return new WP_Error( 'sleek_product_not_found', 'Product not found.', array( 'status' => 404 ) );
 	}
 	$product = wc_get_product( $product_id );
@@ -378,11 +378,11 @@ function sleek_p2a_route_product_variations( WP_REST_Request $request ) {
 		}
 		$is_tax    = (bool) $attr->is_taxonomy();
 		$attr_slug = $is_tax ? (string) $attr->get_name() : sanitize_title( (string) $attr->get_name() );
-		$attr_name = sleek_p2a_decode_label( wc_attribute_label( $attr->get_name(), $product ) );
+		$attr_name = sleek_p2a_decode_label( function_exists( 'wc_attribute_label' ) ? wc_attribute_label( $attr->get_name(), $product ) : (string) $attr->get_name() );
 		$options   = array();
 
 		if ( $is_tax ) {
-			$terms = wc_get_product_terms( $product_id, $attr->get_name(), array( 'fields' => 'all' ) );
+			$terms = function_exists( 'wc_get_product_terms' ) ? wc_get_product_terms( $product_id, $attr->get_name(), array( 'fields' => 'all' ) ) : array();
 			if ( is_array( $terms ) ) {
 				foreach ( $terms as $term ) {
 					if ( is_object( $term ) && isset( $term->slug ) ) {
@@ -490,13 +490,322 @@ function sleek_p2a_route_product_variations( WP_REST_Request $request ) {
 	), 200 );
 }
 
+/**
+ * GET /wp-json/sleek/v1/products/{id}/detail (public read-only, published/visible products only)
+ * Exposes standard WooCommerce PDP fields omitted by Store API v1:
+ * SKU, weight, dimensions, additional_info specs table, tags, full-catalog rating_counts,
+ * upsell_ids, cross_sell_ids, related_ids, sanitized HTML descriptions, and variable price_range.
+ */
+function sleek_p2a_route_product_detail( WP_REST_Request $request ) {
+	if ( ! sleek_p2a_woo_active() || ! function_exists( 'wc_get_product' ) ) {
+		return new WP_Error( 'sleek_woo_inactive', 'WooCommerce is not active on this site.', array( 'status' => 400 ) );
+	}
+	$product_id = absint( $request['id'] );
+	$post       = get_post( $product_id );
+	if ( ! $post || 'product' !== $post->post_type || 'publish' !== $post->post_status || '' !== (string) $post->post_password ) {
+		return new WP_Error( 'sleek_product_not_found', 'Product not found.', array( 'status' => 404 ) );
+	}
+	$product = wc_get_product( $product_id );
+	if ( ! $product || ! $product->is_visible() ) {
+		return new WP_Error( 'sleek_product_not_found', 'Product not found.', array( 'status' => 404 ) );
+	}
+
+	$weight_unit = sanitize_text_field( (string) get_option( 'woocommerce_weight_unit', 'kg' ) );
+	$dim_unit    = sanitize_text_field( (string) get_option( 'woocommerce_dimension_unit', 'cm' ) );
+	$weight      = trim( (string) $product->get_weight() );
+	$length      = trim( (string) $product->get_length() );
+	$width       = trim( (string) $product->get_width() );
+	$height      = trim( (string) $product->get_height() );
+
+	$additional_info = array();
+	if ( '' !== $weight ) {
+		$additional_info[] = array(
+			'label' => 'Weight',
+			'value' => trim( $weight . ' ' . $weight_unit ),
+		);
+	}
+	$dim_parts = array();
+	foreach ( array( $length, $width, $height ) as $d ) {
+		if ( '' !== $d ) {
+			$dim_parts[] = $d;
+		}
+	}
+	if ( ! empty( $dim_parts ) ) {
+		$additional_info[] = array(
+			'label' => 'Dimensions',
+			'value' => trim( implode( ' × ', $dim_parts ) . ' ' . $dim_unit ),
+		);
+	}
+
+	foreach ( $product->get_attributes() as $attr ) {
+		if ( ! ( $attr instanceof WC_Product_Attribute ) || ! $attr->get_visible() ) {
+			continue;
+		}
+		$attr_label = sleek_p2a_decode_label( function_exists( 'wc_attribute_label' ) ? wc_attribute_label( $attr->get_name(), $product ) : (string) $attr->get_name() );
+		$vals       = array();
+		if ( $attr->is_taxonomy() ) {
+			$terms = function_exists( 'wc_get_product_terms' ) ? wc_get_product_terms( $product_id, $attr->get_name(), array( 'fields' => 'names' ) ) : array();
+			if ( is_array( $terms ) ) {
+				foreach ( $terms as $term_name ) {
+					$decoded = trim( sleek_p2a_decode_label( (string) $term_name ) );
+					if ( '' !== $decoded ) {
+						$vals[] = $decoded;
+					}
+				}
+			}
+		} else {
+			foreach ( (array) $attr->get_options() as $raw_opt ) {
+				foreach ( explode( '|', (string) $raw_opt ) as $part ) {
+					$decoded = trim( sleek_p2a_decode_label( $part ) );
+					if ( '' !== $decoded ) {
+						$vals[] = $decoded;
+					}
+				}
+			}
+		}
+		if ( '' !== $attr_label && ! empty( $vals ) ) {
+			$additional_info[] = array(
+				'label' => $attr_label,
+				'value' => implode( ', ', array_values( array_unique( $vals ) ) ),
+			);
+		}
+	}
+
+	$tags_out  = array();
+	$raw_tags  = get_the_terms( $product_id, 'product_tag' );
+	if ( is_array( $raw_tags ) ) {
+		foreach ( $raw_tags as $tag ) {
+			if ( is_object( $tag ) && isset( $tag->term_id ) ) {
+				$tags_out[] = array(
+					'id'   => (int) $tag->term_id,
+					'name' => sleek_p2a_decode_label( (string) $tag->name ),
+					'slug' => (string) $tag->slug,
+				);
+			}
+		}
+	}
+
+	$raw_counts    = (array) $product->get_rating_counts();
+	$rating_counts = array(
+		'5' => isset( $raw_counts[5] ) ? (int) $raw_counts[5] : ( isset( $raw_counts['5'] ) ? (int) $raw_counts['5'] : 0 ),
+		'4' => isset( $raw_counts[4] ) ? (int) $raw_counts[4] : ( isset( $raw_counts['4'] ) ? (int) $raw_counts['4'] : 0 ),
+		'3' => isset( $raw_counts[3] ) ? (int) $raw_counts[3] : ( isset( $raw_counts['3'] ) ? (int) $raw_counts['3'] : 0 ),
+		'2' => isset( $raw_counts[2] ) ? (int) $raw_counts[2] : ( isset( $raw_counts['2'] ) ? (int) $raw_counts['2'] : 0 ),
+		'1' => isset( $raw_counts[1] ) ? (int) $raw_counts[1] : ( isset( $raw_counts['1'] ) ? (int) $raw_counts['1'] : 0 ),
+	);
+
+	$filter_visible_product_ids = static function ( $raw_ids, $limit ) {
+		$out = array();
+		foreach ( (array) $raw_ids as $raw_id ) {
+			$cid = absint( $raw_id );
+			if ( $cid <= 0 ) {
+				continue;
+			}
+			$cpost = get_post( $cid );
+			if ( ! $cpost || 'product' !== $cpost->post_type || 'publish' !== $cpost->post_status || '' !== (string) $cpost->post_password ) {
+				continue;
+			}
+			$cprod = wc_get_product( $cid );
+			if ( ! $cprod || ! $cprod->is_visible() ) {
+				continue;
+			}
+			$out[] = $cid;
+			if ( count( $out ) >= $limit ) {
+				break;
+			}
+		}
+		return $out;
+	};
+	$upsell_ids     = $filter_visible_product_ids( $product->get_upsell_ids(), 12 );
+	$cross_sell_ids = $filter_visible_product_ids( $product->get_cross_sell_ids(), 12 );
+	$related_raw    = function_exists( 'wc_get_related_products' ) ? wc_get_related_products( $product_id, 8 ) : array();
+	$related_ids    = $filter_visible_product_ids( $related_raw, 8 );
+
+	$price_range = null;
+	if ( $product->is_type( 'variable' ) && ( $product instanceof WC_Product_Variable || ( method_exists( $product, 'get_variation_price' ) && method_exists( $product, 'get_variation_regular_price' ) ) ) ) {
+		$currency_symbol = function_exists( 'get_woocommerce_currency_symbol' ) ? sleek_p2a_decode_label( get_woocommerce_currency_symbol() ) : '$';
+		$minor_unit      = function_exists( 'wc_get_price_decimals' ) ? (int) wc_get_price_decimals() : 2;
+		$price_range     = array(
+			'min_price'           => (string) $product->get_variation_price( 'min', true ),
+			'max_price'           => (string) $product->get_variation_price( 'max', true ),
+			'min_regular_price'   => (string) $product->get_variation_regular_price( 'min', true ),
+			'max_regular_price'   => (string) $product->get_variation_regular_price( 'max', true ),
+			'currency_symbol'     => $currency_symbol,
+			'currency_minor_unit' => $minor_unit,
+		);
+	}
+
+	$global_reviews_enabled = function_exists( 'wc_reviews_enabled' )
+		? (bool) wc_reviews_enabled()
+		: ( 'yes' === (string) get_option( 'woocommerce_enable_reviews', 'yes' ) );
+
+	$payload = array(
+		'product_id'             => (int) $product->get_id(),
+		'sku'                    => (string) $product->get_sku(),
+		'weight'                 => $weight,
+		'dimensions'             => array(
+			'length' => $length,
+			'width'  => $width,
+			'height' => $height,
+			'unit'   => $dim_unit,
+		),
+		'additional_info'        => $additional_info,
+		'tags'                   => $tags_out,
+		'rating_counts'          => $rating_counts,
+		'review_count'           => (int) $product->get_review_count(),
+		'average_rating'         => (string) $product->get_average_rating(),
+		'reviews_allowed'        => $global_reviews_enabled && (bool) comments_open( $product_id ),
+		'upsell_ids'             => $upsell_ids,
+		'cross_sell_ids'         => $cross_sell_ids,
+		'related_ids'            => $related_ids,
+		'description_html'       => wp_kses_post( (string) $product->get_description() ),
+		'short_description_html' => wp_kses_post( (string) $product->get_short_description() ),
+		'price_range'            => $price_range,
+	);
+
+	$payload = apply_filters( 'sleek_prepare_product_detail', $payload, $product );
+	return new WP_REST_Response( $payload, 200 );
+}
+
+/**
+ * POST /wp-json/sleek/v1/products/{id}/reviews (text + 1-5 star rating only, rate-limited 5/hr)
+ * Supports authenticated JWT customers and guest reviews when allowed by WordPress/WooCommerce settings.
+ */
+function sleek_p2a_route_product_review_create( WP_REST_Request $request ) {
+	if ( ! sleek_p2a_woo_active() || ! function_exists( 'wc_get_product' ) ) {
+		return new WP_Error( 'sleek_woo_inactive', 'WooCommerce is not active on this site.', array( 'status' => 400 ) );
+	}
+	$product_id = absint( $request['id'] );
+	$post       = get_post( $product_id );
+	if ( ! $post || 'product' !== $post->post_type || 'publish' !== $post->post_status || '' !== (string) $post->post_password ) {
+		return new WP_Error( 'sleek_product_not_found', 'Product not found.', array( 'status' => 404 ) );
+	}
+	$product = wc_get_product( $product_id );
+	if ( ! $product || ! $product->is_visible() ) {
+		return new WP_Error( 'sleek_product_not_found', 'Product not found.', array( 'status' => 404 ) );
+	}
+	$global_reviews_enabled = function_exists( 'wc_reviews_enabled' )
+		? (bool) wc_reviews_enabled()
+		: ( 'yes' === (string) get_option( 'woocommerce_enable_reviews', 'yes' ) );
+	if ( ! $global_reviews_enabled || ! comments_open( $product_id ) ) {
+		return new WP_Error( 'sleek_reviews_closed', 'Reviews are closed for this product.', array( 'status' => 403 ) );
+	}
+
+	$uid  = sleek_p2a_get_auth_user_id();
+	$body = (array) $request->get_json_params();
+
+	if ( '1' === (string) get_option( 'comment_registration', '0' ) && $uid <= 0 ) {
+		return new WP_Error( 'sleek_review_login_required', 'Please sign in to your account to write a product review.', array( 'status' => 401 ) );
+	}
+
+	$verification_required = ( 'yes' === (string) get_option( 'woocommerce_review_rating_verification_required', 'no' ) );
+	if ( $verification_required && $uid <= 0 ) {
+		return new WP_Error( 'sleek_verified_buyer_required', 'Please sign in with an account that purchased this product to leave a review.', array( 'status' => 401 ) );
+	}
+
+	$rating = (int) ( $body['rating'] ?? 0 );
+	if ( $rating < 1 || $rating > 5 ) {
+		return new WP_Error( 'sleek_invalid_rating', 'Please select a rating between 1 and 5 stars.', array( 'status' => 400 ) );
+	}
+
+	$review_text = trim( sanitize_textarea_field( (string) ( $body['review'] ?? '' ) ) );
+	$review_len  = function_exists( 'mb_strlen' ) ? mb_strlen( $review_text, 'UTF-8' ) : strlen( $review_text );
+	if ( $review_len < 10 || $review_len > 2000 ) {
+		return new WP_Error( 'sleek_invalid_review', 'Your review must be between 10 and 2000 characters.', array( 'status' => 400 ) );
+	}
+
+	$author_name  = '';
+	$author_email = '';
+	if ( $uid > 0 ) {
+		$user = get_user_by( 'id', $uid );
+		if ( ! $user || ! ( $user instanceof WP_User ) ) {
+			return new WP_Error( 'sleek_user_missing', 'Account not found.', array( 'status' => 401 ) );
+		}
+		$author_name  = '' !== trim( (string) $user->display_name ) ? (string) $user->display_name : (string) $user->user_login;
+		$author_email = sanitize_email( (string) $user->user_email );
+	} else {
+		$author_name  = trim( sanitize_text_field( (string) ( $body['author_name'] ?? $body['reviewer'] ?? '' ) ) );
+		$author_email = sanitize_email( (string) ( $body['author_email'] ?? $body['reviewer_email'] ?? '' ) );
+		if ( '' === $author_name ) {
+			return new WP_Error( 'sleek_missing_author', 'Please enter your name.', array( 'status' => 400 ) );
+		}
+		if ( '' === $author_email || ! is_email( $author_email ) ) {
+			return new WP_Error( 'sleek_invalid_email', 'Please enter a valid email address.', array( 'status' => 400 ) );
+		}
+	}
+
+	// Never query wc_customer_bought_product() with an unauthenticated guest email (prevents forged verified=1 & purchase oracle).
+	$verified = false;
+	if ( $uid > 0 && function_exists( 'wc_customer_bought_product' ) ) {
+		$verified = (bool) wc_customer_bought_product( $author_email, $uid, $product_id );
+	}
+	if ( $verification_required && ! $verified ) {
+		return new WP_Error( 'sleek_verified_buyer_required', 'Only verified customers who have purchased this product can leave a review.', array( 'status' => 403 ) );
+	}
+
+	$commentdata = array(
+		'comment_post_ID'      => $product_id,
+		'comment_author'       => sanitize_text_field( $author_name ),
+		'comment_author_email' => $author_email,
+		'comment_author_url'   => '',
+		'comment_content'      => $review_text,
+		'comment_type'         => 'review',
+		'comment_parent'       => 0,
+		'user_id'              => $uid,
+		'comment_author_IP'    => sleek_p2a_get_client_ip(),
+		'comment_agent'        => 'SleekLocalPress2App/' . SLEEK_P2A_VERSION,
+		'comment_meta'         => array(
+			'rating'   => $rating,
+			'verified' => $verified ? 1 : 0,
+		),
+	);
+
+	$approved = function_exists( 'wp_allow_comment' ) ? wp_allow_comment( $commentdata, true ) : 1;
+	if ( is_wp_error( $approved ) ) {
+		$err_code   = $approved->get_error_code();
+		$err_status = 'comment_duplicate' === $err_code ? 409 : ( 'comment_flood' === $err_code ? 429 : 400 );
+		return new WP_Error( $err_code, $approved->get_error_message(), array( 'status' => $err_status ) );
+	}
+	if ( 'spam' === $approved || 'trash' === $approved ) {
+		return new WP_Error( 'sleek_review_rejected', 'Review could not be accepted.', array( 'status' => 400 ) );
+	}
+	if ( '1' === (string) get_option( 'comment_moderation', '0' ) ) {
+		$approved = 0;
+	}
+	if ( $uid <= 0 && function_exists( 'email_exists' ) && email_exists( $author_email ) ) {
+		$approved = 0;
+	}
+	$commentdata['comment_approved'] = $approved;
+
+	$comment_id = wp_insert_comment( $commentdata );
+	if ( ! $comment_id || (int) $comment_id <= 0 ) {
+		return new WP_Error( 'sleek_review_failed', 'Could not save your review right now. Please try again later.', array( 'status' => 500 ) );
+	}
+
+	update_comment_meta( (int) $comment_id, 'rating', $rating );
+	update_comment_meta( (int) $comment_id, 'verified', $verified ? 1 : 0 );
+	if ( class_exists( 'WC_Comments' ) && method_exists( 'WC_Comments', 'clear_transients' ) ) {
+		WC_Comments::clear_transients( $product_id );
+	}
+
+	$is_approved = ( '1' === (string) $approved || 1 === $approved );
+	return sleek_p2a_nocache_headers( new WP_REST_Response( array(
+		'id'       => (int) $comment_id,
+		'status'   => $is_approved ? 'approved' : 'pending',
+		'verified' => $verified,
+		'message'  => $is_approved
+			? 'Thank you! Your review is now live.'
+			: 'Thank you! Your review has been submitted and is awaiting store moderation.',
+	), 201 ) );
+}
+
 
 /**
  * GET /wp-json/sleek/v1/barcode/{sku}
  * Prepared SQL lookup on _sku postmeta (zero paid barcode plugin required).
  */
 function sleek_p2a_route_barcode_lookup( WP_REST_Request $request ) {
-	if ( ! sleek_p2a_woo_active() ) {
+	if ( ! sleek_p2a_woo_active() || ! function_exists( 'wc_get_product' ) ) {
 		return new WP_Error( 'sleek_woo_inactive', 'WooCommerce is not active.', array( 'status' => 400 ) );
 	}
 	global $wpdb;
@@ -515,15 +824,17 @@ function sleek_p2a_route_barcode_lookup( WP_REST_Request $request ) {
 	if ( ! $product || 'publish' !== $product->get_status() ) {
 		return new WP_Error( 'sleek_barcode_not_found', 'Product unavailable.', array( 'status' => 404 ) );
 	}
-	// Verify both variation and parent (or simple product) are published, visible, and not password-protected.
+	// Verify both variation and parent (or simple product) are published, visible, and statelessly non-password-protected.
 	if ( $product->is_type( 'variation' ) ) {
-		$parent_id = (int) $product->get_parent_id();
-		$parent    = $parent_id > 0 ? wc_get_product( $parent_id ) : null;
-		if ( ! $parent || 'publish' !== $parent->get_status() || ! $parent->is_visible() || post_password_required( $parent_id ) ) {
+		$parent_id   = (int) $product->get_parent_id();
+		$parent      = $parent_id > 0 ? wc_get_product( $parent_id ) : null;
+		$parent_post = $parent_id > 0 ? get_post( $parent_id ) : null;
+		if ( ! $parent || 'publish' !== $parent->get_status() || ! $parent->is_visible() || ! $parent_post || '' !== (string) $parent_post->post_password ) {
 			return new WP_Error( 'sleek_barcode_not_found', 'No published product found for that SKU.', array( 'status' => 404 ) );
 		}
 	} else {
-		if ( ! $product->is_visible() || post_password_required( $product->get_id() ) ) {
+		$prod_post = get_post( $product->get_id() );
+		if ( ! $product->is_visible() || ! $prod_post || '' !== (string) $prod_post->post_password ) {
 			return new WP_Error( 'sleek_barcode_not_found', 'No published product found for that SKU.', array( 'status' => 404 ) );
 		}
 	}
@@ -577,11 +888,17 @@ function sleek_p2a_route_resolve_url( WP_REST_Request $request ) {
 		return new WP_Error( 'sleek_url_not_found', 'No published post or product matches that URL.', array( 'status' => 404 ) );
 	}
 	$post = get_post( $post_id );
-	if ( ! $post || 'publish' !== $post->post_status || post_password_required( $post_id ) ) {
+	if ( ! $post || 'publish' !== $post->post_status || '' !== (string) $post->post_password ) {
 		return new WP_Error( 'sleek_url_not_found', 'Content is not publicly available.', array( 'status' => 404 ) );
 	}
 	if ( ! in_array( $post->post_type, array( 'product', 'post' ), true ) ) {
 		return new WP_Error( 'sleek_unsupported_type', 'URL does not resolve to a product or post.', array( 'status' => 404 ) );
+	}
+	if ( 'product' === $post->post_type && sleek_p2a_woo_active() && function_exists( 'wc_get_product' ) ) {
+		$resolved_prod = wc_get_product( $post->ID );
+		if ( ! $resolved_prod || ! $resolved_prod->is_visible() ) {
+			return new WP_Error( 'sleek_url_not_found', 'Content is not publicly available.', array( 'status' => 404 ) );
+		}
 	}
 
 	return new WP_REST_Response( array(
@@ -589,4 +906,56 @@ function sleek_p2a_route_resolve_url( WP_REST_Request $request ) {
 		'id'   => (int) $post->ID,
 		'slug' => (string) $post->post_name,
 	), 200 );
+}
+
+/**
+ * Optional read-only WooCommerce Points & Rewards / TeraWallet adapter.
+ * Safely auto-detects active loyalty plugins with zero hard dependencies.
+ *
+ * @param int $uid WordPress user ID.
+ * @return array{loyalty_points?: float|int, loyalty_points_label?: string}
+ */
+function sleek_p2a_read_loyalty_points( $uid ) {
+	$uid = absint( $uid );
+	if ( $uid <= 0 || ! sleek_p2a_woo_active() ) {
+		return array();
+	}
+
+	// 1. Official WooCommerce Points and Rewards
+	if ( class_exists( 'WC_Points_Rewards_Manager' ) && method_exists( 'WC_Points_Rewards_Manager', 'get_users_points' ) ) {
+		try {
+			$raw_pts = WC_Points_Rewards_Manager::get_users_points( $uid );
+			if ( ! is_wp_error( $raw_pts ) && is_numeric( $raw_pts ) ) {
+				return array(
+					'loyalty_points'       => max( 0, (int) $raw_pts ),
+					'loyalty_points_label' => 'pts',
+				);
+			}
+		} catch ( Throwable $e ) {
+			// Ignore third-party loyalty adapter exceptions cleanly.
+		}
+	}
+
+	// 2. TeraWallet (woo-wallet)
+	if ( function_exists( 'woo_wallet' ) ) {
+		try {
+			$wallet_obj = woo_wallet();
+			if ( is_object( $wallet_obj ) && isset( $wallet_obj->wallet ) && is_object( $wallet_obj->wallet ) && method_exists( $wallet_obj->wallet, 'get_wallet_balance' ) ) {
+				$raw_bal = $wallet_obj->wallet->get_wallet_balance( $uid, 'edit' );
+				if ( ! is_wp_error( $raw_bal ) && is_numeric( $raw_bal ) ) {
+					$symbol = function_exists( 'get_woocommerce_currency_symbol' )
+						? sleek_p2a_decode_label( (string) get_woocommerce_currency_symbol() )
+						: '$';
+					return array(
+						'loyalty_points'       => round( max( 0.0, (float) $raw_bal ), 2 ),
+						'loyalty_points_label' => $symbol,
+					);
+				}
+			}
+		} catch ( Throwable $e ) {
+			// Ignore third-party wallet adapter exceptions cleanly.
+		}
+	}
+
+	return array();
 }

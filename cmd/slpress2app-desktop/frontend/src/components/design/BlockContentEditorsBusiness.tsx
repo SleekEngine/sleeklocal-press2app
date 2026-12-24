@@ -1,6 +1,6 @@
 import React from 'react';
-import { Plus, Trash2 } from 'lucide-react';
-import type { Block, ProjectMediaItem, Screen } from '../../types';
+import { ArrowRight, Info, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import type { Block, ProjectMediaItem, Screen, SystemScreenId } from '../../types';
 import { StudioSelect, ToggleSwitch } from '../StudioControls';
 import { DelimitedInput, DelimitedTextarea } from './DelimitedFields';
 import { NavIconPicker } from './NavIconPicker';
@@ -14,6 +14,7 @@ export interface BlockContentEditorsBusinessProps {
   projectMedia: ProjectMediaItem[];
   onRefreshProjectMedia: () => Promise<void>;
   onGoConnect?: () => void;
+  onSelectSystemScreen?: (id: SystemScreenId | null) => void;
   onPatchProps: (patch: Record<string, unknown>) => void;
   onPatchBlock?: (patch: Partial<Block>) => void;
 }
@@ -36,6 +37,7 @@ export const BlockContentEditorsBusiness: React.FC<BlockContentEditorsBusinessPr
   projectMedia,
   onRefreshProjectMedia,
   onGoConnect,
+  onSelectSystemScreen,
   onPatchProps,
   onPatchBlock
 }) => {
@@ -47,11 +49,13 @@ export const BlockContentEditorsBusiness: React.FC<BlockContentEditorsBusinessPr
       ? (props.tiers as Array<{
           name?: string;
           price?: string;
+          compare_price?: string;
           cycle?: string;
           badge?: string;
           featured?: boolean;
           features?: string[];
           cta_label?: string;
+          cta_target?: string;
         }>)
       : [];
     const updateTier = (idx: number, patch: Record<string, unknown>) =>
@@ -115,7 +119,7 @@ export const BlockContentEditorsBusiness: React.FC<BlockContentEditorsBusinessPr
                 </button>
               )}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 5 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
               <input
                 className="input mono"
                 aria-label={`Tier ${idx + 1} price`}
@@ -123,6 +127,15 @@ export const BlockContentEditorsBusiness: React.FC<BlockContentEditorsBusinessPr
                 value={tier.price || ''}
                 onChange={(e) => updateTier(idx, { price: e.target.value })}
               />
+              <input
+                className="input mono"
+                aria-label={`Tier ${idx + 1} compare price`}
+                placeholder="Compare ($69)"
+                value={tier.compare_price || ''}
+                onChange={(e) => updateTier(idx, { compare_price: e.target.value })}
+              />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
               <input
                 className="input"
                 aria-label={`Tier ${idx + 1} billing period`}
@@ -144,6 +157,17 @@ export const BlockContentEditorsBusiness: React.FC<BlockContentEditorsBusinessPr
               value={tier.cta_label || ''}
               onChange={(e) => updateTier(idx, { cta_label: e.target.value })}
             />
+            {screens.length > 0 && (
+              <StudioSelect
+                ariaLabel={`Tier ${idx + 1} button destination`}
+                value={tier.cta_target || ''}
+                onChange={(v) => updateTier(idx, { cta_target: v })}
+                options={[
+                  { value: '', label: 'Use section tap action' },
+                  ...screens.map((s) => ({ value: s.id, label: `Open → ${s.title}` }))
+                ]}
+              />
+            )}
             <DelimitedTextarea
               rows={2}
               resetKey={`${block.id}-tier-${idx}-features`}
@@ -231,6 +255,28 @@ export const BlockContentEditorsBusiness: React.FC<BlockContentEditorsBusinessPr
             onChange={(e) => onPatchProps({ booking_url: e.target.value.trim() })}
           />
         </div>
+        {!str('booking_url').trim() && (
+          <div
+            style={{
+              padding: '8px 10px',
+              borderRadius: 9,
+              background: 'var(--recessed-bg)',
+              border: '1px solid var(--recessed-border)',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 7,
+              fontSize: 10.8,
+              color: 'var(--text-muted)',
+              lineHeight: 1.45
+            }}
+          >
+            <Info size={13} color="var(--accent)" style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>
+              <strong style={{ color: 'var(--text)' }}>Where do submissions go?</strong> Sent directly to your WordPress Admin email and saved under{' '}
+              <strong style={{ color: 'var(--text)' }}>WordPress Admin → Settings → Press2App Inquiries</strong>.
+            </span>
+          </div>
+        )}
       </div>
     );
   }
@@ -453,44 +499,57 @@ export const BlockContentEditorsBusiness: React.FC<BlockContentEditorsBusinessPr
   }
 
   if (block.type === 'loyalty_card') {
-    const syncOrders = props.sync_orders === true || block.data_binding === 'woo:orders';
+    const rawPointsSource = str('points_source');
+    const pointsSource: 'custom' | 'orders' | 'woo_points' =
+      rawPointsSource === 'woo_points'
+        ? 'woo_points'
+        : rawPointsSource === 'orders' || props.sync_orders === true || block.data_binding === 'woo:orders'
+          ? 'orders'
+          : 'custom';
+    const syncOrders = pointsSource !== 'custom';
+    const setLoyaltySource = (nextSrc: 'custom' | 'orders' | 'woo_points') => {
+      const nextProps = {
+        ...props,
+        points_source: nextSrc,
+        sync_orders: nextSrc !== 'custom'
+      };
+      if (onPatchBlock) {
+        onPatchBlock({
+          data_binding: nextSrc === 'custom' ? 'custom' : 'woo:orders',
+          props: nextProps
+        });
+      } else {
+        onPatchProps(nextProps);
+      }
+    };
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div>
           <span className="field-label">Stamps Source</span>
-          <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr', gap: 2 }}>
-            <button
-              type="button"
-              className={!syncOrders ? 'active' : ''}
-              style={{ fontSize: 10.5, height: 26 }}
-              onClick={() => {
-                if (onPatchBlock) {
-                  onPatchBlock({ data_binding: 'custom', props: { ...props, sync_orders: false } });
-                } else {
-                  onPatchProps({ sync_orders: false });
-                }
-              }}
-            >
-              Custom Pass
-            </button>
-            <button
-              type="button"
-              className={syncOrders ? 'active' : ''}
-              style={{ fontSize: 10.5, height: 26 }}
-              onClick={() => {
-                if (onPatchBlock) {
-                  onPatchBlock({ data_binding: 'woo:orders', props: { ...props, sync_orders: true } });
-                } else {
-                  onPatchProps({ sync_orders: true });
-                }
-              }}
-            >
-              Live Woo Orders
-            </button>
+          <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 2 }}>
+            {(
+              [
+                { id: 'custom', label: 'Custom Pass' },
+                { id: 'orders', label: 'Live WooCommerce Orders' },
+                { id: 'woo_points', label: 'Woo Points' }
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={pointsSource === opt.id ? 'active' : ''}
+                style={{ fontSize: 9.8, height: 26, padding: '0 2px' }}
+                onClick={() => setLoyaltySource(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
           {syncOrders && (
             <div style={{ fontSize: 10.5, color: 'var(--text-soft)', marginTop: 4, lineHeight: 1.4 }}>
-              Automatically counts completed WooCommerce orders for signed-in shoppers via the free Companion Plugin — zero extra plugins needed.
+              {pointsSource === 'woo_points'
+                ? 'Reads WooCommerce Points & Rewards or TeraWallet balance automatically when installed, falling back to completed orders otherwise.'
+                : 'Automatically counts completed WooCommerce orders for signed-in shoppers via the free Companion Plugin — zero extra plugins needed.'}
             </div>
           )}
         </div>
@@ -665,6 +724,20 @@ export const BlockContentEditorsBusiness: React.FC<BlockContentEditorsBusinessPr
     ];
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {onSelectSystemScreen && (
+          <button
+            type="button"
+            className="btn btn-soft btn-sm"
+            style={{ width: '100%', height: 30, justifyContent: 'space-between', padding: '0 10px', fontSize: 11.5 }}
+            onClick={() => onSelectSystemScreen('legal')}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <ShieldCheck size={13} color="var(--accent)" />
+              <span>Edit Policy Text &amp; URLs</span>
+            </span>
+            <ArrowRight size={12} />
+          </button>
+        )}
         <div>
           <label className="field-label" htmlFor="ed-leg-sub">Subtitle</label>
           <input
@@ -799,9 +872,10 @@ export const BlockContentEditorsBusiness: React.FC<BlockContentEditorsBusinessPr
   if (block.type === 'listing_cards') {
     const layout = str('layout', 'stack');
     const rawBind = (block.data_binding || 'custom').trim().toLowerCase();
+    const isCptBind = rawBind === 'wp:cpt' || rawBind.startsWith('wp:cpt_');
     const sourceKind: 'custom' | 'woo:all' | 'wp:latest_posts' | 'wp:cpt' =
-      rawBind.startsWith('woo:') ? 'woo:all' : rawBind === 'wp:latest_posts' ? 'wp:latest_posts' : rawBind === 'wp:cpt' ? 'wp:cpt' : 'custom';
-    const cptSlug = str('cpt_slug');
+      rawBind.startsWith('woo:') ? 'woo:all' : rawBind === 'wp:latest_posts' ? 'wp:latest_posts' : isCptBind ? 'wp:cpt' : 'custom';
+    const cptSlug = str('cpt_slug') || (rawBind.startsWith('wp:cpt_') ? rawBind.slice('wp:cpt_'.length) : '');
     const limitVal = Math.max(1, Math.min(20, Number(props.limit ?? 6) || 6));
     const items = Array.isArray(props.items)
       ? (props.items as Array<{
@@ -824,9 +898,9 @@ export const BlockContentEditorsBusiness: React.FC<BlockContentEditorsBusinessPr
             {(
               [
                 { id: 'custom', label: 'Custom Cards' },
-                { id: 'woo:all', label: 'Woo Products' },
-                { id: 'wp:latest_posts', label: 'WP Posts' },
-                { id: 'wp:cpt', label: 'Custom Post Type' }
+                { id: 'woo:all', label: 'WooCommerce Products' },
+                { id: 'wp:latest_posts', label: 'WordPress Posts' },
+                { id: 'wp:cpt', label: 'Custom WordPress Listings' }
               ] as const
             ).map((src) => (
               <button
@@ -852,7 +926,7 @@ export const BlockContentEditorsBusiness: React.FC<BlockContentEditorsBusinessPr
           <div style={compactCardStyle}>
             {sourceKind === 'wp:cpt' && (
               <div>
-                <label className="field-label" htmlFor="ed-lc-cpt">WordPress Post Type Slug</label>
+                <label className="field-label" htmlFor="ed-lc-cpt">Listing Type Name (from your plugin)</label>
                 <input
                   id="ed-lc-cpt"
                   className="input mono"

@@ -10,7 +10,7 @@ func buildDeleteAccountScreenTSX() string {
 	return `// App Store Guideline 5.1.1(v) & Google Play Data Safety — 10-Second Countdown Delete Account
 // Calls WAF-safe POST /wp-json/sleek/v1/account/delete (so Cloudflare/ModSecurity never 403s HTTP DELETE).
 import React, { useEffect, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { deleteAccount, isOfflineSource } from "../api/storeApi";
 import { useStore } from "../state/StoreContext";
@@ -90,36 +90,42 @@ export function DeleteAccountScreen({ onDeleted }: { onDeleted?: () => void | Pr
   };
 
   return (
-    <View style={{ padding: 20, gap: 12 }}>
-      <Text style={{ fontSize: 18, fontWeight: "700", color: "#DC2626" }}>Delete Account</Text>
-      <Text style={{ fontSize: 13, color: tokens.muted, lineHeight: 20 }}>
-        Enter your current password to permanently delete your mobile customer account. Order history is anonymized per privacy rules. Accounts with publishing or store admin roles are protected and cannot be deleted from mobile.
-      </Text>
-      <TextInput
-        secureTextEntry
-        placeholder="Confirm password"
-        placeholderTextColor={tokens.muted}
-        value={password}
-        onChangeText={setPassword}
-        style={{ borderWidth: 1, borderColor: borderCol, borderRadius: 10, padding: 12, color: tokens.text, backgroundColor: tokens.card }}
-      />
-      <Pressable
-        onPress={() => void handleDelete()}
-        disabled={countdown > 0 || !password.trim() || busy}
-        style={{
-          backgroundColor: countdown > 0 ? "#94A3B8" : "#DC2626",
-          paddingVertical: 12,
-          borderRadius: 12,
-          borderCurve: "continuous",
-          alignItems: "center",
-        }}
-      >
-        <Text style={{ color: "#FFFFFF", fontWeight: "700", fontVariant: ["tabular-nums"] }}>
-          {countdown > 0 ? "Wait " + countdown + "s before confirming" : busy ? "Deleting..." : "Permanently Delete Account"}
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 12 }}>
+        <Text style={{ fontSize: 18, fontWeight: "700", color: tokens.errorText }}>Delete Account</Text>
+        <Text style={{ fontSize: 13, color: tokens.muted, lineHeight: 20 }}>
+          Enter your current password to permanently delete your mobile customer account. Order history is anonymized per privacy rules. Accounts with publishing or store admin roles are protected and cannot be deleted from mobile.
         </Text>
-      </Pressable>
-      {status !== "" && <Text style={{ fontSize: 12.5, color: tokens.muted }}>{status}</Text>}
-    </View>
+        <TextInput
+          secureTextEntry
+          placeholder="Confirm password"
+          placeholderTextColor={tokens.muted}
+          value={password}
+          onChangeText={setPassword}
+          style={{ borderWidth: 1, borderColor: borderCol, borderRadius: 10, padding: 12, color: tokens.text, backgroundColor: tokens.card }}
+        />
+        <Pressable
+          onPress={() => void handleDelete()}
+          disabled={countdown > 0 || !password.trim() || busy}
+          style={{
+            backgroundColor: countdown > 0 ? "#64748B" : "#DC2626",
+            opacity: countdown > 0 || !password.trim() || busy ? 0.45 : 1,
+            paddingVertical: 12,
+            borderRadius: 12,
+            borderCurve: "continuous",
+            alignItems: "center",
+          }}
+        >
+          <Text style={{ color: "#FFFFFF", fontWeight: "700", fontVariant: ["tabular-nums"] }}>
+            {countdown > 0 ? "Wait " + countdown + "s before confirming" : busy ? "Deleting..." : "Permanently Delete Account"}
+          </Text>
+        </Pressable>
+        {status !== "" && <Text style={{ fontSize: 12.5, color: tokens.muted }}>{status}</Text>}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 `
@@ -128,6 +134,7 @@ export function DeleteAccountScreen({ onDeleted }: { onDeleted?: () => void | Pr
 func buildForceUpdateModalTSX() string {
 	return `import React from "react";
 import { Linking, Modal, Platform, Pressable, Text, View } from "react-native";
+import { useThemeTokens } from "../../hooks/useThemeTokens";
 
 export function ForceUpdateModal({
   visible,
@@ -140,6 +147,7 @@ export function ForceUpdateModal({
   bundleId?: string;
   storeUrl?: string;
 }) {
+  const tokens = useThemeTokens();
   const cleanStoreUrl = storeUrl && storeUrl.trim().startsWith("https://") ? storeUrl.trim() : "";
   const playUrl = bundleId
     ? "https://play.google.com/store/apps/details?id=" + encodeURIComponent(bundleId)
@@ -153,21 +161,21 @@ export function ForceUpdateModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={() => {}}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "center", padding: 24 }}>
-        <View style={{ backgroundColor: "#FFFFFF", borderRadius: 18, borderCurve: "continuous", padding: 20, gap: 12 }}>
-          <Text style={{ fontSize: 17, fontWeight: "700", color: "#111318" }}>Update Required</Text>
-          <Text style={{ fontSize: 13.5, color: "#525B6C", lineHeight: 20 }}>
+      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.68)", justifyContent: "center", padding: 24 }}>
+        <View style={{ backgroundColor: tokens.card, borderWidth: 1, borderColor: tokens.border, borderRadius: 18, borderCurve: "continuous", padding: 20, gap: 12 }}>
+          <Text style={{ fontSize: 17, fontWeight: "700", color: tokens.text }}>Update Required</Text>
+          <Text style={{ fontSize: 13.5, color: tokens.muted, lineHeight: 20 }}>
             Please update to version {minVersion} or newer for the latest security and checkout improvements.
           </Text>
           {targetUrl !== "" ? (
             <Pressable
               onPress={handleUpdate}
-              style={{ backgroundColor: "#0284C7", borderRadius: 12, borderCurve: "continuous", paddingVertical: 11, alignItems: "center" }}
+              style={{ backgroundColor: tokens.accent, borderRadius: 12, borderCurve: "continuous", paddingVertical: 11, alignItems: "center" }}
             >
-              <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>Update Now</Text>
+              <Text style={{ color: tokens.accentInk, fontWeight: "700" }}>Update Now</Text>
             </Pressable>
           ) : (
-            <Text style={{ fontSize: 12.5, color: "#64748B", textAlign: "center" }}>
+            <Text style={{ fontSize: 12.5, color: tokens.muted, textAlign: "center" }}>
               Open the App Store to install version {minVersion}.
             </Text>
           )}
@@ -182,7 +190,8 @@ export function ForceUpdateModal({
 func buildReportCommentSheetTSX() string {
 	return `// Apple App Store Guideline 1.2 UGC Moderation — Report Content & Block Author Sheet
 import React, { useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import Feather from "@expo/vector-icons/Feather";
 import { blockAuthorName, isOfflineSource, submitUgcReport } from "../api/storeApi";
 import { useThemeTokens } from "../../hooks/useThemeTokens";
 
@@ -237,56 +246,87 @@ export function ReportCommentSheet({
   };
 
   return (
-    <View style={{ padding: 16, gap: 10 }}>
-      <Text style={{ fontWeight: "700", fontSize: 15, color: tokens.text }}>Report Inappropriate Content</Text>
-      {!validTarget && (
-        <Text style={{ fontSize: 12.5, color: "#DC2626" }}>
-          Missing content reference ID — open this form from an article or comment.
-        </Text>
-      )}
-      <TextInput
-        placeholder="Describe why this content should be reviewed..."
-        placeholderTextColor={tokens.muted}
-        value={reason}
-        onChangeText={setReason}
-        multiline
-        style={{ borderWidth: 1, borderColor: borderCol, borderRadius: 10, padding: 10, minHeight: 72, color: tokens.text, backgroundColor: tokens.card }}
-      />
-      {errorMsg !== "" && <Text style={{ fontSize: 12.5, color: "#DC2626" }}>{errorMsg}</Text>}
-      <Pressable
-        onPress={() => void submitReport()}
-        disabled={busy || !validTarget || !reason.trim()}
-        style={{
-          backgroundColor: busy || !validTarget || !reason.trim() ? "#94A3B8" : tokens.accent,
-          paddingVertical: 10,
-          borderRadius: 10,
-          borderCurve: "continuous",
-          alignItems: "center",
-        }}
-      >
-        <Text style={{ color: "#FFFFFF", fontWeight: "600" }}>
-          {busy ? "Submitting..." : sent ? "Report Queued" : "Submit Report"}
-        </Text>
-      </Pressable>
-      {authorName.trim() !== "" && (
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 10 }}>
+        {sent ? (
+          <View
+            style={{
+              backgroundColor: "rgba(5, 150, 105, 0.14)",
+              borderWidth: 1,
+              borderColor: "rgba(5, 150, 105, 0.35)",
+              borderRadius: 14,
+              padding: 18,
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#059669", alignItems: "center", justifyContent: "center" }}>
+              <Feather name="check" size={20} color="#FFFFFF" />
+            </View>
+            <Text style={{ fontSize: 16, fontWeight: "800", color: "#059669" }}>Report Submitted</Text>
+            <Text style={{ fontSize: 13, color: tokens.muted, textAlign: "center" }}>
+              Thank you. Our moderation team will review this content shortly.
+            </Text>
+          </View>
+        ) : (
+        <>
+        <Text style={{ fontWeight: "700", fontSize: 15, color: tokens.text }}>Report Inappropriate Content</Text>
+        {!validTarget && (
+          <Text style={{ fontSize: 12.5, color: tokens.errorText }}>
+            Missing content reference ID — open this form from an article or comment.
+          </Text>
+        )}
+        <TextInput
+          placeholder="Describe why this content should be reviewed..."
+          placeholderTextColor={tokens.muted}
+          value={reason}
+          onChangeText={setReason}
+          multiline
+          style={{ borderWidth: 1, borderColor: borderCol, borderRadius: 10, padding: 10, minHeight: 72, color: tokens.text, backgroundColor: tokens.card }}
+        />
+        {errorMsg !== "" && <Text style={{ fontSize: 12.5, color: tokens.errorText }}>{errorMsg}</Text>}
         <Pressable
-          onPress={() => void handleBlockAuthor()}
-          disabled={blocked}
+          onPress={() => void submitReport()}
+          disabled={busy || !validTarget || !reason.trim()}
           style={{
-            borderWidth: 1,
-            borderColor: blocked ? "#94A3B8" : "#DC2626",
+            backgroundColor: tokens.accent,
+            opacity: busy || !validTarget || !reason.trim() ? 0.45 : 1,
             paddingVertical: 10,
             borderRadius: 10,
             borderCurve: "continuous",
             alignItems: "center",
           }}
         >
-          <Text style={{ color: blocked ? "#94A3B8" : "#DC2626", fontWeight: "600", fontSize: 13 }}>
-            {blocked ? "Author Hidden on This Device" : "Hide All Comments from " + authorName.trim()}
+          <Text style={{ color: tokens.accentInk, fontWeight: "700" }}>
+            {busy ? "Submitting..." : "Submit Report"}
           </Text>
         </Pressable>
-      )}
-    </View>
+        {authorName.trim() !== "" && (
+          <Pressable
+            onPress={() => void handleBlockAuthor()}
+            disabled={blocked}
+            style={{
+              borderWidth: 1,
+              borderColor: blocked ? "#94A3B8" : tokens.errorText,
+              opacity: blocked ? 0.55 : 1,
+              paddingVertical: 10,
+              borderRadius: 10,
+              borderCurve: "continuous",
+              alignItems: "center",
+            }}
+          >
+            <Text style={{ color: blocked ? "#94A3B8" : tokens.errorText, fontWeight: "600", fontSize: 13 }}>
+              {blocked ? "Author Hidden on This Device" : "Hide All Comments from " + authorName.trim()}
+            </Text>
+          </Pressable>
+        )}
+        </>
+        )}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 `
@@ -341,7 +381,7 @@ func buildPermissionDisclosureModalTSX() string {
 // Supports inline={true} to render as an absolute overlay View when already inside a parent Modal (prevents iOS nested Modal bugs).
 import React from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { pickContrastInk } from "../../hooks/useThemeTokens";
+import { pickContrastInk, useThemeTokens } from "../../hooks/useThemeTokens";
 
 export type DisclosurePermissionKind = "camera" | "notifications" | "biometrics";
 
@@ -378,28 +418,30 @@ export function PermissionDisclosureModal({
   onAccept: () => void;
   onDecline: () => void;
 }) {
+  const tokens = useThemeTokens();
   const copy = PERMISSION_COPY[kind];
-  const btnInk = pickContrastInk(accentHex);
+  const btnBg = accentHex || tokens.accent;
+  const btnInk = pickContrastInk(btnBg);
   const card = (
-    <View style={{ backgroundColor: "#FFFFFF", borderRadius: 20, borderCurve: "continuous", padding: 22, gap: 12 }}>
-      <Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase", color: accentHex }}>
+    <View style={{ backgroundColor: tokens.card, borderWidth: 1, borderColor: tokens.border, borderRadius: 20, borderCurve: "continuous", padding: 22, gap: 12 }}>
+      <Text style={{ fontSize: 11, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase", color: btnBg }}>
         Permission Disclosure
       </Text>
-      <Text style={{ fontSize: 17, fontWeight: "700", color: "#111318" }}>{copy.title}</Text>
-      <Text style={{ fontSize: 13.5, color: "#334155", lineHeight: 20 }}>{copy.reason}</Text>
-      <Text style={{ fontSize: 12, color: "#64748B", lineHeight: 18 }}>{copy.privacyNote}</Text>
+      <Text style={{ fontSize: 17, fontWeight: "700", color: tokens.text }}>{copy.title}</Text>
+      <Text style={{ fontSize: 13.5, color: tokens.text, opacity: 0.9, lineHeight: 20 }}>{copy.reason}</Text>
+      <Text style={{ fontSize: 12, color: tokens.muted, lineHeight: 18 }}>{copy.privacyNote}</Text>
       <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
         <Pressable
           accessibilityRole="button"
           onPress={onDecline}
-          style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", borderWidth: 1, borderColor: "#CBD5E1", alignItems: "center" }}
+          style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", borderWidth: 1, borderColor: tokens.border, alignItems: "center" }}
         >
-          <Text style={{ color: "#334155", fontWeight: "600", fontSize: 13.5 }}>Not Now</Text>
+          <Text style={{ color: tokens.text, fontWeight: "600", fontSize: 13.5 }}>Not Now</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
           onPress={onAccept}
-          style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", backgroundColor: accentHex, alignItems: "center" }}
+          style={{ flex: 1, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", backgroundColor: btnBg, alignItems: "center" }}
         >
           <Text style={{ color: btnInk, fontWeight: "700", fontSize: 13.5 }}>Continue</Text>
         </Pressable>
@@ -413,7 +455,7 @@ export function PermissionDisclosureModal({
       <View
         accessibilityViewIsModal
         style={[
-          StyleSheet.absoluteFillObject,
+          StyleSheet.absoluteFill,
           { zIndex: 50, backgroundColor: "rgba(8,9,12,0.72)", justifyContent: "center", padding: 24 },
         ]}
       >

@@ -91,6 +91,14 @@ function sleek_p2a_send_push_notification( $push_token, $title, $body, $data = a
 		if ( '' === $project_id || '' === $oauth_bearer ) {
 			return new WP_Error( 'sleek_fcm_unconfigured', 'FCM HTTP v1 project_id or OAuth2 bearer token not configured.' );
 		}
+		$fcm_data = array();
+		if ( is_array( $data ) ) {
+			foreach ( $data as $dk => $dv ) {
+				if ( is_scalar( $dv ) ) {
+					$fcm_data[ (string) $dk ] = (string) $dv;
+				}
+			}
+		}
 		return wp_remote_post(
 			sprintf( 'https://fcm.googleapis.com/v1/projects/%s/messages:send', rawurlencode( $project_id ) ),
 			array(
@@ -103,7 +111,7 @@ function sleek_p2a_send_push_notification( $push_token, $title, $body, $data = a
 					'message' => array(
 						'token'        => $push_token,
 						'notification' => array( 'title' => $title, 'body' => $body ),
-						'data'         => $data,
+						'data'         => $fcm_data,
 					),
 				) ),
 			)
@@ -183,7 +191,7 @@ function sleek_p2a_on_order_status_changed( $order_id, $old_status, $new_status,
 		'body'        => sprintf( 'Your order status is now %s.', $status_label ),
 		'data'        => array(
 			'type'     => 'order_status',
-			'order_id' => (int) $order->get_id(),
+			'order_id' => (string) $order->get_id(),
 			'status'   => (string) $new_status,
 		),
 	);

@@ -21,6 +21,7 @@ function resolveBlockVisualOverrides(
     bg_color?: string;
     text_color?: string;
     font_preset?: string;
+    text_size?: string;
     font_size?: string;
     text_align?: string;
     radius?: string;
@@ -58,8 +59,9 @@ function resolveBlockVisualOverrides(
     }
   }
 
+  const sizeToken = (st.text_size || st.font_size || "").trim().toLowerCase();
   const fontScale =
-    st.font_size === "sm" ? 0.9 : st.font_size === "lg" ? 1.15 : st.font_size === "xl" ? 1.25 : 1;
+    sizeToken === "sm" ? 0.9 : sizeToken === "lg" ? 1.15 : sizeToken === "xl" ? 1.25 : 1;
 
   const textAlign =
     st.text_align === "center" || st.text_align === "right" || st.text_align === "left"
@@ -201,33 +203,16 @@ function TabbedFeedBlock({ block, accent }: { block: ScreenBlock; accent: string
         </View>
 ): (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-          {products.map((p) => {
-            const imgSrc = resolveBlockImageSource(p.images?.[0]?.src, p.slug, "hero-desk");
-            return (
-              <Pressable
-                key={p.id}
-                onPress={() => router.push(("/product/" + p.id) as never)}
-                style={[
-                  getPresetCardStyle(block.style_preset, tokens, borderCol, ov.cardStyle),
-                  {
-                    width: "47%%",
-                    padding: 0,
-                    overflow: "hidden",
-                  },
-                ]}
-              >
-                {imgSrc ? (
-                  <Image source={imgSrc} cachePolicy="memory-disk" contentFit="cover" style={{ width: "100%%", height: 104 }} />
-                ) : null}
-                <View style={{ padding: 10, gap: 4 }}>
-                  <Text style={{ fontSize: 13 * ov.fontScale, fontWeight: "700", color: ov.textColor || tokens.text, textAlign: ov.textAlign }} numberOfLines={2}>{p.name}</Text>
-                  <Text style={{ fontSize: 13.5, fontWeight: "800", color: accent, fontVariant: ["tabular-nums"], textAlign: ov.textAlign }}>
-                    {formatMinorPrice(p.prices.price, p.prices.currency_minor_unit, p.prices.currency_symbol, p.prices.currency_prefix, p.prices.currency_suffix)}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
+          {products.map((p) => (
+            <UnifiedProductCard
+              key={p.id}
+              item={p}
+              accent={accent}
+              imageHeight={108}
+              recyclingPrefix="tab-p"
+              cardStyle={{ width: "47%%" }}
+            />
+          ))}
         </View>
 )}
     </View>
@@ -291,8 +276,6 @@ function getPresetCardStyle(
         borderCurve: "continuous" as const,
         borderWidth: 1,
         borderColor: borderCol,
-        borderLeftWidth: 3,
-        borderLeftColor: tokens.accent,
         padding: basePad + 3,
       };
     default:
@@ -321,7 +304,7 @@ function BentoGridBlock({
   const router = useRouter();
   const tokens = useThemeTokens();
   const { lang } = useStore();
-  const borderCol = tokens.isDark ? "rgba(255,255,255,0.08)": "rgba(15,23,42,0.08)";
+  const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)" : "rgba(15,23,42,0.08)";
   const [liveProducts, setLiveProducts] = useState<StoreProduct[]>([]);
   const [loading, setLoading] = useState(!isOfflineSource());
 
@@ -332,11 +315,11 @@ function BentoGridBlock({
       return;
     }
     void fetchStoreProductsPage({ page: 1, perPage: 3, lang })
-.then((res) => {
+      .then((res) => {
         if (active) setLiveProducts(res.items.slice(0, 3));
       })
-.catch(() => {})
-.finally(() => {
+      .catch(() => {})
+      .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
@@ -347,13 +330,24 @@ function BentoGridBlock({
   const primaryTile = block.props?.primary_tile as { badge?: string; title?: string; meta?: string; photo?: string; image_url?: string } | undefined;
   const secondaryTiles = Array.isArray(block.props?.secondary_tiles)
     ? (block.props.secondary_tiles as Array<{ badge?: string; title?: string; meta?: string; photo?: string; image_url?: string }>)
-: [];
+    : [];
   const hasCustomTiles =
     block.data_binding === "custom" ||
     Boolean(primaryTile && (primaryTile.image_url || primaryTile.photo || primaryTile.title)) ||
     secondaryTiles.length > 0;
 
-  // On live connected stores without explicit custom Bento tiles, render real WooCommerce products.
+  type NormalizedBentoTile = {
+    key: string;
+    badge: string;
+    title: string;
+    meta?: string;
+    imgSrc: ReturnType<typeof resolveBlockImageSource>;
+    onPress: () => void;
+  };
+
+  let primaryItem: NormalizedBentoTile | null = null;
+  let secondaryItems: NormalizedBentoTile[] = [];
+
   if (!isOfflineSource() && !hasCustomTiles) {
     if (loading) {
       return (
@@ -361,144 +355,430 @@ function BentoGridBlock({
           <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.text, fontFamily: tokens.headingFont }}>{block.title}</Text>
           <ActivityIndicator color={accent} />
         </View>
-);
+      );
     }
-    if (liveProducts.length === 0) {
-      return null;
-    }
-    const primary = liveProducts[0];
-    const secondary = liveProducts.slice(1, 3);
-    const primaryPrice = formatMinorPrice(primary.prices.price, primary.prices.currency_minor_unit, primary.prices.currency_symbol, primary.prices.currency_prefix, primary.prices.currency_suffix);
-    const primaryInk = pickContrastInk(accent);
-    return (
-      <View style={{ gap: 8 }}>
-        <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.text, fontFamily: tokens.headingFont }}>{block.title}</Text>
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <Pressable
-            onPress={() => router.push(("/product/" + primary.id) as never)}
-            style={({ pressed }) => ({
-              flex: isTablet ? 1.15: 1.08,
-              minHeight: 176,
-              opacity: pressed ? 0.92: 1,
-              borderRadius: tokens.radius,
-              borderCurve: "continuous",
-              backgroundColor: accent,
-              overflow: "hidden",
-              justifyContent: "space-between",
-            })}
-          >
-            {primary.images?.[0]?.src ? (
-              <Image source={{ uri: primary.images[0].src }} cachePolicy="memory-disk" contentFit="cover" style={{ width: "100%%", height: 96 }} />
-): null}
-            <View style={{ padding: 12, gap: 3 }}>
-              <Text style={{ fontSize: 10, fontWeight: "700", color: primaryInk, opacity: 0.85 }}>FEATURED</Text>
-              <Text style={{ fontSize: 15, fontWeight: "700", color: primaryInk }} numberOfLines={2}>{primary.name}</Text>
-              <Text style={{ fontSize: 12.5, fontWeight: "700", color: primaryInk, opacity: 0.92, fontVariant: ["tabular-nums"] }}>{primaryPrice}</Text>
-            </View>
-          </Pressable>
-          {secondary.length > 0 && (
-            <View style={{ flex: isTablet ? 2: 0.92, flexDirection: isTablet ? "row": "column", gap: 10 }}>
-              {secondary.map((item) => {
-                const priceTxt = formatMinorPrice(item.prices.price, item.prices.currency_minor_unit, item.prices.currency_symbol, item.prices.currency_prefix, item.prices.currency_suffix);
-                return (
-                  <Pressable
-                    key={item.id}
-                    onPress={() => router.push(("/product/" + item.id) as never)}
-                    style={({ pressed }) => ({
-                      flex: 1,
-                      minHeight: isTablet ? 176: 83,
-                      opacity: pressed ? 0.92: 1,
-                      borderRadius: tokens.radius,
-                      borderCurve: "continuous",
-                      backgroundColor: tokens.card,
-                      borderWidth: 1,
-                      borderColor: borderCol,
-                      overflow: "hidden",
-                      justifyContent: "space-between",
-                    })}
-                  >
-                    {item.images?.[0]?.src ? (
-                      <Image source={{ uri: item.images[0].src }} cachePolicy="memory-disk" contentFit="cover" style={{ width: "100%%", height: 48 }} />
-): null}
-                    <View style={{ padding: 10, gap: 2 }}>
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.text }} numberOfLines={1}>{item.name}</Text>
-                      <Text style={{ fontSize: 12, fontWeight: "700", color: accent, fontVariant: ["tabular-nums"] }}>{priceTxt}</Text>
-                    </View>
-                  </Pressable>
-);
-              })}
-            </View>
-)}
-        </View>
-      </View>
-);
+    if (liveProducts.length === 0) return null;
+    const p0 = liveProducts[0];
+    primaryItem = {
+      key: "live-" + p0.id,
+      badge: (p0.categories?.[0]?.name || "FEATURED").toUpperCase().slice(0, 14),
+      title: p0.name,
+      meta: formatMinorPrice(p0.prices.price, p0.prices.currency_minor_unit, p0.prices.currency_symbol, p0.prices.currency_prefix, p0.prices.currency_suffix),
+      imgSrc: resolveBlockImageSource(p0.images?.[0]?.src, p0.slug, "hero-desk"),
+      onPress: () => router.push(("/product/" + p0.id) as never),
+    };
+    secondaryItems = liveProducts.slice(1, 3).map((item, idx) => ({
+      key: "live-" + item.id,
+      badge: (item.categories?.[0]?.name || "PICK").toUpperCase().slice(0, 14),
+      title: item.name,
+      meta: formatMinorPrice(item.prices.price, item.prices.currency_minor_unit, item.prices.currency_symbol, item.prices.currency_prefix, item.prices.currency_suffix),
+      imgSrc: resolveBlockImageSource(item.images?.[0]?.src, item.slug, idx === 0 ? "keyboard" : "headphones"),
+      onPress: () => router.push(("/product/" + item.id) as never),
+    }));
+  } else {
+    primaryItem = {
+      key: "custom-primary",
+      badge: (primaryTile?.badge || "FEATURED").toUpperCase(),
+      title: primaryTile?.title || block.title || "Featured Collection",
+      meta: primaryTile?.meta,
+      imgSrc: resolveBlockImageSource(primaryTile?.image_url, primaryTile?.photo, "hero-desk"),
+      onPress: onFallbackAction,
+    };
+    secondaryItems = secondaryTiles.slice(0, 2).map((tile, tIdx) => ({
+      key: "custom-sec-" + tIdx,
+      badge: (tile.badge || "PICK").toUpperCase(),
+      title: tile.title || "Collection",
+      meta: tile.meta,
+      imgSrc: resolveBlockImageSource(tile.image_url, tile.photo, tIdx === 0 ? "keyboard" : "headphones"),
+      onPress: onFallbackAction,
+    }));
   }
 
-  // Offline sample preview or custom-configured Bento tiles with real photography support.
-  const primarySrc = resolveBlockImageSource(primaryTile?.image_url, primaryTile?.photo, "hero-desk");
   return (
-    <View style={{ gap: 8 }}>
-      <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.text, fontFamily: tokens.headingFont }}>{block.title}</Text>
+    <View style={{ gap: 9 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+        <Text style={{ fontSize: 15.5, fontWeight: "800", color: tokens.text, fontFamily: tokens.headingFont }}>{block.title}</Text>
+        <Pressable onPress={onFallbackAction} hitSlop={6}>
+          <Text style={{ fontSize: 12.5, fontWeight: "700", color: accent }}>Explore →</Text>
+        </Pressable>
+      </View>
       <View style={{ flexDirection: "row", gap: 10 }}>
         <Pressable
-          onPress={onFallbackAction}
+          onPress={primaryItem.onPress}
           style={({ pressed }) => ({
-            flex: isTablet ? 1.15: 1.08,
-            minHeight: 168,
-            opacity: pressed ? 0.92: 1,
+            flex: isTablet ? 1.15 : 1.08,
+            minHeight: 192,
+            opacity: pressed ? 0.92 : 1,
             borderRadius: tokens.radius,
             borderCurve: "continuous",
-            backgroundColor: accent,
+            backgroundColor: "#0F131A",
+            borderWidth: 1,
+            borderColor: borderCol,
             overflow: "hidden",
-            justifyContent: "flex-end",
+            justifyContent: "space-between",
+            padding: 13,
             position: "relative",
           })}
         >
-          {primarySrc ? (
-            <Image source={primarySrc} cachePolicy="memory-disk" contentFit="cover" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} />
-): null}
-          <View style={{ backgroundColor: "rgba(9,14,23,0.58)", padding: 14, gap: 4 }}>
-            <Text style={{ fontSize: 10, fontWeight: "700", color: "rgba(255,255,255,0.88)" }}>{primaryTile?.badge || "COLLECTION"}</Text>
-            <Text style={{ fontSize: 16, fontWeight: "700", color: "#FFFFFF", fontFamily: tokens.headingFont }}>{primaryTile?.title || block.title}</Text>
-            {primaryTile?.meta ? <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.85)" }}>{primaryTile.meta}</Text>: null}
+          {primaryItem.imgSrc ? (
+            <Image source={primaryItem.imgSrc} cachePolicy="memory-disk" contentFit="cover" style={StyleSheet.absoluteFill} />
+          ) : null}
+          <HeroScrimOverlay />
+          <View style={{ alignSelf: "flex-start", backgroundColor: accent, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
+            <Text style={{ fontSize: 9.5, fontWeight: "800", color: pickContrastInk(accent), letterSpacing: 0.5 }}>{primaryItem.badge}</Text>
+          </View>
+          <View style={{ gap: 4 }}>
+            <Text style={{ fontSize: 16, fontWeight: "800", color: "#FFFFFF", fontFamily: tokens.headingFont }} numberOfLines={2}>
+              {primaryItem.title}
+            </Text>
+            {primaryItem.meta ? (
+              <View style={{ alignSelf: "flex-start", backgroundColor: "rgba(15,23,42,0.72)", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#FFFFFF", fontVariant: ["tabular-nums"] }}>{primaryItem.meta}</Text>
+              </View>
+            ) : null}
           </View>
         </Pressable>
-        {secondaryTiles.length > 0 && (
-          <View style={{ flex: isTablet ? 2: 0.92, flexDirection: isTablet ? "row": "column", gap: 10 }}>
-            {secondaryTiles.slice(0, 2).map((tile, tIdx) => {
-              const tileSrc = resolveBlockImageSource(tile.image_url, tile.photo, tIdx === 0 ? "keyboard": "headphones");
-              return (
+
+        {secondaryItems.length > 0 && (
+          <View style={{ flex: isTablet ? 2 : 0.92, flexDirection: isTablet ? "row" : "column", gap: 10 }}>
+            {secondaryItems.map((tile) => (
               <Pressable
-                key={tIdx}
-                onPress={onFallbackAction}
-                style={({ pressed }) => [
-                  getPresetCardStyle(block.style_preset, tokens, borderCol),
-                  {
-                    flex: 1,
-                    minHeight: isTablet ? 168: 79,
-                    opacity: pressed ? 0.92: 1,
-                    padding: 0,
-                    overflow: "hidden",
-                    justifyContent: "space-between",
-                  },
-                ]}
+                key={tile.key}
+                onPress={tile.onPress}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  minHeight: isTablet ? 192 : 91,
+                  opacity: pressed ? 0.92 : 1,
+                  borderRadius: tokens.radius,
+                  borderCurve: "continuous",
+                  backgroundColor: "#0F131A",
+                  borderWidth: 1,
+                  borderColor: borderCol,
+                  overflow: "hidden",
+                  justifyContent: "space-between",
+                  padding: 10,
+                  position: "relative",
+                })}
               >
-                {tileSrc ? (
-                  <Image source={tileSrc} cachePolicy="memory-disk" contentFit="cover" style={{ width: "100%%", height: 46 }} />
-): null}
-                <View style={{ padding: 10, gap: 2 }}>
-                  <Text style={{ fontSize: 10, fontWeight: "700", color: accent }}>{tile.badge || "COLLECTION"}</Text>
-                  <Text style={{ fontSize: 13.5, fontWeight: "700", color: tokens.text }} numberOfLines={1}>{tile.title || "Collection"}</Text>
-                  {tile.meta ? <Text style={{ fontSize: 11.5, color: tokens.muted }} numberOfLines={1}>{tile.meta}</Text>: null}
+                {tile.imgSrc ? (
+                  <Image source={tile.imgSrc} cachePolicy="memory-disk" contentFit="cover" style={StyleSheet.absoluteFill} />
+                ) : null}
+                <HeroScrimOverlay />
+                <View style={{ alignSelf: "flex-start", backgroundColor: "rgba(15,23,42,0.72)", paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: 999 }}>
+                  <Text style={{ fontSize: 9, fontWeight: "800", color: "#F8FAFC", letterSpacing: 0.5 }}>{tile.badge}</Text>
+                </View>
+                <View style={{ gap: 3 }}>
+                  <Text style={{ fontSize: 13.5, fontWeight: "800", color: "#FFFFFF" }} numberOfLines={1}>{tile.title}</Text>
+                  {tile.meta ? (
+                    <View style={{ alignSelf: "flex-start", backgroundColor: "rgba(15,23,42,0.7)", paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 }}>
+                      <Text style={{ fontSize: 11, fontWeight: "700", color: "#FFFFFF", fontVariant: ["tabular-nums"] }}>{tile.meta}</Text>
+                    </View>
+                  ) : null}
                 </View>
               </Pressable>
-);
-            })}
+            ))}
           </View>
-)}
+        )}
       </View>
     </View>
-);
+  );
+}
+
+interface HeroSlideItem {
+  title?: string;
+  subtitle?: string;
+  badge?: string;
+  cta_label?: string;
+  image_url?: string;
+  photo?: string;
+  action_target?: string;
+}
+
+function HeroSliderBlock({
+  block,
+  accent,
+  screenHorizPad,
+  onAction,
+}: {
+  block: ScreenBlock;
+  accent: string;
+  screenHorizPad: number;
+  onAction: (target?: string) => void;
+}) {
+  const { width: windowWidth } = useWindowDimensions();
+  const tokens = useThemeTokens();
+  const ov = resolveBlockVisualOverrides(block, tokens);
+  const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)" : "rgba(15,23,42,0.09)";
+  const fullBleed = Boolean(
+    block.props?.spacing &&
+      typeof block.props.spacing === "object" &&
+      (block.props.spacing as { full_bleed?: boolean }).full_bleed
+  );
+  const heroStyle =
+    block.props?.hero_style === "full_bleed" || block.props?.hero_style === "split_promo"
+      ? block.props.hero_style
+      : "card";
+  const imageFit = block.props?.image_fit === "contain" ? "contain" : "cover";
+  const imageFocal = block.props?.image_focal === "top" || block.props?.image_focal === "bottom" ? block.props.image_focal : "center";
+
+  const rawSlides = Array.isArray(block.props?.slides)
+    ? (block.props.slides as HeroSlideItem[]).filter((s) => s && typeof s === "object").slice(0, 5)
+    : [];
+  const slides: HeroSlideItem[] =
+    rawSlides.length > 0
+      ? rawSlides
+      : [
+          {
+            title: block.title,
+            subtitle: typeof block.props?.subtitle === "string" ? block.props.subtitle : "",
+            badge: typeof block.props?.badge === "string" ? block.props.badge : "",
+            cta_label: typeof block.props?.cta_label === "string" ? block.props.cta_label : "Explore",
+            image_url: typeof block.props?.image_url === "string" ? block.props.image_url : "",
+            photo: typeof block.props?.photo === "string" ? block.props.photo : "",
+          },
+        ];
+
+  const [activeIdx, setActiveIdx] = useState(0);
+  const isFullBleedHero = heroStyle === "full_bleed";
+  const slideWidth = Math.max(240, isFullBleedHero || fullBleed ? windowWidth : windowWidth - screenHorizPad * 2);
+
+  const renderSingleSlide = (slide: HeroSlideItem, idx: number) => {
+    const title = (slide.title && slide.title.trim()) || block.title;
+    const subtitle = typeof slide.subtitle === "string" ? slide.subtitle : "";
+    const badge = typeof slide.badge === "string" ? slide.badge.trim() : "";
+    const ctaLabel = (slide.cta_label && slide.cta_label.trim()) || "Explore";
+    const heroSrc = resolveBlockImageSource(slide.image_url, slide.photo, schema.starter_kit || "hero-desk");
+
+    if (heroStyle === "split_promo") {
+      return (
+        <Pressable
+          key={idx}
+          onPress={() => onAction(slide.action_target)}
+          style={({ pressed }) => [
+            getPresetCardStyle(block.style_preset, tokens, borderCol, ov.cardStyle),
+            {
+              width: slideWidth,
+              opacity: pressed ? 0.94 : 1,
+              borderRadius: fullBleed ? 0 : tokens.radius + 4,
+              padding: 14,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              backgroundColor: tokens.card,
+              maxHeight: windowWidth >= 600 ? 220 : undefined,
+            },
+          ]}
+        >
+          <View style={{ flex: 1.25, gap: 6 }}>
+            {badge !== "" && (
+              <View style={{ alignSelf: "flex-start", backgroundColor: normalizeHex6(accent, tokens.accent) + "1A", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
+                <Text style={{ fontSize: 10, fontWeight: "800", color: accent, letterSpacing: 0.5 }}>{badge}</Text>
+              </View>
+            )}
+            <Text style={{ fontSize: 18 * ov.fontScale, fontWeight: "800", color: ov.textColor || tokens.text, lineHeight: 23 * ov.fontScale, fontFamily: ov.fontFamily || tokens.headingFont, textAlign: ov.textAlign }}>
+              {title}
+            </Text>
+            {subtitle !== "" && (
+              <Text style={{ fontSize: 12.5 * ov.fontScale, color: ov.textColor || tokens.muted, lineHeight: 17 * ov.fontScale, textAlign: ov.textAlign }} numberOfLines={3}>{subtitle}</Text>
+            )}
+            {ctaLabel !== "" && (
+              <View style={{ alignSelf: "flex-start", backgroundColor: accent, paddingHorizontal: 13, paddingVertical: 8, borderRadius: 999, marginTop: 2 }}>
+                <Text style={{ fontSize: 12, fontWeight: "700", color: pickContrastInk(accent) }}>{ctaLabel}</Text>
+              </View>
+            )}
+          </View>
+          <View style={{ flex: 0.95, aspectRatio: windowWidth >= 600 ? 1.25 : 0.92, maxHeight: windowWidth >= 600 ? 190 : undefined, borderRadius: tokens.radius, overflow: "hidden", backgroundColor: tokens.bg, position: "relative" }}>
+            {heroSrc ? (
+              <Image source={heroSrc} cachePolicy="memory-disk" contentFit={imageFit} contentPosition={imageFocal} style={{ width: "100%%", height: "100%%" }} />
+            ) : null}
+            {tokens.isDark && (
+              <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(9,12,20,0.22)" }]} />
+            )}
+          </View>
+        </Pressable>
+      );
+    }
+
+    return (
+      <Pressable
+        key={idx}
+        onPress={() => onAction(slide.action_target)}
+        style={({ pressed }) => [
+          getPresetCardStyle(block.style_preset, tokens, borderCol),
+          {
+            width: slideWidth,
+            opacity: pressed ? 0.94 : 1,
+            borderRadius: fullBleed || isFullBleedHero ? 0 : tokens.radius + 4,
+            backgroundColor: "#0F131A",
+            borderWidth: 0,
+            padding: 0,
+            overflow: "hidden",
+            minHeight: isFullBleedHero ? 268 : 204,
+            justifyContent: "flex-end",
+            position: "relative",
+          },
+        ]}
+      >
+        {heroSrc ? (
+          <Image source={heroSrc} cachePolicy="memory-disk" contentFit={imageFit} contentPosition={imageFocal} style={StyleSheet.absoluteFill} />
+        ) : null}
+        <HeroScrimOverlay fullBleed={isFullBleedHero} />
+        <View style={{ padding: isFullBleedHero ? 20 : 18, gap: 8 }}>
+          {badge !== "" && (
+            <View style={{ alignSelf: "flex-start", backgroundColor: accent, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
+              <Text style={{ fontSize: 10.5, fontWeight: "800", color: pickContrastInk(accent), letterSpacing: 0.5 }}>{badge}</Text>
+            </View>
+          )}
+          <Text style={{ fontSize: (isFullBleedHero ? 25 : 21) * ov.fontScale, fontWeight: "800", color: ov.textColor || "#FFFFFF", lineHeight: (isFullBleedHero ? 31 : 27) * ov.fontScale, fontFamily: ov.fontFamily || tokens.headingFont, textAlign: ov.textAlign }}>
+            {title}
+          </Text>
+          {subtitle !== "" && (
+            <Text style={{ fontSize: 13.5 * ov.fontScale, color: ov.textColor || "rgba(255,255,255,0.9)", lineHeight: 19 * ov.fontScale, textAlign: ov.textAlign }}>{subtitle}</Text>
+          )}
+          {ctaLabel !== "" && (
+            <View style={{ alignSelf: "flex-start", backgroundColor: "#FFFFFF", paddingHorizontal: 15, paddingVertical: 9, borderRadius: 999, marginTop: 4 }}>
+              <Text style={{ fontSize: 12.5, fontWeight: "800", color: "#0F172A" }}>{ctaLabel} →</Text>
+            </View>
+          )}
+        </View>
+      </Pressable>
+    );
+  };
+
+  if (slides.length <= 1) {
+    return (
+      <View style={isFullBleedHero && !fullBleed ? { marginHorizontal: -screenHorizPad } : undefined}>
+        {renderSingleSlide(slides[0], 0)}
+      </View>
+    );
+  }
+
+  return (
+    <View style={[{ gap: 8 }, isFullBleedHero && !fullBleed ? { marginHorizontal: -screenHorizPad } : undefined]}>
+      <FlatList
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        data={slides}
+        keyExtractor={(_, idx) => block.id + "-slide-" + idx}
+        renderItem={({ item, index }) => renderSingleSlide(item, index)}
+        onMomentumScrollEnd={(ev) => {
+          const idx = Math.round(ev.nativeEvent.contentOffset.x / Math.max(1, slideWidth));
+          setActiveIdx(Math.max(0, Math.min(slides.length - 1, idx)));
+        }}
+      />
+      <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6 }}>
+        {slides.map((_, idx) => (
+          <View
+            key={idx}
+            style={{
+              width: idx === activeIdx ? 18 : 6,
+              height: 6,
+              borderRadius: 999,
+              backgroundColor: idx === activeIdx ? accent : borderCol,
+            }}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function RichTextBlock({ block, accent }: { block: ScreenBlock; accent: string }) {
+  const tokens = useThemeTokens();
+  const ov = resolveBlockVisualOverrides(block, tokens);
+  const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)" : "rgba(15,23,42,0.09)";
+  const wpPageSlug = typeof block.props?.wp_page_slug === "string" ? block.props.wp_page_slug.trim() : "";
+  const staticBody = typeof block.props?.body === "string" ? block.props.body : "";
+  const subtitle = typeof block.props?.subtitle === "string" ? block.props.subtitle : "";
+  const [syncedBody, setSyncedBody] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    if (!wpPageSlug || isOfflineSource()) {
+      setSyncedBody("");
+      return;
+    }
+    void fetchWordPressPageBySlug(wpPageSlug)
+      .then((pg) => {
+        if (active && pg?.content?.rendered) {
+          setSyncedBody(stripHtml(pg.content.rendered));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [wpPageSlug]);
+
+  const contentText = syncedBody || staticBody;
+  const lines = contentText.split(/\r?\n/);
+
+  const renderInline = (line: string, keyPrefix: string) => {
+    const parts = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g);
+    return parts.map((tok, idx) => {
+      if (tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) {
+        return <Text key={keyPrefix + "-" + idx} style={{ fontWeight: "700", color: ov.textColor || tokens.text }}>{tok.slice(2, -2)}</Text>;
+      }
+      if (tok.startsWith("*") && tok.endsWith("*") && tok.length > 2) {
+        return <Text key={keyPrefix + "-" + idx} style={{ fontStyle: "italic" }}>{tok.slice(1, -1)}</Text>;
+      }
+      const lm = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+      if (lm) {
+        return (
+          <Text
+            key={keyPrefix + "-" + idx}
+            onPress={() => void WebBrowser.openBrowserAsync(lm[2]).catch(() => {})}
+            style={{ color: accent, fontWeight: "600", textDecorationLine: "underline" }}
+          >
+            {lm[1]}
+          </Text>
+        );
+      }
+      return <React.Fragment key={keyPrefix + "-" + idx}>{tok}</React.Fragment>;
+    });
+  };
+
+  return (
+    <View style={[getPresetCardStyle(block.style_preset, tokens, borderCol, ov.cardStyle), { gap: 7 }]}>
+      <Text style={{ fontSize: 16 * ov.fontScale, fontWeight: "700", color: ov.textColor || tokens.text, fontFamily: ov.fontFamily || tokens.headingFont, textAlign: ov.textAlign }}>
+        {block.title}
+      </Text>
+      {subtitle !== "" && (
+        <Text style={{ fontSize: 13 * ov.fontScale, fontWeight: "600", color: accent, textAlign: ov.textAlign }}>{subtitle}</Text>
+      )}
+      {contentText !== "" && (
+        <View style={{ gap: 6 }}>
+          {lines.map((rawLine, idx) => {
+            const line = rawLine.trim();
+            if (!line) return <View key={idx} style={{ height: 4 }} />;
+            if (line.startsWith("## ")) {
+              return (
+                <Text key={idx} style={{ fontSize: 15 * ov.fontScale, fontWeight: "700", color: ov.textColor || tokens.text, marginTop: 2, textAlign: ov.textAlign }}>
+                  {renderInline(line.slice(3), "h-" + idx)}
+                </Text>
+              );
+            }
+            if (line.startsWith("- ") || line.startsWith("• ")) {
+              return (
+                <View key={idx} style={{ flexDirection: "row", gap: 6 }}>
+                  <Text style={{ color: accent, fontWeight: "800", fontSize: 13.5 * ov.fontScale }}>•</Text>
+                  <Text style={{ flex: 1, fontSize: 13.5 * ov.fontScale, color: ov.textColor || tokens.muted, lineHeight: 20 * ov.fontScale, textAlign: ov.textAlign }}>
+                    {renderInline(line.slice(2), "li-" + idx)}
+                  </Text>
+                </View>
+              );
+            }
+            return (
+              <Text key={idx} style={{ fontSize: 13.5 * ov.fontScale, color: ov.textColor || tokens.muted, lineHeight: 21 * ov.fontScale, textAlign: ov.textAlign }}>
+                {renderInline(line, "p-" + idx)}
+              </Text>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
 }
 
 function FaqAccordionBlock({ block, accent }: { block: ScreenBlock; accent: string }) {
@@ -537,7 +817,8 @@ function FaqAccordionBlock({ block, accent }: { block: ScreenBlock; accent: stri
 function ReviewsCarouselBlock({ block, accent }: { block: ScreenBlock; accent: string }) {
   const tokens = useThemeTokens();
   const ov = resolveBlockVisualOverrides(block, tokens);
-  const borderCol = tokens.isDark ? "rgba(255,255,255,0.08)": "rgba(15,23,42,0.08)";
+  const borderCol = tokens.isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
+  const accentHex6 = normalizeHex6(accent, tokens.accent);
   const forceCustom = block.data_binding === "custom";
   const [liveReviews, setLiveReviews] = useState<ProductReview[]>([]);
   const [loaded, setLoaded] = useState(isOfflineSource() || forceCustom);
@@ -546,17 +827,26 @@ function ReviewsCarouselBlock({ block, accent }: { block: ScreenBlock; accent: s
     let active = true;
     if (isOfflineSource() || forceCustom) return;
     void fetchRecentStoreReviews(6)
-.then((items) => {
+      .then((items) => {
         if (active) setLiveReviews(items);
       })
-.catch(() => {})
-.finally(() => {
+      .catch(() => {})
+      .finally(() => {
         if (active) setLoaded(true);
       });
     return () => {
       active = false;
     };
   }, [forceCustom]);
+
+  const toInitials = (name: string) =>
+    (name || "C")
+      .trim()
+      .split(/\s+/)
+      .map((w) => w[0] || "")
+      .join("")
+      .slice(0, 2)
+      .toUpperCase();
 
   // Live stores display real WooCommerce reviews unless data_binding === "custom"; "Verified" badge is rendered ONLY when WooCommerce returns verified === true.
   if (!isOfflineSource() && !forceCustom) {
@@ -566,64 +856,98 @@ function ReviewsCarouselBlock({ block, accent }: { block: ScreenBlock; accent: s
           <Text style={{ fontSize: 14.5 * ov.fontScale, fontWeight: "700", color: ov.textColor || tokens.text, fontFamily: ov.fontFamily || tokens.headingFont, textAlign: ov.textAlign }}>{block.title}</Text>
           <ActivityIndicator color={accent} />
         </View>
-);
+      );
     }
     if (liveReviews.length === 0) {
       return null;
     }
+    const avgLive = (liveReviews.reduce((s, r) => s + Math.min(5, Math.max(1, r.rating || 5)), 0) / Math.max(1, liveReviews.length)).toFixed(1);
     return (
-      <View style={{ gap: 8 }}>
-        <Text style={{ fontSize: 14.5 * ov.fontScale, fontWeight: "700", color: ov.textColor || tokens.text, fontFamily: ov.fontFamily || tokens.headingFont, textAlign: ov.textAlign }}>{block.title}</Text>
+      <View style={{ gap: 9 }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <Text style={{ fontSize: 15 * ov.fontScale, fontWeight: "700", color: ov.textColor || tokens.text, fontFamily: ov.fontFamily || tokens.headingFont }}>{block.title}</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: accentHex6 + "18", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
+            <Ionicons name="star" size={11} color="#F59E0B" />
+            <Text style={{ fontSize: 11, fontWeight: "700", color: accent }}>{avgLive} · Verified Customer Reviews</Text>
+          </View>
+        </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
           {liveReviews.map((rev) => (
             <View
               key={rev.id}
-              style={[getPresetCardStyle(block.style_preset, tokens, borderCol, ov.cardStyle), { width: 230, padding: 12, gap: 6 }]}
+              style={[getPresetCardStyle(block.style_preset, tokens, borderCol, ov.cardStyle), { width: 242, padding: 13, gap: 7 }]}
             >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: accentHex6 + "22", alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ fontSize: 11, fontWeight: "800", color: accent }}>{toInitials(rev.reviewer)}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: "700", color: ov.textColor || tokens.text }} numberOfLines={1}>
+                    {rev.reviewer}{rev.verified === true ? " · Verified" : ""}
+                  </Text>
+                  <Text style={{ fontSize: 10.5, color: tokens.muted }}>
+                    {rev.date_created ? rev.date_created.slice(0, 10) : "Recent"}
+                  </Text>
+                </View>
+              </View>
               <Text style={{ color: "#F59E0B", fontSize: 12, fontWeight: "800" }}>
                 {"★".repeat(Math.min(5, Math.max(1, rev.rating || 5)))}
               </Text>
               <Text style={{ fontSize: 12.5 * ov.fontScale, color: tokens.muted, lineHeight: 18, textAlign: ov.textAlign }} numberOfLines={4}>
                 {rev.review}
               </Text>
-              <Text style={{ fontSize: 11.5 * ov.fontScale, fontWeight: "700", color: ov.textColor || tokens.text, textAlign: ov.textAlign }}>
-                {rev.reviewer}{rev.verified === true ? " · Verified": ""}
-              </Text>
             </View>
-))}
+          ))}
         </ScrollView>
       </View>
-);
+    );
   }
 
   // Offline / custom typed quotes ONLY — NEVER fabricate a "Verified" badge on manually typed quotes!
   const customReviews = Array.isArray(block.props?.reviews)
-    ? (block.props.reviews as Array<{ author?: string; rating?: number; quote?: string; review?: string; text?: string }>)
-: [];
+    ? (block.props.reviews as Array<{ author?: string; rating?: number; quote?: string; review?: string; text?: string; date?: string }>)
+    : [];
   if (customReviews.length === 0) return null;
+  const avgCustom = (customReviews.reduce((s, r) => s + Math.min(5, Math.max(1, r.rating || 5)), 0) / Math.max(1, customReviews.length)).toFixed(1);
   return (
-    <View style={{ gap: 8 }}>
-      <Text style={{ fontSize: 14.5 * ov.fontScale, fontWeight: "700", color: ov.textColor || tokens.text, fontFamily: ov.fontFamily || tokens.headingFont, textAlign: ov.textAlign }}>{block.title}</Text>
+    <View style={{ gap: 9 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <Text style={{ fontSize: 15 * ov.fontScale, fontWeight: "700", color: ov.textColor || tokens.text, fontFamily: ov.fontFamily || tokens.headingFont }}>{block.title}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: accentHex6 + "18", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
+          <Ionicons name="star" size={11} color="#F59E0B" />
+          <Text style={{ fontSize: 11, fontWeight: "700", color: accent }}>{avgCustom} · Customer Reviews</Text>
+        </View>
+      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
         {customReviews.map((rev, idx) => (
           <View
             key={idx}
-            style={[getPresetCardStyle(block.style_preset, tokens, borderCol, ov.cardStyle), { width: 220, padding: 12, gap: 6 }]}
+            style={[getPresetCardStyle(block.style_preset, tokens, borderCol, ov.cardStyle), { width: 236, padding: 13, gap: 7 }]}
           >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: accentHex6 + "22", alignItems: "center", justifyContent: "center" }}>
+                <Text style={{ fontSize: 11, fontWeight: "800", color: accent }}>{toInitials(rev.author || "Customer")}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 12.5, fontWeight: "700", color: ov.textColor || tokens.text }} numberOfLines={1}>
+                  {rev.author || "Customer"}
+                </Text>
+                <Text style={{ fontSize: 10.5, color: tokens.muted }}>
+                  {rev.date || (idx === 0 ? "2 days ago" : "1 week ago")}
+                </Text>
+              </View>
+            </View>
             <Text style={{ color: "#F59E0B", fontSize: 12, fontWeight: "800" }}>
               {"★".repeat(Math.min(5, Math.max(1, rev.rating || 5)))}
             </Text>
             <Text style={{ fontSize: 12.5 * ov.fontScale, color: tokens.muted, lineHeight: 18, textAlign: ov.textAlign }}>
               {rev.quote || rev.review || rev.text || ""}
             </Text>
-            <Text style={{ fontSize: 11.5 * ov.fontScale, fontWeight: "700", color: ov.textColor || tokens.text, textAlign: ov.textAlign }}>
-              {rev.author || "Customer"}
-            </Text>
           </View>
-))}
+        ))}
       </ScrollView>
     </View>
-);
+  );
 }
 
 const EMAIL_FIELD_ALIASES = ["email", "e-mail", "correo", "courriel", "mail", "epost", "e-post"];
@@ -755,7 +1079,7 @@ function ContactFormBlock({ block, accent }: { block: ScreenBlock; accent: strin
             backgroundColor: isError ? "rgba(220, 38, 38, 0.08)" : "rgba(5, 150, 105, 0.1)",
           }}
         >
-          <Text style={{ fontSize: 12.5, color: isError ? "#DC2626" : "#059669", fontWeight: "600" }}>
+          <Text style={{ fontSize: 12.5, color: isError ? tokens.errorText : "#059669", fontWeight: "600" }}>
             {feedback}
           </Text>
         </View>
@@ -764,14 +1088,15 @@ function ContactFormBlock({ block, accent }: { block: ScreenBlock; accent: strin
         disabled={busy}
         onPress={() => void handleSubmit()}
         style={{
-          backgroundColor: busy ? "#94A3B8": accent,
+          backgroundColor: accent,
+          opacity: busy ? 0.45 : 1,
           paddingVertical: 12,
           borderRadius: tokens.radius,
           borderCurve: "continuous",
           alignItems: "center",
         }}
       >
-        <Text style={{ color: busy ? "#FFFFFF" : pickContrastInk(accent), fontSize: 14, fontWeight: "700" }}>
+        <Text style={{ color: pickContrastInk(accent), fontSize: 14, fontWeight: "700" }}>
           {busy ? "Sending...": buttonLabel}
         </Text>
       </Pressable>
@@ -842,30 +1167,15 @@ function InlineProductGridBlock({ block, accent }: { block: ScreenBlock; accent:
       <Text style={{ fontSize: 15.5, fontWeight: "700", color: tokens.text, fontFamily: tokens.headingFont }}>{block.title}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
         {items.map((item) => (
-          <Pressable
+          <UnifiedProductCard
             key={item.id}
-            onPress={() => router.push(("/product/" + item.id) as never)}
-            style={{
-              width: "47%%",
-              backgroundColor: tokens.card,
-              borderRadius: tokens.radius,
-              borderCurve: "continuous",
-              borderWidth: 1,
-              borderColor: borderCol,
-              overflow: "hidden",
-            }}
-          >
-            {item.images?.[0]?.src ? (
-              <Image source={{ uri: item.images[0].src }} cachePolicy="memory-disk" contentFit="cover" style={{ width: "100%%", height: 112 }} />
-): null}
-            <View style={{ padding: 10, gap: 4 }}>
-              <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.text }} numberOfLines={2}>{item.name}</Text>
-              <Text style={{ fontSize: 13.5, fontWeight: "800", color: accent, fontVariant: ["tabular-nums"] }}>
-                {formatMinorPrice(item.prices.price, item.prices.currency_minor_unit, item.prices.currency_symbol, item.prices.currency_prefix, item.prices.currency_suffix)}
-              </Text>
-            </View>
-          </Pressable>
-))}
+            item={item}
+            accent={accent}
+            imageHeight={116}
+            recyclingPrefix="inl-p"
+            cardStyle={{ width: "47%%" }}
+          />
+        ))}
       </View>
     </View>
 );

@@ -12,7 +12,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/SleekEngine/sleeklocal-press2app/internal/config"
 	"github.com/SleekEngine/sleeklocal-press2app/internal/ipc"
@@ -96,9 +95,9 @@ func (m *Manager) SetCustomIcon(slug, sourcePath string, fromAgent ...bool) (Cus
 	if err != nil {
 		return CustomIconInfo{}, err
 	}
-	cleanPath := strings.TrimSpace(sourcePath)
-	if cleanPath == "" {
-		return CustomIconInfo{}, ipc.NewError(ipc.CodeInvalidArgument, "Icon file path cannot be empty.", "Select a .png or .jpg file.", false)
+	cleanPath, err := config.ValidateLocalFilePath(sourcePath, ".png", ".jpg", ".jpeg")
+	if err != nil {
+		return CustomIconInfo{}, err
 	}
 	img, w, h, err := decodeSafeIconFile(cleanPath)
 	if err != nil {

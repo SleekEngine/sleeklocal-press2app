@@ -690,7 +690,7 @@ export function AgeGateModal() {
     return (
       <View
         style={[
-          StyleSheet.absoluteFillObject,
+          StyleSheet.absoluteFill,
           { zIndex: 9998, elevation: 18, backgroundColor: tokens.bg },
         ]}
       />
@@ -724,19 +724,39 @@ export function AgeGateModal() {
             {schema.name} contains age-restricted products or content intended solely for adults aged 18 and above.
           </Text>
           {denied ? (
-            <View
-              accessibilityRole="alert"
-              style={{
-                padding: 12,
-                borderRadius: tokens.radius,
-                backgroundColor: "rgba(220,38,38,0.1)",
-                borderWidth: 1,
-                borderColor: "rgba(220,38,38,0.3)",
-              }}
-            >
-              <Text allowFontScaling style={{ fontSize: 13, color: "#DC2626", fontWeight: "600", lineHeight: 19 }}>
-                Access restricted. You must be at least 18 years old to enter this application.
-              </Text>
+            <View style={{ gap: 10 }}>
+              <View
+                accessibilityRole="alert"
+                style={{
+                  padding: 12,
+                  borderRadius: tokens.radius,
+                  backgroundColor: tokens.isDark ? "rgba(248,113,113,0.12)" : "rgba(220,38,38,0.1)",
+                  borderWidth: 1,
+                  borderColor: tokens.isDark ? "rgba(248,113,113,0.35)" : "rgba(220,38,38,0.3)",
+                }}
+              >
+                <Text allowFontScaling style={{ fontSize: 13, color: tokens.errorText, fontWeight: "600", lineHeight: 19 }}>
+                  Access restricted. You must be at least 18 years old to enter this application.
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Change age selection"
+                onPress={() => setDenied(false)}
+                style={{
+                  minHeight: 44,
+                  borderRadius: tokens.radius,
+                  borderCurve: "continuous",
+                  borderWidth: 1,
+                  borderColor: borderCol,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text allowFontScaling style={{ color: tokens.text, fontSize: 13.5, fontWeight: "600" }}>
+                  Change Selection
+                </Text>
+              </Pressable>
             </View>
           ) : (
             <View style={{ gap: 10, marginTop: 4 }}>
@@ -1053,10 +1073,10 @@ export function LegalDocumentScreen({ policyKey }: { policyKey: LegalPolicyKey }
                 justifyContent: "space-between",
               }}
             >
-              <Text allowFontScaling style={{ fontSize: 13.5, fontWeight: "700", color: "#DC2626" }}>
+              <Text allowFontScaling style={{ fontSize: 13.5, fontWeight: "700", color: tokens.errorText }}>
                 Delete Account / Request Data Erasure
               </Text>
-              <Feather name="trash-2" size={16} color="#DC2626" />
+              <Feather name="trash-2" size={16} color={tokens.errorText} />
             </Pressable>
           </View>
         )}
@@ -1269,10 +1289,10 @@ export default function LegalHubRoute() {
             justifyContent: "space-between",
           }}
         >
-          <Text allowFontScaling style={{ fontSize: 13.5, fontWeight: "700", color: "#DC2626" }}>
+          <Text allowFontScaling style={{ fontSize: 13.5, fontWeight: "700", color: tokens.errorText }}>
             Delete Account / Request Data Erasure
           </Text>
-          <Feather name="trash-2" size={16} color="#DC2626" />
+          <Feather name="trash-2" size={16} color={tokens.errorText} />
         </Pressable>
       </ScrollView>
     </SafeAreaView>

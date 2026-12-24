@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -18,10 +19,13 @@ import {
 import type { AppProject, CloudAccountStatus, CloudBuildState } from '../../types';
 import { desktopAPI } from '../../api/bridge';
 import { generateQRMatrix } from '../../utils/qr';
+import { isLocalOrSampleSource } from '../../utils/siteMigration';
+import { CopyButton } from '../StudioControls';
 
 export interface ExpoCloudBuildCardProps {
   project: AppProject;
   platform: 'both' | 'android' | 'ios';
+  onGoConnect?: () => void;
   onSetLogs?: React.Dispatch<React.SetStateAction<string[]>>;
   onOpenLogs?: () => void;
   notify: (msg: string) => void;
@@ -58,6 +62,7 @@ function cloudPhaseMeta(phase: string): { label: string; cls: string } {
 export const ExpoCloudBuildCard: React.FC<ExpoCloudBuildCardProps> = ({
   project,
   platform,
+  onGoConnect,
   onSetLogs,
   onOpenLogs,
   notify,
@@ -351,6 +356,7 @@ export const ExpoCloudBuildCard: React.FC<ExpoCloudBuildCardProps> = ({
 
   const isLoggingIn = waitingBrowserLogin || Boolean(account?.login_in_progress);
   const nodeMissing = account !== null && !account.node_ready;
+  const sourceStatus = isLocalOrSampleSource(project);
 
   return (
     <div
@@ -379,16 +385,51 @@ export const ExpoCloudBuildCard: React.FC<ExpoCloudBuildCardProps> = ({
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-soft)', marginTop: 2 }}>
               {platform === 'both'
-                ? 'Build installable Android (.apk), Google Play (.aab), and iPhone (.ipa) apps in the cloud — zero Android SDK or Mac needed, 0% CPU on your PC.'
+                ? 'Build installable Android App Files (.apk), Google Play Upload Files (.aab), and iPhone App Files (.ipa) in the cloud — no developer setup or Mac needed, 0% CPU on your PC.'
                 : platform === 'ios'
-                  ? 'Build installable iPhone (.ipa) apps on Expo free cloud servers directly from Windows'
-                  : 'Build installable Android (.apk) & Play Store (.aab) apps in the cloud — 0% CPU on your PC'}
+                  ? 'Build installable iPhone App Files (.ipa) on Expo free cloud servers directly from Windows'
+                  : 'Build installable Android App Files (.apk) & Google Play Upload Files (.aab) in the cloud — 0% CPU on your PC'}
             </div>
           </div>
           <span className={`badge ${badgeMeta.cls}`} style={{ fontSize: 10, whiteSpace: 'nowrap', flexShrink: 0 }}>
             {badgeMeta.label}
           </span>
         </div>
+
+        {/* Non-blocking Local / Sample Pre-Build Guard Banner */}
+        {sourceStatus.isTestSource && (
+          <div
+            style={{
+              padding: '10px 13px',
+              borderRadius: 11,
+              background: 'var(--warn-soft)',
+              border: '1px solid rgba(217, 119, 6, 0.34)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flex: 1, minWidth: 220 }}>
+              <AlertTriangle size={14} color="var(--warn)" style={{ flexShrink: 0, marginTop: 2 }} />
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                <strong style={{ color: 'var(--text)' }}>Testing Mode ({sourceStatus.label}):</strong> Great for testing on your own device — before building for Google Play or the App Store, migrate your WordPress site live and connect your <code className="mono">https://</code> address in <strong>1. Connect</strong> (your entire design stays intact!).
+              </div>
+            </div>
+            {onGoConnect && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ height: 27, flexShrink: 0 }}
+                onClick={onGoConnect}
+              >
+                <span>Go to 1. Connect</span>
+                <ArrowRight size={11} />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Account Connection Section */}
         {nodeMissing ? (
@@ -600,7 +641,7 @@ export const ExpoCloudBuildCard: React.FC<ExpoCloudBuildCardProps> = ({
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
                     <Smartphone size={14} />
-                    <span>Android Test App (.apk)</span>
+                    <span>Android App File (.apk)</span>
                   </span>
                   <span style={{ fontSize: 11, opacity: 0.92, fontWeight: 400, textAlign: 'left', lineHeight: 1.4 }}>
                     Download &amp; install directly on any Android phone to test
@@ -616,7 +657,7 @@ export const ExpoCloudBuildCard: React.FC<ExpoCloudBuildCardProps> = ({
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
                     <Rocket size={14} />
-                    <span>Google Play Upload (.aab)</span>
+                    <span>Google Play Upload File (.aab)</span>
                   </span>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400, textAlign: 'left', lineHeight: 1.4 }}>
                     Signed release file ready to upload to Google Play Console
@@ -632,7 +673,7 @@ export const ExpoCloudBuildCard: React.FC<ExpoCloudBuildCardProps> = ({
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
                     <Cloud size={14} />
-                    <span>iPhone App (.ipa)</span>
+                    <span>iPhone App File (.ipa)</span>
                   </span>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400, textAlign: 'left', lineHeight: 1.4 }}>
                     Build from Windows (no Mac needed; needs Apple Developer ID)
@@ -650,7 +691,7 @@ export const ExpoCloudBuildCard: React.FC<ExpoCloudBuildCardProps> = ({
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12.5 }}>
                     <Smartphone size={13} />
-                    <span>Build Test App (.apk)</span>
+                    <span>Android App File (.apk)</span>
                   </span>
                   <span style={{ fontSize: 10.5, opacity: 0.9, fontWeight: 400, textAlign: 'left' }}>
                     Direct install on any Android phone
@@ -666,7 +707,7 @@ export const ExpoCloudBuildCard: React.FC<ExpoCloudBuildCardProps> = ({
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12.5 }}>
                     <Rocket size={13} />
-                    <span>Google Play Upload (.aab)</span>
+                    <span>Google Play Upload File (.aab)</span>
                   </span>
                   <span style={{ fontSize: 10.5, color: 'var(--text-soft)', fontWeight: 400, textAlign: 'left' }}>
                     Signed bundle for Google Play Store
@@ -682,7 +723,7 @@ export const ExpoCloudBuildCard: React.FC<ExpoCloudBuildCardProps> = ({
                   onClick={() => void handleStartBuild('ios', 'production')}
                 >
                   <Rocket size={13} />
-                  <span>Build iPhone App (.ipa)</span>
+                  <span>Build iPhone App File (.ipa)</span>
                 </button>
                 <span style={{ fontSize: 11.5, color: 'var(--text-soft)' }}>
                   Requires an Apple Developer account ($99/yr) for Apple signing.
@@ -809,7 +850,7 @@ export const ExpoCloudBuildCard: React.FC<ExpoCloudBuildCardProps> = ({
                   onClick={() => void handleOpenSigningSetup()}
                 >
                   <ShieldCheck size={12} />
-                  <span>Approve 1-Time Cloud Signing</span>
+                  <span>1-Time Store Certificate Setup</span>
                 </button>
                 <span style={{ fontSize: 11, color: 'var(--text-soft)' }}>
                   Press Enter once in the guided window — every future build is 1-click!
@@ -849,6 +890,14 @@ export const ExpoCloudBuildCard: React.FC<ExpoCloudBuildCardProps> = ({
                       <Download size={12} />
                       <span>Download App File</span>
                     </button>
+                    <CopyButton
+                      text={matchingBuild.artifact_url}
+                      label="Copy Link"
+                      className="btn btn-sm"
+                      iconSize={11}
+                      onCopied={() => notify('Copied app download link.')}
+                      onError={() => notify('Could not copy download link.')}
+                    />
                   </div>
                 </div>
 

@@ -20,11 +20,24 @@ function sleek_p2a_register_inquiry_cpt() {
 			'public'          => false,
 			'show_ui'         => true,
 			'show_in_menu'    => 'options-general.php',
-			'capability_type' => 'post',
+			'capability_type' => 'sleek_p2a_inquiry',
 			'capabilities'    => array(
-				'create_posts' => 'do_not_allow',
+				'create_posts'           => 'do_not_allow',
+				'edit_post'              => 'manage_options',
+				'read_post'              => 'manage_options',
+				'delete_post'            => 'manage_options',
+				'edit_posts'             => 'manage_options',
+				'edit_others_posts'      => 'manage_options',
+				'delete_posts'           => 'manage_options',
+				'delete_others_posts'    => 'manage_options',
+				'publish_posts'          => 'manage_options',
+				'read_private_posts'     => 'manage_options',
+				'edit_private_posts'     => 'manage_options',
+				'delete_private_posts'   => 'manage_options',
+				'edit_published_posts'   => 'manage_options',
+				'delete_published_posts' => 'manage_options',
 			),
-			'map_meta_cap'    => true,
+			'map_meta_cap'    => false,
 			'supports'        => array( 'title', 'editor' ),
 		)
 	);
@@ -86,6 +99,13 @@ function sleek_p2a_route_contact( WP_REST_Request $request ) {
 	$email   = sanitize_email( (string) ( $body['email'] ?? '' ) );
 	$subject = sanitize_text_field( (string) ( $body['subject'] ?? 'Mobile App Inquiry' ) );
 	$message = sanitize_textarea_field( (string) ( $body['message'] ?? '' ) );
+	if ( function_exists( 'mb_substr' ) ) {
+		$subject = mb_substr( $subject, 0, 200, 'UTF-8' );
+		$message = mb_substr( $message, 0, 5000, 'UTF-8' );
+	} else {
+		$subject = substr( $subject, 0, 200 );
+		$message = substr( $message, 0, 5000 );
+	}
 
 	$extra_fields = array();
 	if ( isset( $body['fields'] ) && is_array( $body['fields'] ) ) {
@@ -166,6 +186,15 @@ function sleek_p2a_route_contact( WP_REST_Request $request ) {
 		update_option( 'sleek_p2a_mail_warning', $created_at, false );
 	} else {
 		delete_option( 'sleek_p2a_mail_warning' );
+	}
+
+	$subject_lower = strtolower( $subject );
+	$req_type      = isset( $body['type'] ) ? sanitize_key( (string) $body['type'] ) : '';
+	if ( 'newsletter' === $req_type || false !== strpos( $subject_lower, 'newsletter' ) ) {
+		do_action( 'sleek_newsletter_subscribe', $email, $request );
+	}
+	if ( 'back_in_stock' === $req_type || false !== strpos( $subject_lower, 'back in stock' ) ) {
+		do_action( 'sleek_back_in_stock_request', $email, $extra_fields, $request );
 	}
 
 	return sleek_p2a_nocache_headers( new WP_REST_Response( array(
@@ -271,8 +300,17 @@ function sleek_p2a_route_comments_create( WP_REST_Request $request ) {
 	}
 
 	$post = get_post( $post_id );
-	if ( ! $post || 'publish' !== $post->post_status || post_password_required( $post_id ) ) {
+	if ( ! $post || 'publish' !== $post->post_status || '' !== (string) $post->post_password || post_password_required( $post_id ) ) {
 		return new WP_Error( 'sleek_post_not_found', 'Post not found or unavailable.', array( 'status' => 404 ) );
+	}
+	if ( function_exists( 'is_post_type_viewable' ) && ! is_post_type_viewable( $post->post_type ) ) {
+		return new WP_Error( 'sleek_post_not_found', 'Post not found or unavailable.', array( 'status' => 404 ) );
+	}
+	if ( 'product' === $post->post_type && sleek_p2a_woo_active() && function_exists( 'wc_get_product' ) ) {
+		$prod = wc_get_product( $post_id );
+		if ( ! $prod || ! $prod->is_visible() ) {
+			return new WP_Error( 'sleek_post_not_found', 'Post not found or unavailable.', array( 'status' => 404 ) );
+		}
 	}
 	if ( ! comments_open( $post_id ) ) {
 		return new WP_Error( 'sleek_comments_closed', 'Comments are closed for this post.', array( 'status' => 403 ) );
@@ -280,7 +318,7 @@ function sleek_p2a_route_comments_create( WP_REST_Request $request ) {
 
 	if ( $parent_id > 0 ) {
 		$parent_comment = get_comment( $parent_id );
-		if ( ! $parent_comment || (int) $parent_comment->comment_post_ID !== $post_id ) {
+		if ( ! $parent_comment || (int) $parent_comment->comment_post_ID !== $post_id || '1' !== (string) $parent_comment->comment_approved ) {
 			$parent_id = 0;
 		}
 	}
@@ -305,7 +343,7 @@ function sleek_p2a_route_comments_create( WP_REST_Request $request ) {
 		$err_status = 'comment_duplicate' === $err_code ? 409 : ( 'comment_flood' === $err_code ? 429 : 400 );
 		return new WP_Error( $err_code, $approved->get_error_message(), array( 'status' => $err_status ) );
 	}
-	if ( 'spam' === $approved ) {
+	if ( 'spam' === $approved || 'trash' === $approved ) {
 		return new WP_Error( 'sleek_comment_rejected', 'Comment could not be accepted.', array( 'status' => 400 ) );
 	}
 	$commentdata['comment_approved'] = $approved;

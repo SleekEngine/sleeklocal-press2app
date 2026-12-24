@@ -11,7 +11,9 @@ import (
 	_ "image/png"
 	"io"
 	"math"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,14 +151,65 @@ func (m *Manager) resolveRenderCatalog(proj AppProject) screenshotRenderCatalog 
 		out.Categories = data.Categories
 	}
 
-	// Fetch up to 6 remote product/post thumbnails with a tight timeout.
-	client := &http.Client{Timeout: 3 * time.Second}
+	wpIsLocal := false
+	if parsedWP, pErr := url.Parse(strings.TrimSpace(proj.Source.WPURL)); pErr == nil && parsedWP != nil {
+		h := strings.ToLower(strings.TrimRight(strings.TrimSpace(parsedWP.Hostname()), "."))
+		if h == "localhost" || h == "127.0.0.1" || h == "::1" || strings.HasSuffix(h, ".test") || strings.HasSuffix(h, ".local") {
+			wpIsLocal = true
+		} else if ip := net.ParseIP(h); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()) {
+			wpIsLocal = true
+		}
+	}
+
+	isSafeThumbURL := func(u *url.URL) error {
+		if u == nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return fmt.Errorf("unsupported thumbnail URL scheme")
+		}
+		if wpIsLocal {
+			return nil
+		}
+		h := strings.ToLower(strings.TrimRight(strings.TrimSpace(u.Hostname()), "."))
+		if h == "" || h == "localhost" || strings.HasSuffix(h, ".local") || strings.HasSuffix(h, ".internal") {
+			return fmt.Errorf("blocked local thumbnail host")
+		}
+		if ip := net.ParseIP(h); ip != nil {
+			if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+				return fmt.Errorf("blocked private thumbnail IP")
+			}
+			return nil
+		}
+		ips, lErr := net.LookupIP(h)
+		if lErr != nil || len(ips) == 0 {
+			return fmt.Errorf("could not resolve thumbnail host")
+		}
+		for _, ip := range ips {
+			if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+				return fmt.Errorf("blocked private resolved thumbnail IP")
+			}
+		}
+		return nil
+	}
+
+	// Fetch up to 6 remote product/post thumbnails with a tight timeout and SSRF redirect guard.
+	client := &http.Client{
+		Timeout: 3 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many thumbnail redirects")
+			}
+			return isSafeThumbURL(req.URL)
+		},
+	}
 	fetchThumb := func(rawURL string) {
 		u := strings.TrimSpace(rawURL)
 		if u == "" || len(out.Thumbs) >= 6 {
 			return
 		}
 		if _, exists := out.Thumbs[u]; exists {
+			return
+		}
+		parsedU, pErr := url.Parse(u)
+		if pErr != nil || isSafeThumbURL(parsedU) != nil {
 			return
 		}
 		req, err := http.NewRequest(http.MethodGet, u, nil)

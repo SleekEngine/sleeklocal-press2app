@@ -394,7 +394,7 @@ func TestFlexibleNavigationMenuAndDrawerExport(t *testing.T) {
 		}
 	}
 	agentsMD := readFile("AGENTS.md")
-	for _, needle := range []string{"39 native blocks", "AppDrawer.tsx", "nav-action-*.tsx", "header_style", "hero_style"} {
+	for _, needle := range []string{"45 native blocks", "AppDrawer.tsx", "nav-action-*.tsx", "header_style", "hero_style"} {
 		if !strings.Contains(agentsMD, needle) {
 			t.Fatalf("AGENTS.md missing %q", needle)
 		}

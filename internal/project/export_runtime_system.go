@@ -25,7 +25,7 @@ import { useRouter } from "expo-router";
 import Feather from "@expo/vector-icons/Feather";
 import schema from "../../config/app-schema.json";
 import { useThemeTokens } from "../../hooks/useThemeTokens";
-import { fetchStoreCategories, isOfflineSource, type StoreCategory } from "../api/storeApi";
+import { fetchStoreCategories, fetchWordPressCategories, isOfflineSource, type StoreCategory } from "../api/storeApi";
 import { useStore } from "../state/StoreContext";
 import { resolveTabRoute } from "../utils/deepLinks";
 import { resolveBlockImageSource } from "../utils/studioPhotos";
@@ -112,6 +112,13 @@ const SAMPLE_DRAWER_CATEGORIES: Array<{ id: number; name: string }> = [
   { id: 4, name: "Special Offers" },
 ];
 
+const SAMPLE_WP_DRAWER_CATEGORIES: Array<{ id: number; name: string }> = [
+  { id: 1, name: "Featured" },
+  { id: 2, name: "Guides" },
+  { id: 3, name: "Latest News" },
+  { id: 4, name: "Topics" },
+];
+
 export function DrawerProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const tokens = useThemeTokens();
@@ -178,40 +185,63 @@ export function DrawerProvider({ children }: { children: React.ReactNode }) {
     outputRange: [1, 0.87],
   });
 
+  const drawerScreens = (schema.screens || []) as Array<{
+    id?: string;
+    blocks?: Array<{ type?: string; props?: Record<string, unknown> }>;
+  }>;
+  const hasCommerceDrawer = drawerScreens.some(
+    (s) =>
+      s.id === "shop" ||
+      s.id === "cart" ||
+      (s.blocks || []).some((b) => b.type === "product_grid" || b.type === "cart_summary")
+  );
+  const editorialScreen =
+    drawerScreens.find((s) => (s.blocks || []).some((b) => b.type === "posts_feed")) ||
+    drawerScreens[0];
+
   useEffect(() => {
     if (!visible || !tokens.drawerShowCategories || drawerCategories.length > 0) return;
+    const fallbackCats = hasCommerceDrawer ? SAMPLE_DRAWER_CATEGORIES : SAMPLE_WP_DRAWER_CATEGORIES;
     if (isOfflineSource()) {
-      setDrawerCategories(SAMPLE_DRAWER_CATEGORIES);
+      setDrawerCategories(fallbackCats);
       return;
     }
     let active = true;
-    void fetchStoreCategories(lang)
+    const fetcher = hasCommerceDrawer ? fetchStoreCategories(lang) : fetchWordPressCategories(lang);
+    void fetcher
       .then((cats: StoreCategory[]) => {
         if (!active) return;
         if (cats.length > 0) {
           setDrawerCategories(cats.slice(0, 8).map((c) => ({ id: c.id, name: c.name })));
+        } else if (hasCommerceDrawer) {
+          void fetchWordPressCategories(lang)
+            .then((wpCats) => {
+              if (!active) return;
+              setDrawerCategories(
+                wpCats.length > 0 ? wpCats.slice(0, 8).map((c) => ({ id: c.id, name: c.name })) : fallbackCats
+              );
+            })
+            .catch(() => {
+              if (active) setDrawerCategories(fallbackCats);
+            });
         } else {
-          setDrawerCategories(SAMPLE_DRAWER_CATEGORIES);
+          setDrawerCategories(fallbackCats);
         }
       })
       .catch(() => {
-        if (active) setDrawerCategories(SAMPLE_DRAWER_CATEGORIES);
+        if (active) setDrawerCategories(fallbackCats);
       });
     return () => {
       active = false;
     };
-  }, [visible, tokens.drawerShowCategories, drawerCategories.length, lang]);
+  }, [visible, tokens.drawerShowCategories, drawerCategories.length, lang, hasCommerceDrawer]);
 
   const rawItems = ((schema.theme as { drawer_items?: DrawerNavItem[] } | undefined)?.drawer_items || []) as DrawerNavItem[];
   const showThemeToggle = (schema.theme as { drawer_show_theme_toggle?: boolean } | undefined)?.drawer_show_theme_toggle !== false;
   const drawerLogoDisplay = tokens.drawerLogoDisplay || "logo_text";
   const drawerLogoUrl = (tokens.drawerLogoUrl || "").trim();
   const homeHeaderLogoUrl = (() => {
-    const screens = (schema.screens || []) as Array<{
-      id?: string;
-      blocks?: Array<{ type?: string; props?: Record<string, unknown> }>;
-    }>;
-    const homeScr = screens.find((s) => s.id === "home") || screens[0];
+    const homeScr = drawerScreens.find((s) => s.id === "home") || drawerScreens[0];
     const hdr = (homeScr?.blocks || []).find((b) => b.type === "header");
     return typeof hdr?.props?.logo_url === "string" ? hdr.props.logo_url.trim() : "";
   })();
@@ -223,7 +253,19 @@ export function DrawerProvider({ children }: { children: React.ReactNode }) {
   const mainItems = rawItems.filter((it) => it.section !== "legal");
   const legalItems = rawItems.filter((it) => it.section === "legal");
   const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)" : "rgba(15,23,42,0.09)";
-  const catalogRoute = resolveTabRoute("shop");
+  const catalogRoute = hasCommerceDrawer
+    ? resolveTabRoute("shop")
+    : resolveTabRoute(editorialScreen?.id || "home");
+
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+        navTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const navigateTarget = (target: string) => {
     closeDrawer();
@@ -239,13 +281,17 @@ export function DrawerProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     if (/^(tel:|mailto:)/i.test(clean)) {
-      setTimeout(() => {
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+      navTimerRef.current = setTimeout(() => {
+        navTimerRef.current = null;
         void Linking.openURL(clean).catch(() => {});
       }, 220);
       return;
     }
     if (/^https?:\/\//i.test(clean)) {
-      setTimeout(() => {
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+      navTimerRef.current = setTimeout(() => {
+        navTimerRef.current = null;
         void WebBrowser.openBrowserAsync(clean).catch(() => {});
       }, 220);
       return;
@@ -612,7 +658,7 @@ export function DrawerProvider({ children }: { children: React.ReactNode }) {
             {children}
             {visible && (
               <Pressable
-                style={StyleSheet.absoluteFillObject}
+                style={StyleSheet.absoluteFill}
                 onPress={closeDrawer}
                 accessibilityRole="button"
                 accessibilityLabel="Close navigation drawer"
@@ -791,15 +837,25 @@ import { useThemeTokens } from "../../hooks/useThemeTokens";
 
 const SPLASH_ICON = require("../../../assets/splash-icon.png");
 
+function makeSplashMonogram(name: string): string {
+  const words = (name || "App").trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  return (words[0] || "AP").slice(0, 2).toUpperCase();
+}
+
 export function SplashTransitionOverlay({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const tokens = useThemeTokens();
   const opacity = useRef(new Animated.Value(1)).current;
+  const dot0 = useRef(new Animated.Value(0.35)).current;
+  const dot1 = useRef(new Animated.Value(0.35)).current;
+  const dot2 = useRef(new Animated.Value(0.35)).current;
   const splash = (schema.system_screens as {
     splash?: {
       bg_style?: string;
       bg_hex?: string;
       gradient_end_hex?: string;
       show_logo?: boolean;
+      logo_mode?: string;
       tagline?: string;
       variant?: string;
       loader?: string;
@@ -808,12 +864,35 @@ export function SplashTransitionOverlay({ ready, onDone }: { ready: boolean; onD
 
   const isLight = splash?.variant === "light";
   const showLogo = splash?.show_logo !== false;
+  const logoMode = (splash?.logo_mode || "auto").toLowerCase();
+  const iconInitials =
+    (((schema as { publish?: { icon_initials?: string } }).publish?.icon_initials) || "").trim() ||
+    makeSplashMonogram(schema.name);
   const bgHex = splash?.bg_hex || (isLight ? "#FFFFFF" : "#090E17");
   const gradEnd = splash?.gradient_end_hex || tokens.accent;
   const isGradient = splash?.bg_style === "gradient";
   const fgColor = isLight ? "#0F172A" : "#F8FAFC";
   const subColor = isLight ? "#475569" : "rgba(248,250,252,0.72)";
   const loader = splash?.loader || "none";
+  const useNative = process.env.EXPO_OS !== "web";
+
+  useEffect(() => {
+    if (loader !== "dots") return;
+    const pulse = (val: typeof dot0, delay: number) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(val, { toValue: 1, duration: 320, useNativeDriver: useNative }),
+          Animated.timing(val, { toValue: 0.3, duration: 320, useNativeDriver: useNative }),
+          Animated.delay(Math.max(0, 320 - delay)),
+        ])
+      );
+    const anims = [pulse(dot0, 0), pulse(dot1, 140), pulse(dot2, 280)];
+    anims.forEach((a) => a.start());
+    return () => {
+      anims.forEach((a) => a.stop());
+    };
+  }, [loader, dot0, dot1, dot2, useNative]);
 
   useEffect(() => {
     if (!ready) return;
@@ -828,7 +907,7 @@ export function SplashTransitionOverlay({ ready, onDone }: { ready: boolean; onD
       Animated.timing(opacity, {
         toValue: 0,
         duration: 200,
-        useNativeDriver: process.env.EXPO_OS !== "web",
+        useNativeDriver: useNative,
       }).start(() => finishOnce());
     }, delayMs);
     const safetyTimer = setTimeout(finishOnce, delayMs + 340);
@@ -836,7 +915,7 @@ export function SplashTransitionOverlay({ ready, onDone }: { ready: boolean; onD
       clearTimeout(timer);
       clearTimeout(safetyTimer);
     };
-  }, [ready, loader, opacity, onDone]);
+  }, [ready, loader, opacity, onDone, useNative]);
 
   return (
     <Animated.View
@@ -853,21 +932,41 @@ export function SplashTransitionOverlay({ ready, onDone }: { ready: boolean; onD
     >
 ` + bgWrapperOpen + `
       {showLogo && (
-        <View
-          style={{
-            width: 84,
-            height: 84,
-            borderRadius: 22,
-            borderCurve: "continuous",
-            overflow: "hidden",
-            borderWidth: 1.5,
-            borderColor: isLight ? "rgba(15,23,42,0.12)" : "rgba(255,255,255,0.22)",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Image source={SPLASH_ICON} contentFit="cover" style={{ width: 84, height: 84 }} />
-        </View>
+        logoMode === "monogram" ? (
+          <View
+            style={{
+              width: 84,
+              height: 84,
+              borderRadius: 22,
+              borderCurve: "continuous",
+              backgroundColor: tokens.accent,
+              borderWidth: 1.5,
+              borderColor: isLight ? "rgba(15,23,42,0.14)" : "rgba(255,255,255,0.28)",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Text style={{ color: tokens.accentInk, fontSize: 30, fontWeight: "800", fontFamily: tokens.headingFont }}>
+              {iconInitials.slice(0, 2).toUpperCase()}
+            </Text>
+          </View>
+        ) : (
+          <View
+            style={{
+              width: 84,
+              height: 84,
+              borderRadius: 22,
+              borderCurve: "continuous",
+              overflow: "hidden",
+              borderWidth: 1.5,
+              borderColor: isLight ? "rgba(15,23,42,0.12)" : "rgba(255,255,255,0.22)",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Image source={SPLASH_ICON} contentFit="cover" style={{ width: 84, height: 84 }} />
+          </View>
+        )
       )}
       <Text style={{ fontSize: 22, fontWeight: "800", color: fgColor, fontFamily: tokens.headingFont, textAlign: "center" }}>
         {schema.name}
@@ -879,16 +978,24 @@ export function SplashTransitionOverlay({ ready, onDone }: { ready: boolean; onD
       ) : null}
       {loader === "spinner" && <ActivityIndicator color={isLight ? tokens.accent : "#FFFFFF"} style={{ marginTop: 10 }} />}
       {loader === "dots" && (
-        <View style={{ flexDirection: "row", gap: 6, marginTop: 10 }}>
-          {[0, 1, 2].map((i) => (
-            <View
+        <View style={{ flexDirection: "row", gap: 7, marginTop: 10 }}>
+          {[dot0, dot1, dot2].map((dotAnim, i) => (
+            <Animated.View
               key={i}
               style={{
-                width: 7,
-                height: 7,
+                width: 8,
+                height: 8,
                 borderRadius: 999,
                 backgroundColor: isLight ? tokens.accent : "#FFFFFF",
-                opacity: i === 1 ? 0.95 : 0.45,
+                opacity: dotAnim,
+                transform: [
+                  {
+                    scale: dotAnim.interpolate({
+                      inputRange: [0.3, 1],
+                      outputRange: [0.82, 1.16],
+                    }),
+                  },
+                ],
               }}
             />
           ))}
@@ -944,7 +1051,7 @@ export default function WelcomeOnboardingRoute() {
   const router = useRouter();
   const tokens = useThemeTokens();
   const { width } = useWindowDimensions();
-  const listRef = useRef<FlatList<WelcomeSlide>>(null);
+  const listRef = useRef<React.ComponentRef<typeof FlatList<WelcomeSlide>> | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
 
   const welcomeCfg = (schema.system_screens as {

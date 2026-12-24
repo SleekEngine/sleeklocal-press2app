@@ -1,10 +1,11 @@
 import React, { Suspense, useState } from 'react';
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
-import type { AppProject, SystemScreenId, SystemScreensConfig, WelcomeSlide } from '../../types';
+import { ArrowLeft, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import type { AppProject, ProjectMediaItem, SystemScreenId, SystemScreensConfig, WelcomeSlide } from '../../types';
 import { normalizeSystemScreens } from '../../utils/systemScreens';
 import { pickContrastInk } from '../../utils/themeColor';
 import type { SystemScreenSubState } from '../phone/phoneTypes';
 import { StudioSelect, ToggleSwitch } from '../StudioControls';
+import { PhotoPickerField } from './PhotoPickerPopover';
 const LegalPoliciesInspector = React.lazy(() =>
   import('./LegalPoliciesInspector').then((m) => ({ default: m.LegalPoliciesInspector }))
 );
@@ -14,17 +15,20 @@ export interface SystemScreensInspectorProps {
   systemScreen: SystemScreenId;
   subState?: SystemScreenSubState;
   onChangeSubState?: (patch: Partial<SystemScreenSubState>) => void;
+  projectMedia?: ProjectMediaItem[];
+  onRefreshProjectMedia?: () => Promise<void>;
+  onGoConnect?: () => void;
   onUpdateProject: (updated: AppProject, label?: string) => void;
   onCloseSystemScreen: () => void;
 }
 
 const SYSTEM_SCREEN_TITLES: Record<SystemScreenId, { title: string; subtitle: string }> = {
   splash: {
-    title: 'App Loading Screen (Splash)',
+    title: 'App Loading Screen',
     subtitle: 'First screen shown while your app opens'
   },
   welcome: {
-    title: 'Welcome / Onboarding Slides',
+    title: 'Welcome Intro Slides',
     subtitle: 'Optional intro slides shown once on first launch'
   },
   auth: {
@@ -32,11 +36,11 @@ const SYSTEM_SCREEN_TITLES: Record<SystemScreenId, { title: string; subtitle: st
     subtitle: 'Customer sign-in, registration & password reset'
   },
   empty: {
-    title: 'Empty States',
+    title: 'Empty Page Messages',
     subtitle: 'Friendly messages for empty Cart, Search, Orders & Saved'
   },
   offline: {
-    title: 'Offline & 404 — Page Not Found',
+    title: 'Offline & Missing Page',
     subtitle: 'Offline banner and friendly missing-page screen'
   },
   legal: {
@@ -52,6 +56,9 @@ export const SystemScreensInspector: React.FC<SystemScreensInspectorProps> = ({
   systemScreen,
   subState,
   onChangeSubState,
+  projectMedia = [],
+  onRefreshProjectMedia,
+  onGoConnect,
   onUpdateProject,
   onCloseSystemScreen
 }) => {
@@ -114,8 +121,25 @@ export const SystemScreensInspector: React.FC<SystemScreensInspectorProps> = ({
           <span>Back to Page</span>
         </button>
         <div>
-          <div style={{ fontWeight: 600, fontSize: 13 }}>{meta.title}</div>
-          <div style={{ fontSize: 11, color: 'var(--text-soft)' }}>{meta.subtitle}</div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <div style={{ fontWeight: 600, fontSize: 13 }}>{meta.title}</div>
+            {systemScreen === 'welcome' && (
+              <span className={`badge ${sys.welcome.enabled ? 'badge-ok' : ''}`} style={{ fontSize: 9.5, flexShrink: 0 }}>
+                {sys.welcome.enabled ? 'Active' : 'Off'}
+              </span>
+            )}
+            {systemScreen === 'legal' && subState?.legalTab === 'gdpr' && (
+              <span className={`badge ${project.publish.enable_gdpr_consent ? 'badge-ok' : ''}`} style={{ fontSize: 9.5, flexShrink: 0 }}>
+                {project.publish.enable_gdpr_consent ? 'GDPR On' : 'GDPR Off'}
+              </span>
+            )}
+            {systemScreen === 'legal' && subState?.legalTab === 'age' && (
+              <span className={`badge ${project.publish.audience_age_rating === 'restricted_18' ? 'badge-warn' : ''}`} style={{ fontSize: 9.5, flexShrink: 0 }}>
+                {project.publish.audience_age_rating === 'restricted_18' ? '18+ Active' : 'Off'}
+              </span>
+            )}
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-soft)', marginTop: 2 }}>{meta.subtitle}</div>
         </div>
       </div>
 
@@ -495,10 +519,41 @@ export const SystemScreensInspector: React.FC<SystemScreensInspectorProps> = ({
                     )
                   }
                 />
+                <PhotoPickerField
+                  label="Slide Photo"
+                  projectSlug={project.slug}
+                  wpUrl={project.source.wp_url}
+                  photoKey={sl.photo || ''}
+                  imageUrl={sl.image_url || ''}
+                  projectMedia={projectMedia}
+                  onRefreshProjectMedia={onRefreshProjectMedia || (async () => {})}
+                  onSelectPhoto={(patch) =>
+                    patchSystemScreens(
+                      (cur) => ({
+                        ...cur,
+                        welcome: {
+                          ...cur.welcome!,
+                          slides: (cur.welcome?.slides || []).map((item, i) =>
+                            i === idx
+                              ? {
+                                  ...item,
+                                  ...(patch.photo !== undefined ? { photo: patch.photo } : {}),
+                                  ...(patch.image_url !== undefined ? { image_url: patch.image_url } : {})
+                                }
+                              : item
+                          )
+                        }
+                      }),
+                      `Updated Slide ${idx + 1} photo`
+                    )
+                  }
+                  onGoConnect={onGoConnect}
+                />
                 <StudioSelect
-                  ariaLabel={`Slide ${idx + 1} visual`}
-                  value={sl.photo || `icon:${sl.icon || 'sparkles'}`}
-                  onChange={(val) =>
+                  ariaLabel={`Slide ${idx + 1} visual preset`}
+                  value={sl.image_url ? '__custom_photo__' : sl.photo || `icon:${sl.icon || 'sparkles'}`}
+                  onChange={(val) => {
+                    if (val === '__custom_photo__') return;
                     patchSystemScreens(
                       (cur) => ({
                         ...cur,
@@ -507,16 +562,17 @@ export const SystemScreensInspector: React.FC<SystemScreensInspectorProps> = ({
                           slides: (cur.welcome?.slides || []).map((item, i) =>
                             i === idx
                               ? val.startsWith('icon:')
-                                ? { ...item, photo: '', icon: val.slice(5) }
-                                : { ...item, photo: val }
+                                ? { ...item, photo: '', image_url: '', icon: val.slice(5) }
+                                : { ...item, photo: val, image_url: '' }
                               : item
                           )
                         }
                       }),
                       'Updated slide visual'
-                    )
-                  }
+                    );
+                  }}
                   options={[
+                    ...(sl.image_url ? [{ value: '__custom_photo__', label: 'Custom Uploaded / Web Photo' }] : []),
                     { value: 'heroDesk', label: 'Photo: Studio Desk' },
                     { value: 'keyboard', label: 'Photo: Product Showcase' },
                     { value: 'headphones', label: 'Photo: Lifestyle Audio' },
@@ -658,6 +714,56 @@ export const SystemScreensInspector: React.FC<SystemScreensInspectorProps> = ({
               />
             </div>
           </div>
+
+          <div className="inspector-section">
+            <div className="micro-heading">Password Reset Copy</div>
+            <div onFocusCapture={() => onChangeSubState?.({ authTab: 'forgot' })} onClick={() => onChangeSubState?.({ authTab: 'forgot' })}>
+              <label className="field-label" htmlFor="auth-reset-headline-input">Reset Headline</label>
+              <input
+                id="auth-reset-headline-input"
+                className="input"
+                maxLength={60}
+                value={sys.auth.reset_headline}
+                onChange={(e) =>
+                  patchSystemScreens(
+                    (cur) => ({ ...cur, auth: { ...cur.auth, reset_headline: e.target.value.slice(0, 60) } }),
+                    'Updated reset headline'
+                  )
+                }
+              />
+            </div>
+            <div onFocusCapture={() => onChangeSubState?.({ authTab: 'forgot' })} onClick={() => onChangeSubState?.({ authTab: 'forgot' })}>
+              <label className="field-label" htmlFor="auth-reset-subtitle-input">Reset Subtitle</label>
+              <textarea
+                id="auth-reset-subtitle-input"
+                className="textarea"
+                rows={2}
+                maxLength={140}
+                value={sys.auth.reset_subtitle}
+                onChange={(e) =>
+                  patchSystemScreens(
+                    (cur) => ({ ...cur, auth: { ...cur.auth, reset_subtitle: e.target.value.slice(0, 140) } }),
+                    'Updated reset subtitle'
+                  )
+                }
+              />
+            </div>
+            <div onFocusCapture={() => onChangeSubState?.({ authTab: 'forgot' })} onClick={() => onChangeSubState?.({ authTab: 'forgot' })}>
+              <label className="field-label" htmlFor="auth-reset-btn-input">Reset Button</label>
+              <input
+                id="auth-reset-btn-input"
+                className="input"
+                maxLength={32}
+                value={sys.auth.reset_button}
+                onChange={(e) =>
+                  patchSystemScreens(
+                    (cur) => ({ ...cur, auth: { ...cur.auth, reset_button: e.target.value.slice(0, 32) } }),
+                    'Updated reset button'
+                  )
+                }
+              />
+            </div>
+          </div>
         </>
       )}
 
@@ -695,7 +801,7 @@ export const SystemScreensInspector: React.FC<SystemScreensInspectorProps> = ({
 
           <div className="inspector-section">
             <div className="micro-heading">Edit Empty State Copy</div>
-            <div className="seg-control" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+            <div className="seg-control" style={{ gridTemplateColumns: 'repeat(4, 1fr)', padding: 2, gap: 2 }}>
               {(
                 [
                   { id: 'cart', label: 'Cart' },
@@ -708,7 +814,7 @@ export const SystemScreensInspector: React.FC<SystemScreensInspectorProps> = ({
                   key={k.id}
                   type="button"
                   className={activeEmptyKey === k.id ? 'active' : ''}
-                  style={{ fontSize: 10.5 }}
+                  style={{ fontSize: 10.5, padding: '4px 4px', minHeight: 25 }}
                   onClick={() => setActiveEmptyKey(k.id)}
                 >
                   {k.label}
@@ -863,7 +969,7 @@ export const SystemScreensInspector: React.FC<SystemScreensInspectorProps> = ({
             onClick={() => onChangeSubState?.({ offlineTab: 'not_found' })}
             onFocusCapture={() => onChangeSubState?.({ offlineTab: 'not_found' })}
           >
-            <div className="micro-heading">404 — Page Not Found</div>
+            <div className="micro-heading">Missing Page (404)</div>
             <div>
               <label className="field-label" htmlFor="notfound-headline-input">Page Not Found Headline</label>
               <input
@@ -922,12 +1028,108 @@ export const SystemScreensInspector: React.FC<SystemScreensInspectorProps> = ({
           </div>
         </>
       )}
-      {systemScreen === 'legal' && (
+      {systemScreen === 'legal' && subState?.legalTab === 'gdpr' && (
+        <div className="inspector-section">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <ShieldCheck size={13} color="var(--accent)" />
+            <span className="micro-heading">Cookies &amp; Consent Settings</span>
+          </div>
+          <div className="glass-card" style={{ padding: 10, borderRadius: 11, display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <div className="switch-row">
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600 }}>EU Cookie Consent (GDPR)</div>
+                <div style={{ fontSize: 10.5, color: 'var(--text-soft)', marginTop: 2 }}>
+                  Show this consent sheet on first launch before analytics or marketing cookies load
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={Boolean(project.publish.enable_gdpr_consent)}
+                tone="accent"
+                label="Enable EU Cookie Consent (GDPR)"
+                onChange={(next) =>
+                  onUpdateProject(
+                    { ...project, publish: { ...project.publish, enable_gdpr_consent: next } },
+                    next ? 'Enabled GDPR cookie consent' : 'Disabled GDPR cookie consent'
+                  )
+                }
+              />
+            </div>
+
+            <div className="switch-row" style={{ paddingTop: 7, borderTop: '1px solid var(--glass-border)' }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600 }}>California Privacy Opt-Out (CCPA)</div>
+                <div style={{ fontSize: 10.5, color: 'var(--text-soft)', marginTop: 2 }}>
+                  Show &ldquo;Do Not Sell or Share&rdquo; control in the Legal Center
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={Boolean(project.publish.enable_ccpa_opt_out)}
+                tone="accent"
+                label="Enable CCPA Do Not Sell or Share"
+                onChange={(next) =>
+                  onUpdateProject(
+                    { ...project, publish: { ...project.publish, enable_ccpa_opt_out: next } },
+                    next ? 'Enabled CCPA opt-out' : 'Disabled CCPA opt-out'
+                  )
+                }
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {systemScreen === 'legal' && subState?.legalTab === 'age' && (
+        <div className="inspector-section">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <ShieldCheck size={13} color="var(--warn)" />
+            <span className="micro-heading">18+ Age Gate Settings</span>
+          </div>
+          <div className="glass-card" style={{ padding: 10, borderRadius: 11, display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <div className="switch-row">
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600 }}>Require 18+ Age Verification</div>
+                <div style={{ fontSize: 10.5, color: 'var(--text-soft)', marginTop: 2 }}>
+                  Gate app entry for age-restricted products or adult content (syncs with Publish Store Checklist)
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={(project.publish.audience_age_rating || 'general_13') === 'restricted_18'}
+                tone="warn"
+                label="Require 18+ age verification"
+                onChange={(next) =>
+                  onUpdateProject(
+                    {
+                      ...project,
+                      publish: {
+                        ...project.publish,
+                        audience_age_rating: next ? 'restricted_18' : 'general_13'
+                      }
+                    },
+                    next ? 'Enabled 18+ age gate' : 'Disabled 18+ age gate'
+                  )
+                }
+              />
+            </div>
+            <div style={{ fontSize: 10.5, color: 'var(--text-soft)', lineHeight: 1.45 }}>
+              Current Audience Rating:{' '}
+              <strong style={{ color: 'var(--text)' }}>
+                {project.publish.audience_age_rating === 'restricted_18'
+                  ? '18+ Age-Restricted'
+                  : project.publish.audience_age_rating === 'kids_under_13'
+                    ? 'Kids / Families (Under 13)'
+                    : 'General Audience (13+)'}
+              </strong>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {systemScreen === 'legal' && subState?.legalTab !== 'gdpr' && subState?.legalTab !== 'age' && (
         <Suspense fallback={null}>
           <LegalPoliciesInspector
             project={project}
             activePolicyKey={
-              subState?.legalTab && subState.legalTab !== 'hub' && subState.legalTab !== 'gdpr' && subState.legalTab !== 'age'
+              subState?.legalTab && subState.legalTab !== 'hub'
                 ? subState.legalTab
                 : undefined
             }

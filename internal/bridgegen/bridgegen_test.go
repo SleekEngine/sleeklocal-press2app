@@ -118,6 +118,11 @@ func TestBuildAndGenerateBridgeZipSecurityInvariants(t *testing.T) {
 		"sleek_p2a_jwt_secret",
 		"'/bootstrap'",
 		"'/auth/login'",
+		"sleek_newsletter_subscribe",
+		"sleek_back_in_stock_request",
+		"WC_Points_Rewards_Manager",
+		"woo_wallet",
+		"loyalty_points",
 		"'/auth/register'",
 		"'/auth/refresh'",
 		"'/auth/logout'",
@@ -378,7 +383,7 @@ func TestBridgeSecurityHardeningRegressions(t *testing.T) {
 		{"/-wpdb-delete", "$wpdb->delete("},
 		{"/-410", "sleek_p2a_checkout_abort( 410,"},
 		{"-origin", "HTTP_ORIGIN"},
-		{"-delete-rl", "sleek_p2a_rate_limit_check( 'delete_account_u_' . $user_id, 5, 900 )"},
+		{"-delete-rl", "sleek_p2a_rate_limit_check( 'delete_account_u_' . $user_id, 5, 900, 'u:' . $user_id )"},
 		{"-ip-filter", "apply_filters( 'sleek_p2a_client_ip', $resolved )"},
 		{"-iss", "sleek_invalid_issuer"},
 		{"-nbf", "sleek_token_not_yet_valid"},
@@ -688,5 +693,130 @@ func TestBridgeProxyCheckoutAuthAndCommentsHardening(t *testing.T) {
 	// Verify 2FA is enforced on /auth/login, /auth/refresh, and web delete-account page.
 	if strings.Count(mainPHP, "sleek_p2a_user_has_2fa_enabled(") < 4 {
 		t.Fatalf("expected sleek_p2a_user_has_2fa_enabled enforced across login, refresh, and web delete account")
+	}
+}
+
+func TestBridgeProductDetailAndReviewEndpoints(t *testing.T) {
+	mainPHP := readBridgeMainPHP(t)
+
+	// Verify /products/{id}/detail route and fields
+	for _, needle := range []string{
+		"'/products/(?P<id>\\d+)/detail'",
+		"function sleek_p2a_route_product_detail(",
+		"'additional_info'",
+		"'rating_counts'",
+		"'reviews_allowed'",
+		"'upsell_ids'",
+		"'cross_sell_ids'",
+		"'related_ids'",
+		"wc_get_related_products(",
+		"wp_kses_post(",
+		"'description_html'",
+		"'short_description_html'",
+		"'price_range'",
+		"apply_filters( 'sleek_prepare_product_detail'",
+		"$attr->get_visible()",
+	} {
+		if !strings.Contains(mainPHP, needle) {
+			t.Fatalf("Bridge /detail endpoint missing %q", needle)
+		}
+	}
+
+	// Verify /products/{id}/reviews route, permission callback, 5/hr rate limit, validation, and verified buyer checks
+	for _, needle := range []string{
+		"'/products/(?P<id>\\d+)/reviews'",
+		"function sleek_p2a_perm_review_post(",
+		"function sleek_p2a_route_product_review_create(",
+		"sleek_p2a_rate_limit_check( 'review_post_u_' . (int) $user->ID, 5, 3600, 'u:' . (int) $user->ID )",
+		"sleek_p2a_rate_limit_check( 'review_post_guest', 5, 3600 )",
+		"get_option( 'comment_registration'",
+		"get_option( 'woocommerce_review_rating_verification_required'",
+		"wc_customer_bought_product(",
+		"get_option( 'comment_moderation'",
+		"'comment_type'         => 'review'",
+		"update_comment_meta( (int) $comment_id, 'rating'",
+		"update_comment_meta( (int) $comment_id, 'verified'",
+		"sleek_p2a_nocache_headers(",
+	} {
+		if !strings.Contains(mainPHP, needle) {
+			t.Fatalf("Bridge POST /reviews endpoint missing %q", needle)
+		}
+	}
+
+	// Confirm sleek_p2a_perm_review_post resets auth state at entry and blocks forbidden query auth
+	idx := strings.Index(mainPHP, "function sleek_p2a_perm_review_post(")
+	if idx < 0 {
+		t.Fatal("missing sleek_p2a_perm_review_post")
+	}
+	snippet := mainPHP[idx : idx+240]
+	if !strings.Contains(snippet, "sleek_p2a_reset_request_auth_state();") {
+		t.Fatal("sleek_p2a_perm_review_post must call sleek_p2a_reset_request_auth_state() at start")
+	}
+	if !strings.Contains(snippet, "sleek_p2a_has_forbidden_query_auth(") {
+		t.Fatal("sleek_p2a_perm_review_post must reject forbidden query auth")
+	}
+}
+
+func TestBridgeOrderKeyIDORAndReviewVerificationGuards(t *testing.T) {
+	mainPHP := readBridgeMainPHP(t)
+
+	// Order-received thankyou and footer bridges must verify key_is_valid and customer ownership before printing order_key.
+	tyStart := strings.Index(mainPHP, "function sleek_p2a_woocommerce_thankyou_bridge(")
+	tyEnd := strings.Index(mainPHP, "add_action( 'wp_footer', 'sleek_p2a_footer_order_received_bridge'")
+	if tyStart < 0 || tyEnd <= tyStart {
+		t.Fatal("could not locate thankyou / footer order_received bridge bounds")
+	}
+	tyBody := mainPHP[tyStart:tyEnd]
+	for _, needle := range []string{
+		"function_exists( 'wc_get_order' )",
+		"is_a( $order, 'WC_Order' )",
+		"key_is_valid",
+		"get_customer_id()",
+		"current_user_can( 'view_order'",
+	} {
+		if strings.Count(tyBody, needle) < 2 {
+			t.Fatalf("expected both thankyou and footer bridges to guard %q, found %d times", needle, strings.Count(tyBody, needle))
+		}
+	}
+
+	// Product review creation must never call wc_customer_bought_product() for unauthenticated guests
+	// and must enforce global reviews enabled + moderation when a guest uses an existing registered email.
+	revStart := strings.Index(mainPHP, "function sleek_p2a_route_product_review_create(")
+	revEnd := strings.Index(mainPHP, "function sleek_p2a_route_barcode_lookup(")
+	if revStart < 0 || revEnd <= revStart {
+		t.Fatal("could not locate sleek_p2a_route_product_review_create bounds")
+	}
+	revBody := mainPHP[revStart:revEnd]
+	for _, needle := range []string{
+		"wc_reviews_enabled",
+		"if ( $verification_required && $uid <= 0 )",
+		"if ( $uid > 0 && function_exists( 'wc_customer_bought_product' ) )",
+		"email_exists( $author_email )",
+		"'trash' === $approved",
+	} {
+		if !strings.Contains(revBody, needle) {
+			t.Fatalf("product review creation missing required guard %q", needle)
+		}
+	}
+
+	// Refresh rotation grace must use encrypted per-user meta (_sleek_p2a_rfg) and never plaintext wp_options transients.
+	if strings.Contains(mainPHP, "sleek_rfg_") {
+		t.Fatal("refresh rotation grace must not store plaintext tokens in sleek_rfg_* transients")
+	}
+	for _, needle := range []string{
+		"_sleek_p2a_rfg",
+		"openssl_encrypt(",
+		"aes-256-gcm",
+		"is_object( $wallet_obj->wallet )",
+		"catch ( Throwable $e )",
+		"is_numeric( $raw_bal )",
+		"'' !== (string) $post->post_password",
+		"auth_login_acct",
+		"auth_checkout",
+		"'edit_post'              => 'manage_options'",
+	} {
+		if !strings.Contains(mainPHP, needle) {
+			t.Fatalf("bridge hardening missing %q", needle)
+		}
 	}
 }

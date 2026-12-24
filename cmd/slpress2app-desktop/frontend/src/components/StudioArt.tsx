@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Screen } from '../types';
 
 // Lazy-load starter kit preview JPEGs on demand so DesignStudio and shared chunks
@@ -66,10 +66,35 @@ export const StarterMiniPreview: React.FC<{ kitId: string }> = ({ kitId }) => {
 
   const effectiveId = KIT_PREVIEW_ALTS[kitId] ? kitId : 'modern-shop';
   const altText = KIT_PREVIEW_ALTS[effectiveId] || 'Starter kit home screen preview';
-  const [imgSrc, setImgSrc] = useState<string>(() => kitPreviewUrlCache.get(effectiveId) || '');
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [inView, setInView] = useState<boolean>(false);
+  const [imgSrc, setImgSrc] = useState<string>('');
 
   useEffect(() => {
     if (kitId === 'blank-canvas') return;
+    const el = stageRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          setInView(entry.isIntersecting);
+        }
+      },
+      { rootMargin: '60px 0px', threshold: 0.01 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [kitId]);
+
+  useEffect(() => {
+    if (kitId === 'blank-canvas') return;
+    if (!inView) {
+      setImgSrc('');
+      return;
+    }
     const cached = kitPreviewUrlCache.get(effectiveId);
     if (cached) {
       setImgSrc(cached);
@@ -78,15 +103,17 @@ export const StarterMiniPreview: React.FC<{ kitId: string }> = ({ kitId }) => {
     const loader = resolveKitPreviewLoader(effectiveId);
     if (!loader) return;
     let cancelled = false;
-    void loader().then((mod) => {
-      if (!mod?.default) return;
-      kitPreviewUrlCache.set(effectiveId, mod.default);
-      if (!cancelled) setImgSrc(mod.default);
-    });
+    void loader()
+      .then((mod) => {
+        if (!mod?.default) return;
+        kitPreviewUrlCache.set(effectiveId, mod.default);
+        if (!cancelled) setImgSrc(mod.default);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [kitId, effectiveId]);
+  }, [kitId, effectiveId, inView]);
 
   if (kitId === 'blank-canvas') {
     return (
@@ -152,7 +179,7 @@ export const StarterMiniPreview: React.FC<{ kitId: string }> = ({ kitId }) => {
   }
 
   return (
-    <div className="starter-stage" style={{ background: bg }}>
+    <div ref={stageRef} className="starter-stage" style={{ background: bg }}>
       <div
         style={{
           width: 194,

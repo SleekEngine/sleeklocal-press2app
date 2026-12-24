@@ -151,6 +151,9 @@ export interface AuthScreenConfig {
   subtitle?: string;
   register_headline?: string;
   register_subtitle?: string;
+  reset_headline?: string;
+  reset_subtitle?: string;
+  reset_button?: string;
   allow_guest_browse?: boolean;
 }
 
@@ -300,6 +303,7 @@ export interface PublishConfig {
   support_whatsapp?: string;
   support_phone?: string;
   support_email?: string;
+  support_chat_url?: string;
   last_exported_dir?: string;
   last_exported_at?: string;
 }
@@ -441,6 +445,25 @@ export interface DiagnosisResult {
   security_note: string;
 }
 
+export interface ProductSpecItem {
+  label: string;
+  value: string;
+}
+
+export interface ProductReviewItem {
+  reviewer: string;
+  rating: number;
+  date: string;
+  verified: boolean;
+  text: string;
+}
+
+export interface ProductAttributeItem {
+  name: string;
+  slug?: string;
+  options: string[];
+}
+
 export interface ProductItem {
   id: string;
   name: string;
@@ -448,10 +471,21 @@ export interface ProductItem {
   regular_price?: string;
   category: string;
   image?: string;
+  gallery?: string[];
   badge?: string;
   rating: number;
+  rating_count?: number;
   in_stock: boolean;
+  stock_status?: string;
+  stock_quantity?: number;
+  sku?: string;
   short_desc: string;
+  short_description?: string;
+  description?: string;
+  specs?: ProductSpecItem[];
+  reviews?: ProductReviewItem[];
+  attributes?: ProductAttributeItem[];
+  tags?: string[];
 }
 
 export interface CategoryItem {
@@ -459,6 +493,8 @@ export interface CategoryItem {
   name: string;
   count: number;
   icon: string;
+  parent?: string;
+  image?: string;
 }
 
 export interface PostItem {
@@ -492,6 +528,8 @@ export interface SnapshotMeta {
   auto: boolean;
   created_at: string;
   size_bytes: number;
+  screen_count?: number;
+  block_count?: number;
 }
 
 export interface ModuleEntry {

@@ -118,7 +118,7 @@ func TestMCPSecretRedactionAndAILockEnforcement(t *testing.T) {
 			}
 		case "block_add":
 			foundBlockAdd = true
-			for _, needle := range []string{"39", "quick_action_grid", "listing_cards", "header_style", "hero_style", "pagination_style", "cpt_slug", "sync_orders"} {
+			for _, needle := range []string{"45", "category_grid", "image_gallery", "menu_list", "newsletter_card", "order_status_card", "before_after", "show_filter_sheet", "show_size_guide", "size_guide_slug", "points_source", "quick_action_grid", "listing_cards", "header_style", "hero_style", "pagination_style", "cpt_slug", "sync_orders"} {
 				if !strings.Contains(string(rawSchema), needle) {
 					t.Fatalf("block_add schema missing %q", needle)
 				}

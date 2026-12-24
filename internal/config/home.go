@@ -696,3 +696,69 @@ func ValidateExportDir(raw string) (string, error) {
 	}
 	return cleaned, nil
 }
+
+// ValidateLocalPathFormat rejects empty paths, ASCII control chars, UNC paths (\\, //),
+// Windows device paths (\\?\, \\.\), and disallowed file extensions without touching the filesystem.
+func ValidateLocalPathFormat(raw string, allowedExts ...string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", ipc.NewError(ipc.CodeInvalidArgument, "File path cannot be empty.", "Select a valid local file.", false)
+	}
+	for i := 0; i < len(trimmed); i++ {
+		if trimmed[i] < 0x20 || trimmed[i] == 0x7f {
+			return "", ipc.NewError(ipc.CodeInvalidArgument, "File path contains invalid control characters.", "Choose a standard local file path.", false)
+		}
+	}
+	if strings.HasPrefix(trimmed, `\\?\`) || strings.HasPrefix(trimmed, `\\.\`) ||
+		strings.HasPrefix(trimmed, `//?/`) || strings.HasPrefix(trimmed, `//./`) ||
+		strings.HasPrefix(trimmed, `\\`) || strings.HasPrefix(trimmed, `//`) {
+		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Network UNC or device paths are not allowed: %q.", trimmed), "Copy the file to a standard local folder on your PC first.", false)
+	}
+	if len(allowedExts) > 0 {
+		ext := strings.ToLower(filepath.Ext(trimmed))
+		matched := false
+		for _, allowed := range allowedExts {
+			if ext == strings.ToLower(strings.TrimSpace(allowed)) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return "", ipc.NewError(
+				ipc.CodeInvalidArgument,
+				fmt.Sprintf("Unsupported file extension %q (allowed: %s).", ext, strings.Join(allowedExts, ", ")),
+				"Choose a file with one of the supported extensions.",
+				false,
+			)
+		}
+	}
+	absPath, err := filepath.Abs(trimmed)
+	if err != nil {
+		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Invalid file path %q: %v", trimmed, err), "Provide a valid local file path.", false)
+	}
+	cleaned := filepath.Clean(absPath)
+	if strings.HasPrefix(cleaned, `\\`) || strings.HasPrefix(cleaned, `//`) {
+		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Network UNC paths are not allowed: %q.", trimmed), "Copy the file to a standard local folder on your PC first.", false)
+	}
+	return cleaned, nil
+}
+
+// ValidateLocalFilePath validates that raw refers to an existing, non-symlink regular local file
+// (never UNC, Windows device path, control chars, symlink, or directory) matching allowedExts when provided.
+func ValidateLocalFilePath(raw string, allowedExts ...string) (string, error) {
+	cleaned, err := ValidateLocalPathFormat(raw, allowedExts...)
+	if err != nil {
+		return "", err
+	}
+	fi, err := os.Lstat(cleaned)
+	if err != nil {
+		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Could not access local file %q: %v", raw, err), "Verify the file exists on your local drive.", false)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Symlinks are not allowed for file path %q.", raw), "Select a direct local file rather than a symbolic link.", false)
+	}
+	if fi.IsDir() || !fi.Mode().IsRegular() {
+		return "", ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Path %q is not a regular file.", raw), "Select a regular file.", false)
+	}
+	return cleaned, nil
+}

@@ -48,6 +48,10 @@ func TestContainsAnySecretHighConfidenceAndNoFalsePositives(t *testing.T) {
 		{"woo-cs", "cs_0123456789abcdef0123456789abcdef01234567"},
 		{"aws-akia", "AKIAIOSFODNN7EXAMPLE"},
 		{"pem-private-key", "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA"},
+		{"slack-xoxb", "xoxb-123456789012-123456789012-abcdefghijklmnop"},
+		{"groq-gsk", "gsk_abcdefghijklmnopqrstuvwxyz1234"},
+		{"jwt-token", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjEsImV4cCI6OTk5OTk5OTk5OX0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"},
+		{"query-api-key", "https://chat.example.com/embed?api_key=supersecret98765"},
 	}
 	for _, tc := range secrets {
 		if !ContainsAnySecret(tc.val) {

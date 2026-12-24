@@ -1,8 +1,9 @@
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import type { Block, ProjectMediaItem, Screen } from '../../types';
+import type { Block, ProjectMediaItem, Screen, SystemScreenId } from '../../types';
 import { StudioSelect } from '../StudioControls';
 import { BlockContentEditorsBusiness } from './BlockContentEditorsBusiness';
+import { NavIconPicker } from './NavIconPicker';
 import { PhotoPickerField } from './PhotoPickerPopover';
 
 export interface BlockContentEditorsCardProps {
@@ -13,6 +14,7 @@ export interface BlockContentEditorsCardProps {
   projectMedia: ProjectMediaItem[];
   onRefreshProjectMedia: () => Promise<void>;
   onGoConnect?: () => void;
+  onSelectSystemScreen?: (id: SystemScreenId | null) => void;
   onPatchProps: (patch: Record<string, unknown>) => void;
   onPatchBlock: (patch: Partial<Block>) => void;
 }
@@ -43,6 +45,7 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
   projectMedia,
   onRefreshProjectMedia,
   onGoConnect,
+  onSelectSystemScreen,
   onPatchProps,
   onPatchBlock
 }) => {
@@ -50,9 +53,18 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
 
   if (block.type === 'feature_cards') {
     const items = Array.isArray(props.items)
-      ? (props.items as Array<{ title?: string; meta?: string; desc?: string }>)
-      : [{ title: 'Brand & Mobile Sprint', meta: '$490 · 5 days', desc: 'Tailored native mobile layouts.' }];
-    const updateItem = (idx: number, patch: { title?: string; meta?: string; desc?: string }) => {
+      ? (props.items as Array<{
+          title?: string;
+          meta?: string;
+          desc?: string;
+          icon?: string;
+          category?: string;
+          photo?: string;
+          image_url?: string;
+          target?: string;
+        }>)
+      : [{ title: 'Brand & Mobile Sprint', meta: '$490 · 5 days', desc: 'Tailored native mobile layouts.', icon: 'sparkles' }];
+    const updateItem = (idx: number, patch: Record<string, string>) => {
       onPatchProps({ items: items.map((it, i) => (i === idx ? { ...it, ...patch } : it)) });
     };
     return (
@@ -65,7 +77,7 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
             style={{ height: 22, padding: '0 7px', fontSize: 11 }}
             onClick={() =>
               onPatchProps({
-                items: [...items, { title: 'New Service', meta: '$199 · 60 min', desc: 'Short benefit description.' }]
+                items: [...items, { title: 'New Service', meta: '$199 · 60 min', desc: 'Short benefit description.', icon: 'sparkles' }]
               })
             }
           >
@@ -75,6 +87,12 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
         {items.map((it, idx) => (
           <div key={idx} style={compactCardStyle}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <NavIconPicker
+                compact
+                value={it.icon || 'sparkles'}
+                ariaLabel={`Icon for ${it.title || 'card'}`}
+                onChange={(nextIcon) => updateItem(idx, { icon: nextIcon })}
+              />
               <input
                 className="input"
                 placeholder="Title"
@@ -93,12 +111,20 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
                 </button>
               )}
             </div>
-            <input
-              className="input"
-              placeholder="Price / Duration (e.g. $190 · 48 hrs)"
-              value={it.meta || ''}
-              onChange={(e) => updateItem(idx, { meta: e.target.value })}
-            />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+              <input
+                className="input"
+                placeholder="Price / Duration"
+                value={it.meta || ''}
+                onChange={(e) => updateItem(idx, { meta: e.target.value })}
+              />
+              <input
+                className="input"
+                placeholder="Category (optional)"
+                value={it.category || ''}
+                onChange={(e) => updateItem(idx, { category: e.target.value })}
+              />
+            </div>
             <textarea
               className="textarea"
               rows={2}
@@ -106,6 +132,29 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
               value={it.desc || ''}
               onChange={(e) => updateItem(idx, { desc: e.target.value })}
             />
+            <PhotoPickerField
+              label="Thumbnail (optional)"
+              projectSlug={projectSlug}
+              wpUrl={wpUrl}
+              photoKey={it.photo || ''}
+              imageUrl={it.image_url || ''}
+              emptyLabel="Use icon"
+              projectMedia={projectMedia}
+              onRefreshProjectMedia={onRefreshProjectMedia}
+              onSelectPhoto={(p) => updateItem(idx, p as Record<string, string>)}
+              onGoConnect={onGoConnect}
+            />
+            {screens.length > 0 && (
+              <StudioSelect
+                ariaLabel={`Card ${idx + 1} tap link`}
+                value={it.target || ''}
+                onChange={(v) => updateItem(idx, { target: v })}
+                options={[
+                  { value: '', label: 'Use section tap action' },
+                  ...screens.map((s) => ({ value: s.id, label: `Open → ${s.title}` }))
+                ]}
+              />
+            )}
           </div>
         ))}
       </div>
@@ -131,7 +180,7 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={compactCardStyle}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-soft)' }}>Primary Tall Tile</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-soft)' }}>Main Featured Card</div>
           <input
             className="input"
             placeholder="Tile title"
@@ -206,7 +255,19 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
 
   if (block.type === 'stories_bar') {
     const stories = Array.isArray(props.stories)
-      ? (props.stories as Array<{ id?: string; label?: string; badge?: string; headline?: string; subtitle?: string; photo?: string; image_url?: string; target?: string; color?: string }>)
+      ? (props.stories as Array<{
+          id?: string;
+          label?: string;
+          badge?: string;
+          headline?: string;
+          subtitle?: string;
+          cta_label?: string;
+          cta_target?: string;
+          photo?: string;
+          image_url?: string;
+          target?: string;
+          color?: string;
+        }>)
       : [];
     const updateStory = (idx: number, patch: Record<string, string>) =>
       onPatchProps({ stories: stories.map((st, i) => (i === idx ? { ...st, ...patch } : st)) });
@@ -228,6 +289,8 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
                     badge: 'NEW',
                     headline: 'Fresh Arrivals',
                     subtitle: 'Explore this week’s picks.',
+                    cta_label: 'Explore',
+                    cta_target: screens[0]?.id || 'shop',
                     photo: 'heroDesk',
                     target: screens[0]?.id || 'shop',
                     color: '#0284C7'
@@ -260,6 +323,20 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
                 </button>
               )}
             </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+              <input
+                className="input"
+                placeholder="Badge (NEW)"
+                value={st.badge || ''}
+                onChange={(e) => updateStory(idx, { badge: e.target.value })}
+              />
+              <input
+                className="input"
+                placeholder="Button Label"
+                value={st.cta_label || ''}
+                onChange={(e) => updateStory(idx, { cta_label: e.target.value })}
+              />
+            </div>
             <input
               className="input"
               placeholder="Story Headline"
@@ -278,9 +355,9 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
               onGoConnect={onGoConnect}
             />
             <StudioSelect
-              ariaLabel="Story target screen"
-              value={st.target || 'shop'}
-              onChange={(v) => updateStory(idx, { target: v })}
+              ariaLabel="Story CTA target page"
+              value={st.cta_target || st.target || 'shop'}
+              onChange={(v) => updateStory(idx, { target: v, cta_target: v })}
               options={screens.map((s) => ({ value: s.id, label: `Open → ${s.title}` }))}
             />
           </div>
@@ -291,7 +368,7 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
 
   if (block.type === 'promo_banner_grid') {
     const banners = Array.isArray(props.banners)
-      ? (props.banners as Array<{ badge?: string; title?: string; subtitle?: string; cta?: string; photo?: string; image_url?: string }>)
+      ? (props.banners as Array<{ badge?: string; title?: string; subtitle?: string; cta?: string; photo?: string; image_url?: string; target?: string }>)
       : [];
     const updateBanner = (idx: number, patch: Record<string, string>) =>
       onPatchProps({ banners: banners.map((bn, i) => (i === idx ? { ...bn, ...patch } : bn)) });
@@ -367,6 +444,17 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
               onSelectPhoto={(p) => updateBanner(idx, p as Record<string, string>)}
               onGoConnect={onGoConnect}
             />
+            {screens.length > 0 && (
+              <StudioSelect
+                ariaLabel={`Banner ${idx + 1} tap destination`}
+                value={bn.target || ''}
+                onChange={(v) => updateBanner(idx, { target: v })}
+                options={[
+                  { value: '', label: 'Use section tap action' },
+                  ...screens.map((s) => ({ value: s.id, label: `Open → ${s.title}` }))
+                ]}
+              />
+            )}
           </div>
         ))}
       </div>
@@ -525,6 +613,7 @@ export const BlockContentEditorsCards: React.FC<BlockContentEditorsCardProps> = 
       projectMedia={projectMedia}
       onRefreshProjectMedia={onRefreshProjectMedia}
       onGoConnect={onGoConnect}
+      onSelectSystemScreen={onSelectSystemScreen}
       onPatchProps={onPatchProps}
       onPatchBlock={onPatchBlock}
     />

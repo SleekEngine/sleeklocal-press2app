@@ -25,6 +25,18 @@ import studioCommunity from '../assets/studio/studio-community.jpg';
 import studioNonprofit from '../assets/studio/studio-nonprofit.jpg';
 import studioAuto from '../assets/studio/studio-auto.jpg';
 import studioAgency from '../assets/studio/studio-agency.jpg';
+import studioFashionTrench from '../assets/studio/studio-fashion-trench.jpg';
+import studioFashionKnit from '../assets/studio/studio-fashion-knit.jpg';
+import studioFashionTote from '../assets/studio/studio-fashion-tote.jpg';
+import studioGroceryProduce from '../assets/studio/studio-grocery-produce.jpg';
+import studioGroceryBakery from '../assets/studio/studio-grocery-bakery.jpg';
+import studioGroceryPantry from '../assets/studio/studio-grocery-pantry.jpg';
+import studioRestaurantBowl from '../assets/studio/studio-restaurant-bowl.jpg';
+import studioRestaurantEspresso from '../assets/studio/studio-restaurant-espresso.jpg';
+import studioAutoSuv from '../assets/studio/studio-auto-suv.jpg';
+import studioAutoInterior from '../assets/studio/studio-auto-interior.jpg';
+import studioServiceCleaning from '../assets/studio/studio-service-cleaning.jpg';
+import studioServiceTechnician from '../assets/studio/studio-service-technician.jpg';
 
 export const STUDIO_PHOTOS = {
   commerceHero: studioCommerceHero,
@@ -34,6 +46,8 @@ export const STUDIO_PHOTOS = {
   news: studioNews,
   clinic: studioClinic,
   restaurant: studioRestaurant,
+  restaurantBowl: studioRestaurantBowl,
+  restaurantEspresso: studioRestaurantEspresso,
   courses: studioCourses,
   podcast: studioPodcast,
   salon: studioSalon,
@@ -43,6 +57,8 @@ export const STUDIO_PHOTOS = {
   community: studioCommunity,
   nonprofit: studioNonprofit,
   auto: studioAuto,
+  autoSuv: studioAutoSuv,
+  autoInterior: studioAutoInterior,
   agency: studioAgency,
   keyboard: studioKeyboard,
   headphones: studioHeadphones,
@@ -50,7 +66,15 @@ export const STUDIO_PHOTOS = {
   sling: studioSling,
   heroDesk: studioHeroDesk,
   fashion: studioFashion,
+  fashionTrench: studioFashionTrench,
+  fashionKnit: studioFashionKnit,
+  fashionTote: studioFashionTote,
   grocery: studioGrocery,
+  groceryProduce: studioGroceryProduce,
+  groceryBakery: studioGroceryBakery,
+  groceryPantry: studioGroceryPantry,
+  serviceCleaning: studioServiceCleaning,
+  serviceTechnician: studioServiceTechnician,
   editorial: studioEditorial
 } as const;
 
@@ -60,11 +84,21 @@ export const CURATED_PHOTO_GALLERY: Array<{ key: keyof typeof STUDIO_PHOTOS; lab
   { key: 'smartwatch', label: 'Titanium Watch', niche: 'Commerce' },
   { key: 'headphones', label: 'Studio Audio', niche: 'Commerce' },
   { key: 'fashion', label: 'Fashion Lookbook', niche: 'Fashion' },
+  { key: 'fashionTrench', label: 'Linen Trench Coat', niche: 'Fashion' },
+  { key: 'fashionKnit', label: 'Merino Knitwear', niche: 'Fashion' },
+  { key: 'fashionTote', label: 'Structured Tote Bag', niche: 'Fashion' },
   { key: 'grocery', label: 'Fresh Market', niche: 'Grocery' },
+  { key: 'groceryProduce', label: 'Organic Produce', niche: 'Grocery' },
+  { key: 'groceryBakery', label: 'Artisan Sourdough', niche: 'Grocery' },
+  { key: 'groceryPantry', label: 'Olive Oil & Pantry', niche: 'Grocery' },
   { key: 'restaurant', label: 'Artisan Kitchen', niche: 'Food' },
+  { key: 'restaurantBowl', label: 'Heirloom Harvest Bowl', niche: 'Food' },
+  { key: 'restaurantEspresso', label: 'Espresso & Croissant', niche: 'Food' },
   { key: 'realestate', label: 'Modern Villa', niche: 'Real Estate' },
   { key: 'news', label: 'City Skyline', niche: 'News' },
   { key: 'clinic', label: 'Modern Studio & Clinic', niche: 'Business' },
+  { key: 'serviceCleaning', label: 'Fresh Cleaned Home', niche: 'Services' },
+  { key: 'serviceTechnician', label: 'Smart Home Tech', niche: 'Services' },
   { key: 'courses', label: 'Creative Academy', niche: 'Courses' },
   { key: 'podcast', label: 'Podcast Studio', niche: 'Podcast' },
   { key: 'salon', label: 'Botanical Salon & Spa', niche: 'Salon' },
@@ -74,6 +108,8 @@ export const CURATED_PHOTO_GALLERY: Array<{ key: keyof typeof STUDIO_PHOTOS; lab
   { key: 'community', label: 'Members Club Lounge', niche: 'Community' },
   { key: 'nonprofit', label: 'Community Harvest Garden', niche: 'Nonprofit' },
   { key: 'auto', label: 'Electric Showroom Coupe', niche: 'Auto' },
+  { key: 'autoSuv', label: 'Electric Luxury SUV', niche: 'Auto' },
+  { key: 'autoInterior', label: 'Performance Cockpit', niche: 'Auto' },
   { key: 'agency', label: 'Swiss Design Studio', niche: 'Agency' },
   { key: 'pourover', label: 'Specialty Coffee', niche: 'Food' },
   { key: 'keyboard', label: 'Mechanical Desk', niche: 'Commerce' },
@@ -89,7 +125,31 @@ const STUDIO_PHOTO_ALIASES: Record<string, keyof typeof STUDIO_PHOTOS> = {
   commercehero: 'commerceHero',
   'modern-shop': 'commerceHero',
   'boutique-fashion': 'fashion',
+  'fashion-trench': 'fashionTrench',
+  fashiontrench: 'fashionTrench',
+  'fashion-knit': 'fashionKnit',
+  fashionknit: 'fashionKnit',
+  'fashion-tote': 'fashionTote',
+  fashiontote: 'fashionTote',
   'grocery-quick-add': 'grocery',
+  'grocery-produce': 'groceryProduce',
+  groceryproduce: 'groceryProduce',
+  'grocery-bakery': 'groceryBakery',
+  grocerybakery: 'groceryBakery',
+  'grocery-pantry': 'groceryPantry',
+  grocerypantry: 'groceryPantry',
+  'restaurant-bowl': 'restaurantBowl',
+  restaurantbowl: 'restaurantBowl',
+  'restaurant-espresso': 'restaurantEspresso',
+  restaurantespresso: 'restaurantEspresso',
+  'auto-suv': 'autoSuv',
+  autosuv: 'autoSuv',
+  'auto-interior': 'autoInterior',
+  autointerior: 'autoInterior',
+  'service-cleaning': 'serviceCleaning',
+  servicecleaning: 'serviceCleaning',
+  'service-technician': 'serviceTechnician',
+  servicetechnician: 'serviceTechnician',
   'news-magazine': 'news',
   'business-services': 'clinic',
   'restaurant-cafe': 'restaurant',
@@ -105,7 +165,7 @@ const STUDIO_PHOTO_ALIASES: Record<string, keyof typeof STUDIO_PHOTOS> = {
   'auto-motors': 'auto',
   'agency-portfolio': 'agency',
   'electronics-megastore': 'headphones',
-  'local-services-marketplace': 'clinic'
+  'local-services-marketplace': 'serviceCleaning'
 };
 
 export function resolveLogoImageUrl(
@@ -192,7 +252,7 @@ export function resolveHeroPhoto(starterKit?: string): string {
     case 'electronics-megastore':
       return studioHeadphones;
     case 'local-services-marketplace':
-      return studioClinic;
+      return studioServiceCleaning;
     default:
       return studioCommerceHero;
   }
@@ -235,54 +295,158 @@ export function resolveEditorialPhoto(starterKit?: string): string {
     case 'electronics-megastore':
       return studioHeadphones;
     case 'local-services-marketplace':
-      return studioClinic;
+      return studioServiceCleaning;
     default:
       return studioEditorial;
   }
 }
 
+export function resolveCategoryPhoto(catName: string, starterKit?: string, idx = 0): string {
+  const lower = (catName || '').toLowerCase();
+  if (lower.includes('footwear') || lower.includes('shoe') || lower.includes('sneaker') || lower.includes('runner')) return studioSneakers;
+  if (lower.includes('watch') || lower.includes('wearable')) return studioSmartwatch;
+  if (lower.includes('audio') || lower.includes('headphone')) return studioHeadphones;
+  if (lower.includes('desk') || lower.includes('keyboard') || lower.includes('workstation')) return studioKeyboard;
+  if (lower.includes('carry') || lower.includes('sling')) return studioSling;
+  if (lower.includes('outerwear') || lower.includes('coat') || lower.includes('trench')) return studioFashionTrench;
+  if (lower.includes('knit') || lower.includes('sweater')) return studioFashionKnit;
+  if (lower.includes('bag') || lower.includes('tote')) return starterKit === 'boutique-fashion' ? studioFashionTote : studioSling;
+  if (lower.includes('new in') || lower.includes('fashion') || lower.includes('apparel')) return studioFashion;
+  if (lower.includes('produce') || lower.includes('avocado') || lower.includes('green')) return studioGroceryProduce;
+  if (lower.includes('bakery') || lower.includes('bread') || lower.includes('sourdough') || lower.includes('dessert')) return studioGroceryBakery;
+  if (lower.includes('dairy') || lower.includes('pantry') || lower.includes('egg') || lower.includes('oil')) return studioGroceryPantry;
+  if (lower.includes('wood-fired') || lower.includes('pizza')) return studioRestaurant;
+  if (lower.includes('bowl') || lower.includes('salad')) return studioRestaurantBowl;
+  if (lower.includes('espresso') || lower.includes('coffee') || lower.includes('drink') || lower.includes('cafe')) return studioRestaurantEspresso;
+  if (lower.includes('cleaning') || lower.includes('home care')) return studioServiceCleaning;
+  if (lower.includes('electric') && starterKit === 'auto-motors') return studioAuto;
+  if (lower.includes('suv')) return studioAutoSuv;
+  if (lower.includes('sedan') || lower.includes('luxury') || lower.includes('interior')) return studioAutoInterior;
+  if (lower.includes('electrical') || lower.includes('hvac') || lower.includes('plumb') || lower.includes('repair') || lower.includes('tech')) return starterKit === 'local-services-marketplace' ? studioServiceTechnician : studioHeroDesk;
+  if (lower.includes('facial') || lower.includes('hair') || lower.includes('nail') || lower.includes('spa') || lower.includes('salon') || lower.includes('massage')) return studioSalon;
+  if (lower.includes('hiit') || lower.includes('strength') || lower.includes('yoga') || lower.includes('mobility') || lower.includes('fitness')) return studioFitness;
+  if (lower.includes('recovery')) return studioSalon;
+  if (lower.includes('podcast') || lower.includes('season') || lower.includes('interview')) return studioPodcast;
+  if (lower.includes('accessor')) return studioSling;
+  if (lower.includes('food') || lower.includes('dining')) return studioRestaurant;
+  const pool = [
+    studioSneakers,
+    studioSmartwatch,
+    studioHeadphones,
+    studioKeyboard,
+    studioSling,
+    studioPourover
+  ];
+  return pool[idx % pool.length];
+}
+
 export function resolveProductPhoto(id: string, name: string, category: string): string | null {
-  const key = `${id} ${name} ${category}`.toLowerCase();
-  if (id === 'p5' || key.includes('sneaker') || key.includes('runner') || key.includes('footwear') || key.includes('shoe')) return studioSneakers;
-  if (id === 'p6' || key.includes('watch') || key.includes('titanium')) return studioSmartwatch;
-  if (id === 'p1' || key.includes('keyboard') || key.includes('desk')) return studioKeyboard;
-  if (id === 'p2' || key.includes('headphone') || key.includes('audio')) return studioHeadphones;
-  if (id === 'p3' || key.includes('ceramic') || key.includes('pour') || key.includes('coffee') || key.includes('espresso')) return studioPourover;
-  if (id === 'p4' || key.includes('sling') || key.includes('carry') || key.includes('pack')) return studioSling;
-  if (id === 'ls1' || key.includes('cleaning') || key.includes('home reset')) return studioRealEstate;
-  if (id === 'ls2' || key.includes('electrician') || key.includes('electrical')) return studioHeroDesk;
-  if (id === 'ls3' || id === 'ls4' || key.includes('hvac') || key.includes('plumbing') || key.includes('leak')) return studioClinic;
-  if (id.startsWith('r') || key.includes('pizza') || key.includes('burrata') || key.includes('flatbread') || key.includes('wood-fired') || key.includes('bowl')) return studioRestaurant;
-  if (
-    id.startsWith('f') ||
-    key.includes('trench') ||
-    key.includes('merino') ||
-    key.includes('tote') ||
-    key.includes('trouser') ||
-    key.includes('fashion') ||
-    key.includes('outerwear') ||
-    key.includes('knit')
-  ) {
-    return studioFashion;
+  const exactId = (id || '').trim().toLowerCase();
+  // 1. Exact ID matching FIRST so items like p3 (Pour-Over, Category "Desk") never match "desk" -> keyboard!
+  switch (exactId) {
+    case 'p1':
+      return studioKeyboard;
+    case 'p2':
+      return studioHeadphones;
+    case 'p3':
+      return studioPourover;
+    case 'p4':
+      return studioSling;
+    case 'p5':
+      return studioSneakers;
+    case 'p6':
+      return studioSmartwatch;
+    case 'p7':
+      return studioHeroDesk;
+    case 'p8':
+      return studioCommerceHero;
+    case 'f1':
+      return studioFashionTrench;
+    case 'f2':
+      return studioFashionKnit;
+    case 'f3':
+      return studioFashionTote;
+    case 'f4':
+      return studioFashion;
+    case 'f5':
+      return studioSling;
+    case 'f6':
+      return studioEditorial;
+    case 'g1':
+      return studioGroceryProduce;
+    case 'g2':
+      return studioGroceryBakery;
+    case 'g3':
+      return studioGrocery;
+    case 'g4':
+      return studioGroceryPantry;
+    case 'g5':
+      return studioPourover;
+    case 'g6':
+      return studioGrocery;
+    case 'r1':
+      return studioRestaurant;
+    case 'r2':
+      return studioRestaurantEspresso;
+    case 'r3':
+      return studioRestaurantBowl;
+    case 'r4':
+      return studioPourover;
+    case 'r5':
+      return studioGroceryBakery;
+    case 'r6':
+      return studioRestaurant;
+    case 'au1':
+      return studioAuto;
+    case 'au2':
+      return studioAutoSuv;
+    case 'au3':
+      return studioAutoInterior;
+    case 'au4':
+      return studioAuto;
+    case 'ls1':
+      return studioServiceCleaning;
+    case 'ls2':
+      return studioServiceTechnician;
+    case 'ls3':
+      return studioServiceTechnician;
+    case 'ls4':
+      return studioClinic;
   }
-  if (
-    id.startsWith('g') ||
-    key.includes('avocado') ||
-    key.includes('sourdough') ||
-    key.includes('egg') ||
-    key.includes('olive') ||
-    key.includes('produce') ||
-    key.includes('bakery') ||
-    key.includes('dairy') ||
-    key.includes('pantry')
-  ) {
-    return studioGrocery;
+
+  // 2. Semantic name + category matching (check specific subjects like pour-over/coffee before broad category "desk")
+  const key = `${exactId} ${name} ${category}`.toLowerCase();
+  if (key.includes('ceramic') || key.includes('pour') || key.includes('dripper') || key.includes('espresso') || key.includes('coffee')) {
+    return key.includes('iced') || key.includes('tonic') || key.includes('croissant') ? studioRestaurantEspresso : studioPourover;
   }
+  if (key.includes('sneaker') || key.includes('runner') || key.includes('footwear') || key.includes('shoe')) return studioSneakers;
+  if (key.includes('watch') || key.includes('titanium')) return studioSmartwatch;
+  if (key.includes('headphone') || key.includes('anc') || key.includes('audio') || key.includes('speaker')) return studioHeadphones;
+  if (key.includes('keyboard') || key.includes('keycap')) return studioKeyboard;
+  if (key.includes('dock') || key.includes('hub') || key.includes('monitor') || key.includes('webcam') || key.includes('charger')) return studioHeroDesk;
+  if (key.includes('trench') || key.includes('coat') || key.includes('outerwear')) return studioFashionTrench;
+  if (key.includes('merino') || key.includes('crewneck') || key.includes('knit') || key.includes('sweater')) return studioFashionKnit;
+  if (key.includes('tote')) return studioFashionTote;
+  if (key.includes('sling') || key.includes('carry') || key.includes('pack')) return studioSling;
+  if (key.includes('cleaning') || key.includes('home reset')) return studioServiceCleaning;
+  if (key.includes('electrician') || key.includes('electrical') || key.includes('hvac') || key.includes('thermostat') || key.includes('tune-up')) return studioServiceTechnician;
+  if (key.includes('plumbing') || key.includes('leak') || key.includes('drain')) return studioClinic;
+  if (key.includes('burrata') || key.includes('bowl') || key.includes('salad')) return studioRestaurantBowl;
+  if (key.includes('sourdough') || key.includes('loaf') || key.includes('flatbread') || key.includes('bakery')) return studioGroceryBakery;
+  if (key.includes('avocado') || key.includes('tomato') || key.includes('produce') || key.includes('greens')) return studioGroceryProduce;
+  if (key.includes('olive') || key.includes('egg') || key.includes('pantry') || key.includes('dairy')) return studioGroceryPantry;
+  if (key.includes('pizza') || key.includes('wood-fired')) return studioRestaurant;
+  if (key.includes('suv') || key.includes('vanguard') || key.includes('touring')) return studioAutoSuv;
+  if (key.includes('interior') || key.includes('cockpit') || key.includes('sedan') || key.includes('solis')) return studioAutoInterior;
+  if (exactId.startsWith('au') || key.includes('apex gt') || key.includes('rental') || key.includes('electric')) return studioAuto;
+  if (exactId.startsWith('f') || key.includes('trouser') || key.includes('scarf') || key.includes('fashion')) return studioFashion;
+  if (exactId.startsWith('g')) return studioGrocery;
+  if (exactId.startsWith('r')) return studioRestaurant;
+  if (key.includes('desk')) return studioKeyboard;
   if (key.includes('villa') || key.includes('penthouse') || key.includes('loft') || key.includes('real estate')) return studioRealEstate;
-  if (id.startsWith('n') || key.includes('editorial') || key.includes('news')) return studioNews;
-  if (id.startsWith('b') || key.includes('sprint') || key.includes('audit') || key.includes('clinic')) return studioClinic;
-  if (id.startsWith('au') || key.includes('apex gt') || key.includes('vanguard') || key.includes('sedan') || key.includes('suv') || key.includes('rental') || key.includes('electric')) return studioAuto;
-  if (id.startsWith('sa') || key.includes('facial') || key.includes('rosehip') || key.includes('silk bond') || key.includes('spa')) return studioSalon;
+  if (exactId.startsWith('n') || key.includes('editorial') || key.includes('news')) return studioNews;
+  if (exactId.startsWith('b') || key.includes('sprint') || key.includes('audit') || key.includes('clinic')) return studioClinic;
+  if (exactId.startsWith('sa') || key.includes('facial') || key.includes('rosehip') || key.includes('silk bond') || key.includes('spa')) return studioSalon;
   return null;
 }
 

@@ -54,6 +54,10 @@ function sleek_p2a_rest_post_dispatch_nocache( $result, $server, $request ) {
 	if ( 0 !== strpos( $route, '/sleek/v1/' ) ) {
 		return $result;
 	}
+	$method = strtoupper( (string) $request->get_method() );
+	if ( 'GET' !== $method && 'HEAD' !== $method ) {
+		return sleek_p2a_nocache_headers( $result );
+	}
 	foreach ( array( '/sleek/v1/auth/', '/sleek/v1/account', '/sleek/v1/checkout/', '/sleek/v1/cart/', '/sleek/v1/push/', '/sleek/v1/ugc/', '/sleek/v1/contact', '/sleek/v1/comments' ) as $dyn_prefix ) {
 		if ( 0 === strpos( $route, $dyn_prefix ) ) {
 			return sleek_p2a_nocache_headers( $result );
@@ -110,10 +114,18 @@ function sleek_p2a_get_auth_cart_token() {
  * Reject forbidden query-string auth tokens and internal _sleek_* parameter overrides globally.
  */
 function sleek_p2a_has_forbidden_query_auth( WP_REST_Request $request ) {
-	$query = (array) $request->get_query_params();
-	foreach ( array( 'token', 'jwt', 'woo_cookie', 'app-builder-token', 'consumer_key', 'consumer_secret', '_sleek_user_id', '_sleek_cart_token' ) as $bad ) {
-		if ( isset( $query[ $bad ] ) && '' !== (string) $query[ $bad ] ) {
-			return true;
+	$query          = (array) $request->get_query_params();
+	$forbidden_keys = array( 'token', 'jwt', 'woo_cookie', 'app-builder-token', 'consumer_key', 'consumer_secret', '_sleek_user_id', '_sleek_cart_token' );
+	foreach ( $query as $qk => $qv ) {
+		$norm_k = strtolower( (string) $qk );
+		if ( in_array( $norm_k, $forbidden_keys, true ) ) {
+			if ( is_array( $qv ) ) {
+				if ( ! empty( $qv ) ) {
+					return true;
+				}
+			} elseif ( '' !== (string) $qv ) {
+				return true;
+			}
 		}
 	}
 	// Defense-in-depth: block any client-supplied _sleek_* parameter across query, body, or JSON.
@@ -426,6 +438,10 @@ function sleek_p2a_perm_jwt_or_cart_token( WP_REST_Request $request ) {
 		if ( is_wp_error( $user ) ) {
 			return $user;
 		}
+		$rl = sleek_p2a_rate_limit_check( 'auth_checkout', 30, 60, 'u:' . (int) $user->ID );
+		if ( is_wp_error( $rl ) ) {
+			return $rl;
+		}
 		sleek_p2a_set_auth_user_id( (int) $user->ID );
 		return true;
 	}
@@ -451,6 +467,10 @@ function sleek_p2a_perm_push_register( WP_REST_Request $request ) {
 		$user = sleek_p2a_verify_bearer_jwt( $request );
 		if ( is_wp_error( $user ) ) {
 			return $user;
+		}
+		$rl = sleek_p2a_rate_limit_check( 'auth_checkout', 30, 60, 'u:' . (int) $user->ID );
+		if ( is_wp_error( $rl ) ) {
+			return $rl;
 		}
 		sleek_p2a_set_auth_user_id( (int) $user->ID );
 		return true;
@@ -482,14 +502,14 @@ function sleek_p2a_perm_ugc_report( WP_REST_Request $request ) {
 			return $user;
 		}
 		sleek_p2a_set_auth_user_id( (int) $user->ID );
-		return sleek_p2a_rate_limit_check( 'ugc_report_u_' . (int) $user->ID, 15, 60 );
+		return sleek_p2a_rate_limit_check( 'ugc_report_u_' . (int) $user->ID, 15, 60, 'u:' . (int) $user->ID );
 	}
 	$nonce = $request->get_header( 'x-wp-nonce' );
 	if ( is_user_logged_in() && $nonce && wp_verify_nonce( $nonce, 'wp_rest' ) ) {
 		$uid = (int) get_current_user_id();
 		if ( $uid > 0 ) {
 			sleek_p2a_set_auth_user_id( $uid );
-			return sleek_p2a_rate_limit_check( 'ugc_report_u_' . $uid, 15, 60 );
+			return sleek_p2a_rate_limit_check( 'ugc_report_u_' . $uid, 15, 60, 'u:' . $uid );
 		}
 	}
 	// Allow strictly rate-limited guest UGC reports so unauthenticated readers can flag abusive content (Apple Guideline 1.2).
@@ -507,5 +527,22 @@ function sleek_p2a_perm_comment_post( WP_REST_Request $request ) {
 		return $user;
 	}
 	sleek_p2a_set_auth_user_id( (int) $user->ID );
-	return sleek_p2a_rate_limit_check( 'comment_post_u_' . (int) $user->ID, 10, 60 );
+	return sleek_p2a_rate_limit_check( 'comment_post_u_' . (int) $user->ID, 10, 60, 'u:' . (int) $user->ID );
+}
+
+function sleek_p2a_perm_review_post( WP_REST_Request $request ) {
+	sleek_p2a_reset_request_auth_state();
+	if ( sleek_p2a_has_forbidden_query_auth( $request ) ) {
+		return new WP_Error( 'sleek_query_token_forbidden', 'Auth secrets in query strings or internal parameter overrides are forbidden.', array( 'status' => 400 ) );
+	}
+	if ( sleek_p2a_request_has_bearer_header( $request ) ) {
+		$user = sleek_p2a_verify_bearer_jwt( $request );
+		if ( is_wp_error( $user ) ) {
+			return $user;
+		}
+		sleek_p2a_set_auth_user_id( (int) $user->ID );
+		return sleek_p2a_rate_limit_check( 'review_post_u_' . (int) $user->ID, 5, 3600, 'u:' . (int) $user->ID );
+	}
+	sleek_p2a_set_auth_user_id( 0 );
+	return sleek_p2a_rate_limit_check( 'review_post_guest', 5, 3600 );
 }

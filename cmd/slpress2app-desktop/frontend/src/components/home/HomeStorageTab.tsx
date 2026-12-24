@@ -73,15 +73,20 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
 }) => {
   const [secretProvider, setSecretProvider] = useState('gemini');
   const [secretValue, setSecretValue] = useState('');
+  const [confirmDeleteProvider, setConfirmDeleteProvider] = useState<string | null>(null);
   const [testingProvider, setTestingProvider] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, AITestConnectionResponse>>({});
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
 
   const handleSaveSecret = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!secretValue.trim()) return;
+    const effectiveValue =
+      secretProvider === 'ollama_url' && !secretValue.trim()
+        ? 'http://127.0.0.1:11434'
+        : secretValue.trim();
+    if (!effectiveValue) return;
     try {
-      await desktopAPI.setSecret(secretProvider, secretValue.trim());
+      await desktopAPI.setSecret(secretProvider, effectiveValue);
       setSecretValue('');
       await onRefreshSecrets();
       notify(`Saved ${friendlyProviderLabel(secretProvider)} securely on this PC.`);
@@ -293,22 +298,32 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
               </div>
               <div>
                 <label className="field-label" htmlFor="dpapi-secret-input">
-                  {secretProvider === 'ollama_url' ? 'Offline AI Address (Ollama)' : 'API Key'}
+                  {secretProvider === 'ollama_url' ? 'Free Offline AI (Ollama)' : 'API Key'}
                 </label>
+                <div style={{ fontSize: 10.5, color: 'var(--text-soft)', marginBottom: 4 }}>
+                  {secretProvider === 'ollama_url'
+                    ? 'Free Offline AI (Ollama) — ready on this PC, no link needed'
+                    : 'Secret pass from Gemini, OpenAI, or Claude (optional)'}
+                </div>
                 <input
                   id="dpapi-secret-input"
                   className="input"
                   type={secretProvider === 'ollama_url' ? 'text' : 'password'}
                   placeholder={
                     secretProvider === 'ollama_url'
-                      ? 'Leave default for this PC (localhost:11434)'
+                      ? 'Leave blank to use default on this PC'
                       : 'Paste your API key (saved encrypted on this PC)...'
                   }
                   value={secretValue}
                   onChange={(e) => setSecretValue(e.target.value)}
                 />
               </div>
-              <button className="btn btn-primary" type="submit" disabled={!secretValue.trim()} style={{ width: '100%' }}>
+              <button
+                className="btn btn-primary"
+                type="submit"
+                disabled={secretProvider !== 'ollama_url' && !secretValue.trim()}
+                style={{ width: '100%' }}
+              >
                 <Lock size={12} />
                 <span>{secretProvider === 'ollama_url' ? 'Save Offline AI Address' : 'Save API Key Securely'}</span>
               </button>
@@ -361,40 +376,74 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                    {!p.configured && p.provider !== 'ollama_url' ? (
-                      <button
-                        type="button"
-                        className="btn btn-soft btn-sm"
-                        style={{ height: 26, fontSize: 11, flex: 1 }}
-                        onClick={() => {
-                          setSecretProvider(p.provider);
-                          document.getElementById('dpapi-secret-input')?.focus();
-                        }}
-                      >
-                        <KeyRound size={11} />
-                        <span>Add Key</span>
-                      </button>
+                    {confirmDeleteProvider === p.provider ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{
+                            height: 26,
+                            fontSize: 11,
+                            flex: 1,
+                            background: 'var(--danger)',
+                            borderColor: 'var(--danger)',
+                            color: '#FFFFFF'
+                          }}
+                          onClick={() => {
+                            setConfirmDeleteProvider(null);
+                            void handleDeleteSecret(p.provider);
+                          }}
+                        >
+                          Confirm Delete
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ height: 26, fontSize: 11 }}
+                          onClick={() => setConfirmDeleteProvider(null)}
+                        >
+                          Cancel
+                        </button>
+                      </>
                     ) : (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        style={{ height: 26, fontSize: 11, flex: 1 }}
-                        disabled={testingProvider === p.provider}
-                        onClick={() => void handleTestProvider(p.provider)}
-                      >
-                        <Zap size={11} />
-                        <span>{testingProvider === p.provider ? 'Testing...' : 'Test Connection'}</span>
-                      </button>
-                    )}
-                    {p.configured && (
-                      <button
-                        className="btn btn-ghost btn-sm"
-                        style={{ height: 26, fontSize: 11, color: 'var(--danger)' }}
-                        onClick={() => void handleDeleteSecret(p.provider)}
-                        title={`Remove ${meta.label} key`}
-                      >
-                        Remove
-                      </button>
+                      <>
+                        {!p.configured && p.provider !== 'ollama_url' ? (
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-sm"
+                            style={{ height: 26, fontSize: 11, flex: 1 }}
+                            onClick={() => {
+                              setSecretProvider(p.provider);
+                              document.getElementById('dpapi-secret-input')?.focus();
+                            }}
+                          >
+                            <KeyRound size={11} />
+                            <span>Add Key</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ height: 26, fontSize: 11, flex: 1 }}
+                            disabled={testingProvider === p.provider}
+                            onClick={() => void handleTestProvider(p.provider)}
+                          >
+                            <Zap size={11} />
+                            <span>{testingProvider === p.provider ? 'Testing...' : 'Test Connection'}</span>
+                          </button>
+                        )}
+                        {p.configured && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ height: 26, fontSize: 11, color: 'var(--danger)' }}
+                            onClick={() => setConfirmDeleteProvider(p.provider)}
+                            title={`Remove ${meta.label} key`}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

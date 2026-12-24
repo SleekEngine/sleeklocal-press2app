@@ -427,9 +427,21 @@ func TestAIFlexibleNavigationThemeAndSystemPromptSync(t *testing.T) {
 	mgr, _ := newTestProjectManager(t)
 	eng := NewEngine(mgr, memSecrets{})
 
-	// 1. Verify system prompt reflects 39 blocks, canonical surface moods, 6 tab bar styles, and header/hero presets.
+	// 1. Verify system prompt reflects 45 blocks, canonical surface moods, 6 tab bar styles, and header/hero presets.
 	sp := buildSystemPrompt("build")
 	for _, needle := range []string{
+		"45 total",
+		"18 total",
+		"category_grid",
+		"image_gallery",
+		"menu_list",
+		"newsletter_card",
+		"order_status_card",
+		"before_after",
+		"show_filter_sheet",
+		"show_size_guide",
+		"size_guide_slug",
+		"points_source",
 		"quick_action_grid",
 		"listing_cards",
 		"warm_paper",
@@ -631,5 +643,45 @@ func TestAIValidationParityBalancedJSONAndProviderSafety(t *testing.T) {
 	tRes, tErr := engTimeout.Run(tCtx, ChatRequest{Slug: "test-shop", Provider: "openai", Mode: "plan", Prompt: "Timeout test"})
 	if tErr == nil || tRes.Cancelled {
 		t.Fatalf("expected timeout error (not Cancelled=true), got res=%+v err=%v", tRes, tErr)
+	}
+}
+
+func TestAIBatchLockBypassAndAddBlockPositionBlocked(t *testing.T) {
+	mgr, proj := newTestProjectManager(t)
+	eng := NewEngine(mgr, memSecrets{})
+
+	if len(proj.Screens[0].Blocks) < 2 {
+		t.Fatalf("expected at least 2 blocks on screen 0")
+	}
+	unlockedFirstID := proj.Screens[0].Blocks[0].ID
+	lockedSecondID := proj.Screens[0].Blocks[1].ID
+	proj.Screens[0].Blocks[1].Locked = true
+	if err := mgr.Save(proj); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Batch delete_block (unlocked block 0) + reorder_blocks must be blocked because locked block 1 shifts position!
+	_, _, _, err := eng.ApplyOps("test-shop", "batch-shift-bypass", []PatchOp{
+		{Op: "delete_block", ScreenID: proj.Screens[0].ID, BlockID: unlockedFirstID},
+		{Op: "reorder_blocks", ScreenID: proj.Screens[0].ID, BlockIDs: []string{lockedSecondID}},
+	})
+	if err == nil || ipc.AsAPIError(err).Code != ipc.CodeProtectedScreenBlocked {
+		t.Fatalf("expected batch delete_block+reorder_blocks shifting locked block to be blocked, got %v", err)
+	}
+
+	// 2. add_block at position 0 before locked block 1 must be blocked!
+	posZero := 0
+	_, _, _, err = eng.ApplyOps("test-shop", "insert-before-locked", []PatchOp{
+		{Op: "add_block", ScreenID: proj.Screens[0].ID, BlockType: "cta_banner", Title: "Inserted", Position: &posZero},
+	})
+	if err == nil || ipc.AsAPIError(err).Code != ipc.CodeProtectedScreenBlocked {
+		t.Fatalf("expected add_block at position 0 before locked block to be blocked, got %v", err)
+	}
+
+	// 3. Appending a block at the end (no position) AFTER locked block 1 must still succeed!
+	if _, _, _, err := eng.ApplyOps("test-shop", "append-after-locked", []PatchOp{
+		{Op: "add_block", ScreenID: proj.Screens[0].ID, BlockType: "cta_banner", Title: "Footer CTA"},
+	}); err != nil {
+		t.Fatalf("expected appending block after locked block to succeed, got %v", err)
 	}
 }

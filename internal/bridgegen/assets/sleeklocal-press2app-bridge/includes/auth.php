@@ -179,66 +179,120 @@ function sleek_p2a_revoke_refresh_token( $user_id ) {
 	delete_user_meta( $uid, 'sleek_p2a_rotated_refresh_hashes' );
 	delete_user_meta( $uid, 'sleek_p2a_refresh_hash' );
 	delete_user_meta( $uid, 'sleek_p2a_refresh_exp' );
+	delete_user_meta( $uid, '_sleek_p2a_rfg' );
 }
 
 /**
- * Record an 8-second refresh rotation grace window keyed by (user_id, previous_hash) and bound
- * to the user's current token_version so parallel mobile requests arriving right after 15m JWT
- * expiry receive the freshly rotated token pair instead of tripping false-positive reuse revocation.
+ * Derive an authenticated-encryption key for the short refresh rotation grace record
+ * from the raw pre-hash previous refresh token and site JWT secret so DB dumps cannot recover tokens.
  */
-function sleek_p2a_record_refresh_grace( $user_id, $old_hash, $access_token, $refresh_token, $ttl = 8 ) {
+function sleek_p2a_refresh_grace_key( $raw_old_token ) {
+	return hash( 'sha256', (string) $raw_old_token . '|' . sleek_p2a_get_jwt_secret(), true );
+}
+
+/**
+ * Record an 8-second encrypted refresh rotation grace window in overwritten per-user meta
+ * (never plaintext in wp_options transients) bound to the user's token_version so parallel
+ * mobile requests arriving right after 15m JWT expiry receive the freshly rotated token pair.
+ */
+function sleek_p2a_record_refresh_grace( $user_id, $raw_old_token, $old_hash, $access_token, $refresh_token, $ttl = 8 ) {
 	$uid = (int) $user_id;
-	if ( $uid <= 0 || '' === (string) $old_hash ) {
+	if ( $uid <= 0 || '' === (string) $raw_old_token || '' === (string) $old_hash ) {
 		return;
 	}
 	$window    = max( 1, min( 15, (int) $ttl ) );
-	$grace_key = 'sleek_rfg_' . substr( hash( 'sha256', $uid . '|' . (string) $old_hash ), 0, 24 );
-	set_transient(
-		$grace_key,
+	$plaintext = wp_json_encode(
 		array(
-			'user_id'       => $uid,
-			'old_hash'      => (string) $old_hash,
-			'ver'           => sleek_p2a_get_token_version( $uid ),
 			'access_token'  => (string) $access_token,
 			'refresh_token' => (string) $refresh_token,
-			'expires_at'    => time() + $window,
-		),
-		$window
+		)
 	);
+	if ( ! is_string( $plaintext ) || '' === $plaintext ) {
+		return;
+	}
+	$key    = sleek_p2a_refresh_grace_key( $raw_old_token );
+	$record = null;
+	if ( function_exists( 'openssl_encrypt' ) ) {
+		$iv  = random_bytes( 12 );
+		$tag = '';
+		$ct  = openssl_encrypt( $plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag );
+		if ( false !== $ct && '' !== $tag ) {
+			$record = array(
+				'alg'        => 'aes-256-gcm',
+				'old_hash'   => (string) $old_hash,
+				'ver'        => sleek_p2a_get_token_version( $uid ),
+				'expires_at' => time() + $window,
+				'iv'         => base64_encode( $iv ),
+				'tag'        => base64_encode( $tag ),
+				'ct'         => base64_encode( $ct ),
+			);
+		}
+	} elseif ( function_exists( 'sodium_crypto_secretbox' ) && defined( 'SODIUM_CRYPTO_SECRETBOX_NONCEBYTES' ) ) {
+		$nonce = random_bytes( SODIUM_CRYPTO_SECRETBOX_NONCEBYTES );
+		$ct    = sodium_crypto_secretbox( $plaintext, $nonce, $key );
+		$record = array(
+			'alg'        => 'secretbox',
+			'old_hash'   => (string) $old_hash,
+			'ver'        => sleek_p2a_get_token_version( $uid ),
+			'expires_at' => time() + $window,
+			'iv'         => base64_encode( $nonce ),
+			'ct'         => base64_encode( $ct ),
+		);
+	}
+	if ( is_array( $record ) ) {
+		update_user_meta( $uid, '_sleek_p2a_rfg', $record );
+	}
 }
 
 /**
- * Look up a still-valid 8-second refresh rotation grace record for a just-rotated token hash.
+ * Look up and decrypt a still-valid 8-second refresh rotation grace record for a just-rotated token.
  */
-function sleek_p2a_find_refresh_grace( $user_id, $candidate_hash ) {
+function sleek_p2a_find_refresh_grace( $user_id, $raw_old_token, $candidate_hash ) {
 	$uid = (int) $user_id;
-	if ( $uid <= 0 || '' === (string) $candidate_hash ) {
+	if ( $uid <= 0 || '' === (string) $raw_old_token || '' === (string) $candidate_hash ) {
 		return null;
 	}
-	$grace_key = 'sleek_rfg_' . substr( hash( 'sha256', $uid . '|' . (string) $candidate_hash ), 0, 24 );
-	$grace     = get_transient( $grace_key );
+	$grace = get_user_meta( $uid, '_sleek_p2a_rfg', true );
 	if ( ! is_array( $grace ) ) {
 		return null;
 	}
-	if ( (int) ( $grace['user_id'] ?? 0 ) !== $uid ) {
-		return null;
-	}
 	if ( (int) ( $grace['ver'] ?? 0 ) !== sleek_p2a_get_token_version( $uid ) ) {
-		delete_transient( $grace_key );
+		delete_user_meta( $uid, '_sleek_p2a_rfg' );
 		return null;
 	}
 	if ( time() > (int) ( $grace['expires_at'] ?? 0 ) ) {
-		delete_transient( $grace_key );
+		delete_user_meta( $uid, '_sleek_p2a_rfg' );
 		return null;
 	}
 	$stored_old = (string) ( $grace['old_hash'] ?? '' );
 	if ( '' === $stored_old || ! hash_equals( $stored_old, (string) $candidate_hash ) ) {
 		return null;
 	}
-	if ( empty( $grace['access_token'] ) || empty( $grace['refresh_token'] ) ) {
+	$key       = sleek_p2a_refresh_grace_key( $raw_old_token );
+	$alg       = (string) ( $grace['alg'] ?? '' );
+	$plaintext = false;
+	if ( 'aes-256-gcm' === $alg && function_exists( 'openssl_decrypt' ) ) {
+		$iv  = base64_decode( (string) ( $grace['iv'] ?? '' ), true );
+		$tag = base64_decode( (string) ( $grace['tag'] ?? '' ), true );
+		$ct  = base64_decode( (string) ( $grace['ct'] ?? '' ), true );
+		if ( false !== $iv && false !== $tag && false !== $ct ) {
+			$plaintext = openssl_decrypt( $ct, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag );
+		}
+	} elseif ( 'secretbox' === $alg && function_exists( 'sodium_crypto_secretbox_open' ) ) {
+		$nonce = base64_decode( (string) ( $grace['iv'] ?? '' ), true );
+		$ct    = base64_decode( (string) ( $grace['ct'] ?? '' ), true );
+		if ( false !== $nonce && false !== $ct ) {
+			$plaintext = sodium_crypto_secretbox_open( $ct, $nonce, $key );
+		}
+	}
+	if ( ! is_string( $plaintext ) || '' === $plaintext ) {
 		return null;
 	}
-	return $grace;
+	$decoded = json_decode( $plaintext, true );
+	if ( ! is_array( $decoded ) || empty( $decoded['access_token'] ) || empty( $decoded['refresh_token'] ) ) {
+		return null;
+	}
+	return $decoded;
 }
 
 /**
@@ -312,6 +366,11 @@ function sleek_p2a_route_auth_login( WP_REST_Request $request ) {
 
 	if ( '' === $username || '' === $password ) {
 		return new WP_Error( 'sleek_missing_credentials', 'Username/email and password are required.', array( 'status' => 400 ) );
+	}
+
+	$acct_rl = sleek_p2a_rate_limit_check( 'auth_login_acct', 10, 300, hash( 'sha256', strtolower( $username ) ) );
+	if ( is_wp_error( $acct_rl ) ) {
+		return $acct_rl;
 	}
 
 	$user = wp_authenticate( $username, $password );
@@ -412,6 +471,9 @@ function sleek_p2a_route_auth_register( WP_REST_Request $request ) {
 	}
 
 	$user = get_user_by( 'id', $user_id );
+	if ( ! ( $user instanceof WP_User ) ) {
+		return new WP_Error( 'sleek_register_failed', 'Unable to complete registration with the provided details.', array( 'status' => 500 ) );
+	}
 	return sleek_p2a_nocache_headers( new WP_REST_Response( array(
 		'access_token'  => sleek_p2a_issue_jwt( $user->ID ),
 		'refresh_token' => sleek_p2a_issue_refresh_token( $user->ID ),
@@ -450,7 +512,7 @@ function sleek_p2a_route_auth_refresh( WP_REST_Request $request ) {
 		}
 	}
 	if ( '' === $matched_hash ) {
-		$grace = sleek_p2a_find_refresh_grace( $user_id, $candidate_hash );
+		$grace = sleek_p2a_find_refresh_grace( $user_id, $raw, $candidate_hash );
 		if ( is_array( $grace ) ) {
 			if ( sleek_p2a_user_has_2fa_enabled( $user_id ) ) {
 				return new WP_Error( 'sleek_2fa_required', 'Two-factor authentication is enabled on this account. Mobile token refresh is disabled for 2FA accounts.', array( 'status' => 403 ) );
@@ -478,7 +540,7 @@ function sleek_p2a_route_auth_refresh( WP_REST_Request $request ) {
 
 	$new_access  = sleek_p2a_issue_jwt( $user->ID );
 	$new_refresh = sleek_p2a_issue_refresh_token( $user->ID, $matched_hash );
-	sleek_p2a_record_refresh_grace( $user->ID, $matched_hash, $new_access, $new_refresh, 8 );
+	sleek_p2a_record_refresh_grace( $user->ID, $raw, $matched_hash, $new_access, $new_refresh, 8 );
 
 	return sleek_p2a_nocache_headers( new WP_REST_Response( array(
 		'access_token'  => $new_access,
@@ -511,7 +573,7 @@ function sleek_p2a_route_auth_forgot_password( WP_REST_Request $request ) {
 	$body  = (array) $request->get_json_params();
 	$login = sanitize_text_field( (string) ( $body['login'] ?? $body['email'] ?? $body['username'] ?? '' ) );
 	if ( '' !== $login ) {
-		$rl = sleek_p2a_rate_limit_check( 'forgot_pw_' . hash( 'sha256', strtolower( $login ) ), 5, 900 );
+		$rl = sleek_p2a_rate_limit_check( 'forgot_pw_acct', 5, 900, hash( 'sha256', strtolower( $login ) ) );
 		if ( is_wp_error( $rl ) ) {
 			return $rl;
 		}
@@ -566,7 +628,7 @@ function sleek_p2a_build_profile_payload( WP_User $user ) {
 	foreach ( sleek_p2a_allowed_shipping_fields() as $field ) {
 		$shipping[ $field ] = (string) get_user_meta( $uid, 'shipping_' . $field, true );
 	}
-	return array(
+	$payload = array(
 		'id'                     => $uid,
 		'username'               => (string) $user->user_login,
 		'email'                  => (string) $user->user_email,
@@ -578,6 +640,14 @@ function sleek_p2a_build_profile_payload( WP_User $user ) {
 		'shipping'               => $shipping,
 		'completed_orders_count' => sleek_p2a_count_completed_orders( $uid ),
 	);
+	if ( function_exists( 'sleek_p2a_read_loyalty_points' ) ) {
+		$loyalty = sleek_p2a_read_loyalty_points( $uid );
+		if ( is_array( $loyalty ) && isset( $loyalty['loyalty_points'] ) ) {
+			$payload['loyalty_points']       = $loyalty['loyalty_points'];
+			$payload['loyalty_points_label'] = (string) ( $loyalty['loyalty_points_label'] ?? 'pts' );
+		}
+	}
+	return $payload;
 }
 
 /**
@@ -648,6 +718,9 @@ function sleek_p2a_route_account_profile_update( WP_REST_Request $request ) {
 
 	clean_user_cache( $uid );
 	$fresh_user = get_user_by( 'id', $uid );
+	if ( ! ( $fresh_user instanceof WP_User ) ) {
+		$fresh_user = $user;
+	}
 	return sleek_p2a_nocache_headers( new WP_REST_Response( sleek_p2a_build_profile_payload( $fresh_user ), 200 ) );
 }
 
@@ -715,7 +788,7 @@ function sleek_p2a_route_delete_account( WP_REST_Request $request ) {
 	if ( $user_id <= 0 ) {
 		return new WP_Error( 'sleek_unauthorized', 'Unauthorized.', array( 'status' => 401 ) );
 	}
-	$rl = sleek_p2a_rate_limit_check( 'delete_account_u_' . $user_id, 5, 900 );
+	$rl = sleek_p2a_rate_limit_check( 'delete_account_u_' . $user_id, 5, 900, 'u:' . $user_id );
 	if ( is_wp_error( $rl ) ) {
 		return $rl;
 	}

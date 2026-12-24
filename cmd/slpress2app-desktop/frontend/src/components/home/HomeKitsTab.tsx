@@ -104,7 +104,7 @@ const CustomKitMiniPreview: React.FC<{ kit: CustomTemplateMeta }> = ({ kit }) =>
             }}
           >
             <span style={{ fontSize: 6.5, fontWeight: 700 }}>
-              {kit.screens} {kit.screens === 1 ? 'screen' : 'screens'} · {kit.blocks} sections
+              {kit.screens} {kit.screens === 1 ? 'page' : 'pages'} · {kit.blocks} sections
             </span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5, flex: 1 }}>
@@ -382,7 +382,7 @@ export const HomeKitsTab: React.FC<HomeKitsTabProps> = ({
                     }}
                   >
                     <span style={{ fontSize: 10.5, color: 'var(--text-soft)' }}>
-                      {kit.screens} {kit.screens === 1 ? 'screen' : 'screens'} · {kit.blocks} sections
+                      {kit.screens} {kit.screens === 1 ? 'page' : 'pages'} · {kit.blocks} sections
                     </span>
                     <div
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}
@@ -394,9 +394,11 @@ export const HomeKitsTab: React.FC<HomeKitsTabProps> = ({
                         title="Export Starter Kit"
                         aria-label={`Export ${kit.name} starter kit`}
                         onClick={() => {
-                          void onExportTemplate(kit.slug).then((savedPath) => {
-                            if (savedPath) setLastExportedPath(savedPath);
-                          });
+                          void onExportTemplate(kit.slug)
+                            .then((savedPath) => {
+                              if (savedPath) setLastExportedPath(savedPath);
+                            })
+                            .catch(() => {});
                         }}
                       >
                         <Download size={12} />
@@ -440,7 +442,9 @@ export const HomeKitsTab: React.FC<HomeKitsTabProps> = ({
                   </div>
                   <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{kit.tagline}</p>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 2 }}>
-                    <span style={{ fontSize: 10.5, color: 'var(--text-soft)' }}>{kit.screens} screens</span>
+                    <span style={{ fontSize: 10.5, color: 'var(--text-soft)' }}>
+                      {kit.screens} {kit.screens === 1 ? 'page' : 'pages'}
+                    </span>
                     <span className="badge badge-accent" style={{ fontSize: 9.5, padding: '1px 6px' }}>
                       {kit.id === 'blank-canvas'
                         ? 'Visual Template'
@@ -485,7 +489,7 @@ export const HomeKitsTab: React.FC<HomeKitsTabProps> = ({
               </button>
             </div>
             <p style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Permanently remove <strong>{deleteKitTarget.name}</strong> ({deleteKitTarget.screens} screens, {deleteKitTarget.blocks} sections) from My Kits? Existing apps created from this kit will not be affected.
+              Permanently remove <strong>{deleteKitTarget.name}</strong> ({deleteKitTarget.screens} {deleteKitTarget.screens === 1 ? 'page' : 'pages'}, {deleteKitTarget.blocks} sections) from My Kits? Existing apps created from this kit will not be affected.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button

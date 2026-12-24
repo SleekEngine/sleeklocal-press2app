@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -135,6 +136,9 @@ func CheckProjectDiffRespectsLocks(onDisk, incoming AppProject) error {
 				return ipc.NewError(ipc.CodeProtectedScreenBlocked, fmt.Sprintf("Block %q on screen %q is AI-Locked and cannot be modified.", oldBlk.ID, oldScr.ID), "Unlock this block in Press2App Studio first.", false)
 			}
 		}
+		if err := CheckReorderRespectsBlockLocks(oldScr.Blocks, newScr.Blocks, oldScr.ID, true); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -189,12 +193,18 @@ func (m *Manager) createSnapshotUnlocked(slug, label string, auto bool) (Snapsho
 	}
 	now := time.Now().UTC()
 	id := fmt.Sprintf("snap-%s-%s", now.Format("20060102-150405"), randomHex(2))
+	blockCount := 0
+	for _, s := range proj.Screens {
+		blockCount += len(s.Blocks)
+	}
 	meta := SnapshotMeta{
-		ID:        id,
-		AppSlug:   slug,
-		Label:     strings.TrimSpace(label),
-		Auto:      auto,
-		CreatedAt: now.Format(time.RFC3339),
+		ID:          id,
+		AppSlug:     slug,
+		Label:       strings.TrimSpace(label),
+		Auto:        auto,
+		CreatedAt:   now.Format(time.RFC3339),
+		ScreenCount: len(proj.Screens),
+		BlockCount:  blockCount,
 	}
 	sf := snapshotFile{Meta: meta, Project: proj}
 	snapPath := filepath.Join(m.snapshotsDir(slug), id+".json")
@@ -238,6 +248,16 @@ func (m *Manager) ListSnapshots(slug string) ([]SnapshotMeta, error) {
 			if fi, sErr := os.Stat(p); sErr == nil {
 				sf.Meta.SizeBytes = fi.Size()
 			}
+			if sf.Meta.ScreenCount == 0 && len(sf.Project.Screens) > 0 {
+				sf.Meta.ScreenCount = len(sf.Project.Screens)
+			}
+			if sf.Meta.BlockCount == 0 && len(sf.Project.Screens) > 0 {
+				totalBlocks := 0
+				for _, s := range sf.Project.Screens {
+					totalBlocks += len(s.Blocks)
+				}
+				sf.Meta.BlockCount = totalBlocks
+			}
 			out = append(out, sf.Meta)
 		}
 	}
@@ -247,6 +267,8 @@ func (m *Manager) ListSnapshots(slug string) ([]SnapshotMeta, error) {
 	return out, nil
 }
 
+var snapshotIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
 // RestoreSnapshot restores an app project cleanly from a saved snapshot ID.
 // When fromAgent is true, blocks restore if the app or ANY screen/block is AI-Locked.
 // Even for human restores, preserves the current app-level Locked flag so restoring an old
@@ -255,7 +277,7 @@ func (m *Manager) RestoreSnapshot(slug, snapshotID string, fromAgent ...bool) (A
 	if err := config.ValidateSlug(slug); err != nil {
 		return AppProject{}, err
 	}
-	if strings.ContainsAny(snapshotID, `/\..`) {
+	if !snapshotIDPattern.MatchString(snapshotID) {
 		return AppProject{}, ipc.NewError(ipc.CodeInvalidArgument, "Invalid backup ID.", "", false)
 	}
 	isAgent := len(fromAgent) > 0 && fromAgent[0]
@@ -323,7 +345,7 @@ func (m *Manager) DeleteSnapshot(slug, snapshotID string, fromAgent ...bool) err
 	if err := config.ValidateSlug(slug); err != nil {
 		return err
 	}
-	if strings.TrimSpace(snapshotID) == "" || strings.ContainsAny(snapshotID, `/\..`) {
+	if !snapshotIDPattern.MatchString(snapshotID) {
 		return ipc.NewError(ipc.CodeInvalidArgument, "Invalid backup ID.", "", false)
 	}
 	isAgent := len(fromAgent) > 0 && fromAgent[0]

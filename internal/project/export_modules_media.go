@@ -6,7 +6,7 @@ func buildArticleTTSPlayerTSX() string {
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import * as Speech from "expo-speech";
-import { pickContrastInk } from "../../hooks/useThemeTokens";
+import { pickContrastInk, useThemeTokens } from "../../hooks/useThemeTokens";
 
 const MAX_CHUNK_CHARS = 3000;
 const MULTILINGUAL_SENTENCE_SPLIT = /(?<=[.!?।。])\s+/u;
@@ -43,6 +43,7 @@ interface ArticleTTSPlayerProps {
 }
 
 export function ArticleTTSPlayer({ title, bodyText, accentHex = "#0284C7" }: ArticleTTSPlayerProps) {
+  const tokens = useThemeTokens();
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1.0);
   const [chunkIdx, setChunkIdx] = useState(0);
@@ -125,15 +126,37 @@ export function ArticleTTSPlayer({ title, bodyText, accentHex = "#0284C7" }: Art
   };
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 12, borderRadius: 16, borderCurve: "continuous", backgroundColor: "#111318" }}>
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        padding: 12,
+        borderRadius: 16,
+        borderCurve: "continuous",
+        backgroundColor: tokens.card,
+        borderWidth: 1,
+        borderColor: tokens.border,
+      }}
+    >
       <Pressable onPress={() => void togglePlay()} style={{ backgroundColor: accentHex, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 }}>
         <Text style={{ color: pickContrastInk(accentHex), fontWeight: "700", fontSize: 12 }}>{playing ? "Stop Audio" : "Listen to Article"}</Text>
       </Pressable>
-      <Text style={{ color: "#9CA3AF", fontSize: 11, fontVariant: ["tabular-nums"] }}>
+      <Text style={{ color: tokens.muted, fontSize: 11, fontVariant: ["tabular-nums"] }}>
         {chunks.length > 0 ? ` + "`Part ${chunkIdx + 1}/${chunks.length}`" + ` : "Ready"}
       </Text>
-      <Pressable onPress={() => void cycleRate()} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.1)" }}>
-        <Text style={{ color: "#F1F2F6", fontWeight: "600", fontSize: 11, fontVariant: ["tabular-nums"] }}>{rate}x</Text>
+      <Pressable
+        onPress={() => void cycleRate()}
+        style={{
+          paddingHorizontal: 10,
+          paddingVertical: 6,
+          borderRadius: 999,
+          backgroundColor: tokens.bg,
+          borderWidth: 1,
+          borderColor: tokens.border,
+        }}
+      >
+        <Text style={{ color: tokens.text, fontWeight: "600", fontSize: 11, fontVariant: ["tabular-nums"] }}>{rate}x</Text>
       </Pressable>
     </View>
   );
@@ -169,12 +192,42 @@ export function triggerSuccess(): void {
 // buildShareUtilTS emits src/core/utils/share.ts.
 // Imports expo-sharing ONLY when EnableSharing is true; falls back to RN Share safely.
 func buildShareUtilTS(enabled bool) string {
+	webFallback := `async function shareOnWeb(opts: { title?: string; message: string; url?: string }): Promise<void> {
+  const fullMsg = opts.url ? opts.message + "\n" + opts.url : opts.message;
+  const nav = (globalThis as {
+    navigator?: {
+      share?: (data: { title?: string; text?: string; url?: string }) => Promise<void>;
+      clipboard?: { writeText?: (s: string) => Promise<void> };
+    };
+  }).navigator;
+  if (nav?.share) {
+    try {
+      await nav.share({ title: opts.title, text: opts.message, url: opts.url });
+      return;
+    } catch {
+      // Fall back to clipboard copy on unsupported or cancelled Web Share API
+    }
+  }
+  if (nav?.clipboard?.writeText) {
+    try {
+      await nav.clipboard.writeText(fullMsg);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  }
+}
+`
 	if !enabled {
-		return `// Standard React Native Share helper (zero expo-sharing dependency bundled).
-import { Share } from "react-native";
+		return `// Standard React Native Share helper with Expo Web fallback (zero expo-sharing dependency bundled).
+import { Platform, Share } from "react-native";
 
+` + webFallback + `
 export async function shareContent(opts: { title?: string; message: string; url?: string }): Promise<void> {
   try {
+    if (Platform.OS === "web") {
+      await shareOnWeb(opts);
+      return;
+    }
     const fullMsg = opts.url ? opts.message + "\n" + opts.url : opts.message;
     await Share.share({ title: opts.title, message: fullMsg, url: opts.url });
   } catch {
@@ -183,12 +236,17 @@ export async function shareContent(opts: { title?: string; message: string; url?
 }
 `
 	}
-	return `// Native Share helper using expo-sharing availability check + React Native Share sheet (emitted when EnableSharing=true).
-import { Share } from "react-native";
+	return `// Native Share helper using expo-sharing availability check + React Native Share sheet + Expo Web fallback.
+import { Platform, Share } from "react-native";
 import * as Sharing from "expo-sharing";
 
+` + webFallback + `
 export async function shareContent(opts: { title?: string; message: string; url?: string; fileUri?: string }): Promise<void> {
   try {
+    if (Platform.OS === "web") {
+      await shareOnWeb(opts);
+      return;
+    }
     if (opts.fileUri && (await Sharing.isAvailableAsync())) {
       await Sharing.shareAsync(opts.fileUri, { dialogTitle: opts.title || "Share" });
       return;
@@ -197,6 +255,52 @@ export async function shareContent(opts: { title?: string; message: string; url?
     await Share.share({ title: opts.title, message: fullMsg, url: opts.url });
   } catch {
     // Ignore user share dismiss
+  }
+}
+`
+}
+
+// buildClipboardUtilTS emits src/core/utils/clipboard.ts.
+// Imports expo-clipboard ONLY when EnableClipboard is true so non-commerce apps bundle zero unused native modules.
+func buildClipboardUtilTS(enabled bool) string {
+	if !enabled {
+		return `// Clipboard helper using web clipboard fallback only (no native clipboard module bundled).
+export async function copyToClipboard(text: string): Promise<boolean> {
+  const clean = (text || "").trim();
+  if (!clean) return false;
+  try {
+    const nav = (globalThis as { navigator?: { clipboard?: { writeText?: (s: string) => Promise<void> } } }).navigator;
+    if (nav?.clipboard?.writeText) {
+      await nav.clipboard.writeText(clean);
+      return true;
+    }
+  } catch {
+    // Ignore clipboard unavailability
+  }
+  return false;
+}
+`
+	}
+	return `// Real clipboard helper powered by expo-clipboard (0 OS permissions; never abuses Share.share).
+import * as Clipboard from "expo-clipboard";
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  const clean = (text || "").trim();
+  if (!clean) return false;
+  try {
+    await Clipboard.setStringAsync(clean);
+    return true;
+  } catch {
+    try {
+      const nav = (globalThis as { navigator?: { clipboard?: { writeText?: (s: string) => Promise<void> } } }).navigator;
+      if (nav?.clipboard?.writeText) {
+        await nav.clipboard.writeText(clean);
+        return true;
+      }
+    } catch {
+      // Ignore fallback failure
+    }
+    return false;
   }
 }
 `
@@ -261,7 +365,9 @@ export function AudioEpisodeBar({ title, audioUrl }: { title: string; audioUrl: 
         padding: 12,
         borderRadius: 14,
         borderCurve: "continuous",
-        backgroundColor: tokens.isDark ? "#1C2029" : "#0F172A",
+        backgroundColor: tokens.card,
+        borderWidth: 1,
+        borderColor: tokens.border,
       }}
     >
       <Pressable
@@ -273,10 +379,10 @@ export function AudioEpisodeBar({ title, audioUrl }: { title: string; audioUrl: 
         </Text>
       </Pressable>
       <View style={{ flex: 1 }}>
-        <Text style={{ color: "#F8FAFC", fontSize: 12.5, fontWeight: "700" }} numberOfLines={1}>
+        <Text style={{ color: tokens.text, fontSize: 12.5, fontWeight: "700" }} numberOfLines={1}>
           {title}
         </Text>
-        <Text style={{ color: "#94A3B8", fontSize: 11, fontVariant: ["tabular-nums"] }}>
+        <Text style={{ color: tokens.muted, fontSize: 11, fontVariant: ["tabular-nums"] }}>
           {formatClock(current)}{duration > 0 ? " / " + formatClock(duration) : ""}
         </Text>
       </View>
@@ -373,7 +479,7 @@ export function BiometricLockGate({ children }: { children: React.ReactNode }) {
         <View
           accessibilityViewIsModal
           style={[
-            StyleSheet.absoluteFillObject,
+            StyleSheet.absoluteFill,
             {
               zIndex: 9999,
               elevation: 20,

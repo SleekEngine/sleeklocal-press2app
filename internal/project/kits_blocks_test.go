@@ -1,6 +1,7 @@
 package project
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,8 +26,8 @@ func TestBusinessBlocksSchemaAndExpoExport(t *testing.T) {
 	}
 
 	catalog := BuiltInBlockCatalog()
-	if len(catalog) != 39 {
-		t.Fatalf("expected 39 total catalog blocks, got %d", len(catalog))
+	if len(catalog) != 45 {
+		t.Fatalf("expected 45 total catalog blocks, got %d", len(catalog))
 	}
 	catMap := map[string]BlockCatalogItem{}
 	allowedCats := map[string]bool{
@@ -51,16 +52,27 @@ func TestBusinessBlocksSchemaAndExpoExport(t *testing.T) {
 		}
 	}
 
-	// Verify 8 new 1-click Section Presets (15 total)
+	// Verify all 18 1-click Section Presets (including Categories Showcase, Lookbook & Gallery, Menu & Booking Pack)
 	presets := BuiltInSectionPresets()
-	if len(presets) != 15 {
-		t.Fatalf("expected 15 section presets (7 + 8), got %d", len(presets))
+	if len(presets) != 18 {
+		t.Fatalf("expected 18 section presets, got %d", len(presets))
 	}
 	presetIDs := map[string]bool{}
 	for _, p := range presets {
 		presetIDs[p.ID] = true
 		if len(p.Blocks) == 0 {
 			t.Fatalf("preset %q has zero blocks", p.ID)
+		}
+		if p.ID == "hero-trust-bar" {
+			foundTrust := false
+			for _, b := range p.Blocks {
+				if b.Type == "trust_strip" {
+					foundTrust = true
+				}
+			}
+			if !foundTrust {
+				t.Fatalf("hero-trust-bar preset must emit trust_strip block")
+			}
 		}
 	}
 	for _, want := range []string{
@@ -72,6 +84,9 @@ func TestBusinessBlocksSchemaAndExpoExport(t *testing.T) {
 		"loyalty-referral-card",
 		"legal-trust-footer",
 		"video-story-spotlight",
+		"categories-showcase",
+		"lookbook-gallery",
+		"menu-booking-pack",
 	} {
 		if !presetIDs[want] {
 			t.Fatalf("missing section preset %q", want)
@@ -459,5 +474,160 @@ func TestHeaderAndDrawerBrandLogoExportAndTemplateScrub(t *testing.T) {
 	scrubbedLocal := ScrubProjectForTemplate(updated, "logo-demo-kit", "Logo Demo Kit", "Test kit", "Commerce")
 	if scrubbedLocal.Theme.DrawerLogoURL != "" {
 		t.Fatalf("ScrubProjectForTemplate must clear local-asset theme.DrawerLogoURL, got %q", scrubbedLocal.Theme.DrawerLogoURL)
+	}
+}
+
+func TestStarterKitsRichnessContrastAndPhotoBundling(t *testing.T) {
+	tmp := t.TempDir()
+	mgr := NewManager(filepath.Join(tmp, "apps"), filepath.Join(tmp, "exports"))
+
+	// 1. Verify all 12 curated studio photography additions exist in embedded studioPhotoFS.
+	newPhotos := []string{
+		"studio-fashion-trench.jpg",
+		"studio-fashion-knit.jpg",
+		"studio-fashion-tote.jpg",
+		"studio-grocery-produce.jpg",
+		"studio-grocery-bakery.jpg",
+		"studio-grocery-pantry.jpg",
+		"studio-restaurant-bowl.jpg",
+		"studio-restaurant-espresso.jpg",
+		"studio-auto-suv.jpg",
+		"studio-auto-interior.jpg",
+		"studio-service-cleaning.jpg",
+		"studio-service-technician.jpg",
+	}
+	for _, fname := range newPhotos {
+		raw, err := studioPhotoFS.ReadFile("assets/studio/" + fname)
+		if err != nil || len(raw) == 0 {
+			t.Fatalf("embedded studioPhotoFS missing %s: %v", fname, err)
+		}
+		if len(raw) > 45*1024 {
+			t.Fatalf("embedded studio photo %s exceeds lightweight size budget: %d bytes", fname, len(raw))
+		}
+	}
+
+	// 2. Verify all 20 starter kits pass WCAG AA contrast (>= 4.5:1 on white) on PrimaryHex and GradientEndHex.
+	for _, kit := range BuiltInStarterKits() {
+		proj := BuildFromStarterKit("wcag-"+kit.ID, kit.Name, kit.ID, "sample", "", "", "")
+		if cr := wcagContrastRatio(proj.Theme.PrimaryHex, "#FFFFFF"); cr < 4.5 {
+			t.Errorf("kit %q PrimaryHex %s fails WCAG AA on #FFFFFF: %.2f:1", kit.ID, proj.Theme.PrimaryHex, cr)
+		}
+		if proj.Theme.ColorStyle == "gradient" && strings.TrimSpace(proj.Theme.GradientEndHex) != "" {
+			if cr := wcagContrastRatio(proj.Theme.GradientEndHex, "#FFFFFF"); cr < 4.5 {
+				t.Errorf("kit %q GradientEndHex %s fails WCAG AA on #FFFFFF: %.2f:1", kit.ID, proj.Theme.GradientEndHex, cr)
+			}
+		}
+	}
+
+	// 3. fitness-gym-club never contains hardcoded "Volt Club Check-In" or "VOLT-8842" when named "IronPulse Club".
+	fitProj := BuildFromStarterKit("ironpulse-club", "IronPulse Club", "fitness-gym-club", "sample", "", "", "")
+	fitJSON := fmt.Sprintf("%+v", fitProj.Screens)
+	if strings.Contains(fitJSON, "Volt Club Check-In") || strings.Contains(fitJSON, "VOLT-8842") {
+		t.Fatalf("fitness-gym-club still contains hardcoded Volt Club branding for IronPulse Club")
+	}
+	if !strings.Contains(fitJSON, "IronPulse Club Check-In") {
+		t.Fatalf("fitness-gym-club missing dynamic IronPulse Club Check-In label")
+	}
+
+	// 4. grocery-quick-add contains zero "30-day" return copy and uses Freshness Guarantee + FRESH10 + $35.
+	grocProj := BuildFromStarterKit("freshcart-market", "FreshCart Market", "grocery-quick-add", "sample", "", "", "")
+	grocDump := strings.ToLower(fmt.Sprintf("%+v", grocProj.Screens))
+	if strings.Contains(grocDump, "30-day") || strings.Contains(grocDump, "30 days") {
+		t.Fatalf("grocery-quick-add must not contain perishable 30-day return copy")
+	}
+	if !strings.Contains(grocDump, "freshness guarantee") {
+		t.Fatalf("grocery-quick-add missing Freshness Guarantee copy")
+	}
+	if grocProj.Publish.FreeShippingThreshold != 35 {
+		t.Fatalf("grocery-quick-add expected FreeShippingThreshold 35, got %v", grocProj.Publish.FreeShippingThreshold)
+	}
+
+	// 5. electronics-megastore Search has >= 4 blocks, Cart has >= 4 blocks, and sample catalog has >= 6 items.
+	elProj := BuildFromStarterKit("volttech-store", "VoltTech Store", "electronics-megastore", "sample", "", "", "")
+	for _, scr := range elProj.Screens {
+		if scr.ID == "search" && len(scr.Blocks) < 4 {
+			t.Fatalf("electronics-megastore Search tab expected >= 4 blocks, got %d", len(scr.Blocks))
+		}
+		if scr.ID == "cart" && len(scr.Blocks) < 4 {
+			t.Fatalf("electronics-megastore Cart tab expected >= 4 blocks, got %d", len(scr.Blocks))
+		}
+	}
+	if elSample := wpbridge.SamplePreviewData("electronics-megastore"); len(elSample.Products) < 6 {
+		t.Fatalf("electronics-megastore sample catalog expected >= 6 products, got %d", len(elSample.Products))
+	}
+
+	// 6. boutique-fashion enables show_size_guide on PDP, surfaces Lookbook with image_gallery, and selectively bundles fashion photos only.
+	fashProj, err := mgr.Create(ipc.AppCreateParams{
+		Slug:       "atelier-vogue",
+		Name:       "Atelier Vogue",
+		StarterKit: "boutique-fashion",
+		SourceMode: "sample",
+	})
+	if err != nil {
+		t.Fatalf("Create(boutique-fashion): %v", err)
+	}
+	foundSizeGuide := false
+	foundGallery := false
+	for _, scr := range fashProj.Screens {
+		for _, blk := range scr.Blocks {
+			if blk.Type == "product_detail" && blk.Props["show_size_guide"] == true {
+				foundSizeGuide = true
+			}
+			if scr.ID == "lookbook" && blk.Type == "image_gallery" {
+				foundGallery = true
+			}
+		}
+	}
+	if !foundSizeGuide || !foundGallery {
+		t.Fatalf("boutique-fashion expected show_size_guide=%v and lookbook image_gallery=%v", foundSizeGuide, foundGallery)
+	}
+	fashOut := filepath.Join(tmp, "fashion-expo")
+	if _, err := mgr.ExportExpoProject(ipc.ExportExpoParams{Slug: "atelier-vogue", OutputDir: fashOut}); err != nil {
+		t.Fatalf("ExportExpoProject(boutique-fashion): %v", err)
+	}
+	for _, mustHave := range []string{"studio-fashion-trench.jpg", "studio-fashion-knit.jpg", "studio-fashion-tote.jpg"} {
+		if _, err := os.Stat(filepath.Join(fashOut, "assets", "studio", mustHave)); err != nil {
+			t.Fatalf("boutique-fashion export missing referenced %s: %v", mustHave, err)
+		}
+	}
+	for _, mustOmit := range []string{"studio-auto-suv.jpg", "studio-grocery-bakery.jpg", "studio-service-cleaning.jpg"} {
+		if _, err := os.Stat(filepath.Join(fashOut, "assets", "studio", mustOmit)); !os.IsNotExist(err) {
+			t.Fatalf("boutique-fashion export should exclude unreferenced %s", mustOmit)
+		}
+	}
+
+	// 7. Verify courses-lms & podcast-audio expose 5 tabs, no duplicate Search posts_feed, and podcast disables Refund pill.
+	for _, kitID := range []string{"courses-lms", "podcast-audio"} {
+		p := BuildFromStarterKit("chk-"+kitID, "Demo "+kitID, kitID, "sample", "", "", "")
+		if len(p.BottomTabs) != 5 {
+			t.Fatalf("%s expected 5 bottom tabs, got %d", kitID, len(p.BottomTabs))
+		}
+		for _, scr := range p.Screens {
+			if scr.ID == "search" {
+				for _, b := range scr.Blocks {
+					if b.Type == "posts_feed" {
+						t.Fatalf("%s Search tab must not duplicate posts_feed below search_bar", kitID)
+					}
+				}
+			}
+			if kitID == "podcast-audio" && scr.ID == "profile" {
+				for _, b := range scr.Blocks {
+					if b.Type == "legal_links" && b.Props["show_refunds"] != false {
+						t.Fatalf("podcast-audio legal_links must set show_refunds=false")
+					}
+				}
+			}
+		}
+	}
+
+	// 8. Verify studioPhotos.tsx checks exact id 'p3' BEFORE substring 'desk' so Pour-Over maps to studioPourover.
+	spPath := filepath.Join("..", "..", "cmd", "slpress2app-desktop", "frontend", "src", "utils", "studioPhotos.tsx")
+	if rawSP, err := os.ReadFile(spPath); err == nil {
+		txt := string(rawSP)
+		p3Idx := strings.Index(txt, "case 'p3':")
+		deskIdx := strings.Index(txt, "key.includes('desk')")
+		if p3Idx < 0 || deskIdx < 0 || p3Idx > deskIdx {
+			t.Fatalf("studioPhotos.tsx must check exact case 'p3' before key.includes('desk') (p3=%d, desk=%d)", p3Idx, deskIdx)
+		}
 	}
 }

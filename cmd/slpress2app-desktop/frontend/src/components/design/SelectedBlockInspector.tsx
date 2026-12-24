@@ -8,6 +8,8 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Eye,
+  EyeOff,
   FileText,
   Globe,
   LayoutGrid,
@@ -22,7 +24,7 @@ import {
   Trash2,
   Unlock
 } from 'lucide-react';
-import type { AppProject, Block, BlockSpacing, BlockVisualStyle, ProjectMediaItem, Screen } from '../../types';
+import type { AppProject, Block, BlockSpacing, BlockVisualStyle, ProjectMediaItem, Screen, SystemScreenId } from '../../types';
 import { BLOCK_TYPE_NAMES } from '../phone/phoneTypes';
 import { contrastRatio, SOLID_SWATCHES } from '../../utils/themeColor';
 import { StudioSelect, ToggleSwitch } from '../StudioControls';
@@ -42,7 +44,10 @@ const STATIC_ONLY_BLOCKS = new Set([
   'pricing_tiers',
   'team_grid',
   'booking_slots',
-  'contact_form'
+  'contact_form',
+  'image_gallery',
+  'newsletter_card',
+  'before_after'
 ]);
 
 const BG_SWATCHES = ['#FFFFFF', '#F8FAFC', '#FEF3C7', '#ECFDF5', '#EFF6FF', '#0F172A'];
@@ -62,6 +67,7 @@ export interface SelectedBlockInspectorProps {
   customIconDataUrl?: string;
   onRefreshProjectMedia?: () => Promise<void>;
   onGoConnect?: () => void;
+  onSelectSystemScreen?: (id: SystemScreenId | null) => void;
   onSelectBlock: (id: string | null) => void;
   onUpdateProject: (updated: AppProject, label?: string) => void;
   onUpdateSelectedBlock: (patch: Partial<Block>) => void;
@@ -80,6 +86,7 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
   customIconDataUrl,
   onRefreshProjectMedia,
   onGoConnect,
+  onSelectSystemScreen,
   onSelectBlock,
   onUpdateProject,
   onUpdateSelectedBlock,
@@ -93,7 +100,9 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
 
   useEffect(() => {
     setBlockTab('content');
-  }, [selectedBlock.id]);
+    setAdvancedOpen(false);
+    setCustomSpacingOpen(false);
+  }, [selectedBlock.id, project.slug]);
 
   const updateSelectedBlock = onUpdateSelectedBlock;
   const moveBlock = onMoveBlock;
@@ -117,7 +126,10 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
   const canMoveDown = selectedBlock.visible
     ? screen.blocks.slice(selectedIdx + 1).some((b) => b.visible)
     : selectedIdx < screen.blocks.length - 1;
-  const showDataSource = !STATIC_ONLY_BLOCKS.has(selectedBlock.type);
+  const showDataSource =
+    !STATIC_ONLY_BLOCKS.has(selectedBlock.type) &&
+    selectedBlock.type !== 'listing_cards' &&
+    selectedBlock.type !== 'menu_list';
 
   const blockStyle: BlockVisualStyle =
     selectedBlock.props?.style && typeof selectedBlock.props.style === 'object'
@@ -168,9 +180,11 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
           { value: 'woo:on_sale', label: 'WooCommerce: On Sale' },
           { value: 'woo:recent_viewed', label: 'WooCommerce: Recently Viewed' },
           { value: 'woo:all', label: 'WooCommerce: All Products' },
+          { value: 'woo:product_current', label: 'WooCommerce: Current Product' },
           { value: 'woo:categories', label: 'WooCommerce: Categories' },
           { value: 'woo:cart', label: 'WooCommerce: Live Cart' },
           { value: 'woo:checkout', label: 'WooCommerce: Secure Checkout' },
+          { value: 'woo:orders', label: 'WooCommerce: Active Orders' },
           { value: 'woo:reviews', label: 'WooCommerce: Customer Reviews' },
           { value: 'wp:latest_posts', label: 'WordPress: Latest Posts' },
           { value: 'wp:categories', label: 'WordPress: Categories' },
@@ -189,6 +203,7 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
           { value: 'wp:account', label: 'WordPress: Member Account' },
           { value: 'woo:featured', label: 'WooCommerce: Featured (if enabled)' },
           { value: 'woo:all', label: 'WooCommerce: All Products (if enabled)' },
+          { value: 'woo:product_current', label: 'WooCommerce: Current Product' },
           { value: 'woo:checkout', label: 'WooCommerce: Secure Checkout' },
           { value: 'woo:reviews', label: 'WooCommerce: Customer Reviews' }
         ];
@@ -208,7 +223,7 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
           onClick={() => onSelectBlock(null)}
         >
           <ArrowLeft size={11} />
-          <span>App Theme</span>
+          <span>Page Overview</span>
         </button>
 
         <div>
@@ -223,8 +238,8 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
             className="btn btn-ghost btn-icon-sm"
             onClick={() => moveBlock(selectedBlock.id, -1)}
             disabled={!canMoveUp}
-            title="Move up"
-            aria-label="Move block up"
+            title="Move section up"
+            aria-label="Move section up"
           >
             <ArrowUp size={12} />
           </button>
@@ -232,24 +247,41 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
             className="btn btn-ghost btn-icon-sm"
             onClick={() => moveBlock(selectedBlock.id, 1)}
             disabled={!canMoveDown}
-            title="Move down"
-            aria-label="Move block down"
+            title="Move section down"
+            aria-label="Move section down"
           >
             <ArrowDown size={12} />
           </button>
           <button
             className="btn btn-ghost btn-icon-sm"
             onClick={() => duplicateBlock(selectedBlock.id)}
-            title="Duplicate block"
-            aria-label="Duplicate block"
+            title="Duplicate section"
+            aria-label="Duplicate section"
           >
             <Copy size={12} />
           </button>
           <button
             className="btn btn-ghost btn-icon-sm"
+            style={
+              selectedBlock.visible === false
+                ? { color: 'var(--warn)', background: 'var(--warn-soft)' }
+                : undefined
+            }
+            onClick={() =>
+              updateSelectedBlock({
+                visible: selectedBlock.visible === false ? true : false
+              })
+            }
+            title={selectedBlock.visible === false ? 'Show section' : 'Hide section'}
+            aria-label={selectedBlock.visible === false ? 'Show section' : 'Hide section'}
+          >
+            {selectedBlock.visible === false ? <EyeOff size={12} /> : <Eye size={12} />}
+          </button>
+          <button
+            className="btn btn-ghost btn-icon-sm"
             onClick={() => updateSelectedBlock({ locked: !selectedBlock.locked })}
             title={selectedBlock.locked ? 'Unlock for AI' : 'Protect section from AI edits'}
-            aria-label={selectedBlock.locked ? 'Unlock block for AI' : 'Lock block'}
+            aria-label={selectedBlock.locked ? 'Unlock section for AI' : 'Lock section'}
           >
             {selectedBlock.locked ? <Lock size={12} color="var(--warn)" /> : <Unlock size={12} />}
           </button>
@@ -257,8 +289,8 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
             className="btn btn-ghost btn-icon-sm"
             style={{ marginLeft: 'auto', color: 'var(--danger)' }}
             onClick={() => deleteBlock(selectedBlock.id)}
-            title="Delete block"
-            aria-label="Delete block"
+            title="Delete section"
+            aria-label="Delete section"
           >
             <Trash2 size={12} />
           </button>
@@ -310,10 +342,10 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
         )}
         {showDataSource && (
           <div>
-            <label className="field-label" htmlFor="block-source-select">Data Source</label>
+            <label className="field-label" htmlFor="block-source-select">Content Source</label>
             <StudioSelect
               id="block-source-select"
-              ariaLabel="Block data source"
+              ariaLabel="Section content source"
               value={selectedBlock.data_binding}
               onChange={(v) => updateSelectedBlock({ data_binding: v })}
               options={dataSourceOptions}
@@ -331,12 +363,12 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
           return (
             <>
               <div>
-                <span className="field-label">Pagination Style</span>
+                <span className="field-label">Load More Items</span>
                 <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 2 }}>
                   {(
                     [
-                      { id: 'infinite', label: 'Infinite' },
-                      { id: 'load_more', label: 'Load More' },
+                      { id: 'infinite', label: 'Auto-scroll' },
+                      { id: 'load_more', label: 'Button' },
                       { id: 'numbered', label: '1 2 3' }
                     ] as const
                   ).map((pg) => (
@@ -376,7 +408,90 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
                   ))}
                 </div>
               </div>
+              {selectedBlock.type === 'product_grid' && (
+                <>
+                  <div className="switch-row">
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Sort &amp; Filter Toolbar</span>
+                    <ToggleSwitch
+                      checked={selectedBlock.props?.show_sort !== false}
+                      tone="accent"
+                      label="Show sort and filter toolbar"
+                      onChange={(next) =>
+                        updateSelectedBlock({
+                          props: { ...(selectedBlock.props || {}), show_sort: next }
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="switch-row">
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Show Filter Button</span>
+                    <ToggleSwitch
+                      checked={
+                        typeof selectedBlock.props?.show_filter_sheet === 'boolean'
+                          ? selectedBlock.props.show_filter_sheet
+                          : selectedBlock.data_binding === 'woo:all' || selectedBlock.data_binding === 'woo:featured'
+                      }
+                      tone="accent"
+                      label="Show multi-attribute filter sheet button"
+                      onChange={(next) =>
+                        updateSelectedBlock({
+                          props: { ...(selectedBlock.props || {}), show_filter_sheet: next }
+                        })
+                      }
+                    />
+                  </div>
+                </>
+              )}
+              {selectedBlock.type === 'posts_feed' && (
+                <div className="switch-row">
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Show Article Excerpt</span>
+                  <ToggleSwitch
+                    checked={selectedBlock.props?.show_excerpt !== false}
+                    tone="accent"
+                    label="Show article excerpt"
+                    onChange={(next) =>
+                      updateSelectedBlock({
+                        props: { ...(selectedBlock.props || {}), show_excerpt: next }
+                      })
+                    }
+                  />
+                </div>
+              )}
             </>
+          );
+        })()}
+        {selectedBlock.type === 'category_strip' && (() => {
+          const catLayout =
+            selectedBlock.props?.layout_style === 'photo_circles' || selectedBlock.props?.layout_style === 'photo_cards'
+              ? selectedBlock.props.layout_style
+              : 'pills';
+          return (
+            <div>
+              <span className="field-label">Display Style</span>
+              <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 2 }}>
+                {(
+                  [
+                    { id: 'pills', label: 'Text Pills' },
+                    { id: 'photo_circles', label: 'Photo Circles' },
+                    { id: 'photo_cards', label: 'Photo Cards' }
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={catLayout === opt.id ? 'active' : ''}
+                    style={{ fontSize: 10, height: 25, padding: '0 2px' }}
+                    onClick={() =>
+                      updateSelectedBlock({
+                        props: { ...(selectedBlock.props || {}), layout_style: opt.id }
+                      })
+                    }
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           );
         })()}
         {selectedBlock.type === 'cart_summary' && (
@@ -398,31 +513,80 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
             />
           </div>
         )}
-        {selectedBlock.type === 'spacer_divider' && (
-          <>
-            <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
-              {(['sm', 'md', 'lg'] as const).map((sz) => (
-                <button
-                  key={sz}
-                  type="button"
-                  className={(selectedBlock.props?.size || 'md') === sz ? 'active' : ''}
-                  onClick={() => updateSelectedBlock({ props: { ...(selectedBlock.props || {}), size: sz } })}
-                >
-                  {sz === 'sm' ? 'Small' : sz === 'md' ? 'Medium' : 'Large'}
-                </button>
-              ))}
-            </div>
-            <div className="switch-row">
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Hairline Divider</span>
-              <ToggleSwitch
-                checked={selectedBlock.props?.show_divider !== false}
-                tone="accent"
-                label="Show hairline divider"
-                onChange={(next) => updateSelectedBlock({ props: { ...(selectedBlock.props || {}), show_divider: next } })}
-              />
-            </div>
-          </>
-        )}
+        {selectedBlock.type === 'spacer_divider' && (() => {
+          const divStyle =
+            selectedBlock.props?.divider_style === 'space' ||
+            selectedBlock.props?.divider_style === 'hairline' ||
+            selectedBlock.props?.divider_style === 'dashed'
+              ? selectedBlock.props.divider_style
+              : selectedBlock.props?.show_divider === false
+                ? 'space'
+                : 'hairline';
+          return (
+            <>
+              <div>
+                <span className="field-label">Spacing Size</span>
+                <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+                  {(['sm', 'md', 'lg'] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      className={(selectedBlock.props?.size || 'md') === sz ? 'active' : ''}
+                      onClick={() => updateSelectedBlock({ props: { ...(selectedBlock.props || {}), size: sz } })}
+                    >
+                      {sz === 'sm' ? 'Small' : sz === 'md' ? 'Medium' : 'Large'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <span className="field-label">Divider Style</span>
+                <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 2 }}>
+                  {(
+                    [
+                      { id: 'space', label: 'Space Only' },
+                      { id: 'hairline', label: 'Hairline' },
+                      { id: 'dashed', label: 'Dashed' }
+                    ] as const
+                  ).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      className={divStyle === st.id ? 'active' : ''}
+                      style={{ fontSize: 10.2, height: 24, padding: '0 2px' }}
+                      onClick={() =>
+                        updateSelectedBlock({
+                          props: {
+                            ...(selectedBlock.props || {}),
+                            divider_style: st.id,
+                            show_divider: st.id !== 'space'
+                          }
+                        })
+                      }
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="field-label" htmlFor="ed-spacer-label">Centered Label (optional)</label>
+                <input
+                  id="ed-spacer-label"
+                  className="input"
+                  maxLength={32}
+                  placeholder="e.g. OR, FEATURED"
+                  value={typeof selectedBlock.props?.label === 'string' ? selectedBlock.props.label : ''}
+                  onChange={(e) =>
+                    updateSelectedBlock({
+                      props: { ...(selectedBlock.props || {}), label: e.target.value }
+                    })
+                  }
+                />
+              </div>
+            </>
+          );
+        })()}
         {selectedBlock.type === 'promo_banner_grid' && (
           <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
             {(['1-up', '2-up'] as const).map((lay) => (
@@ -438,6 +602,7 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
           </div>
         )}
         {selectedBlock.type === 'post_detail' && (
+          <>
           <div className="switch-row">
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Read Aloud (Audio)</span>
             <ToggleSwitch
@@ -463,6 +628,33 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
               }}
             />
           </div>
+          <div className="switch-row">
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Font Size Controls (A− / A+)</span>
+            <ToggleSwitch
+              checked={selectedBlock.props?.show_font_controls !== false}
+              tone="accent"
+              label="Show font size controls"
+              onChange={(next) =>
+                updateSelectedBlock({
+                  props: { ...(selectedBlock.props || {}), show_font_controls: next }
+                })
+              }
+            />
+          </div>
+          <div className="switch-row">
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Report Content Button</span>
+            <ToggleSwitch
+              checked={selectedBlock.props?.show_ugc_report !== false}
+              tone="accent"
+              label="Show report content button"
+              onChange={(next) =>
+                updateSelectedBlock({
+                  props: { ...(selectedBlock.props || {}), show_ugc_report: next }
+                })
+              }
+            />
+          </div>
+          </>
         )}
         {selectedBlock.type === 'search_bar' && (
           <div className="switch-row">
@@ -493,11 +685,11 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
         )}
         {selectedBlock.type === 'profile_card' && (
           <div className="switch-row">
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Biometric Unlock</span>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Face ID / Fingerprint Lock</span>
             <ToggleSwitch
               checked={Boolean(selectedBlock.props?.enable_biometric ?? project.publish.enable_biometric)}
               tone="accent"
-              label="Biometric Unlock"
+              label="Face ID or Fingerprint Lock"
               onChange={(next) => {
                 const updated: AppProject = {
                   ...project,
@@ -528,6 +720,7 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
             customIconDataUrl={customIconDataUrl}
             onRefreshProjectMedia={onRefreshProjectMedia}
             onGoConnect={onGoConnect}
+            onSelectSystemScreen={onSelectSystemScreen}
             onPatchProps={(patch) =>
               updateSelectedBlock({
                 props: { ...(selectedBlock.props || {}), ...patch }
@@ -538,8 +731,8 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
         </Suspense>
       </div>
 
-      {/* CAPABILITY-DRIVEN PLAIN-ENGLISH VISUAL ACTION PICKER (hidden on Spacer/Divider) */}
-      {!isSpacer && (
+      {/* CAPABILITY-DRIVEN PLAIN-ENGLISH VISUAL ACTION PICKER (hidden on Spacer/Divider and Product Detail) */}
+      {!isSpacer && selectedBlock.type !== 'product_detail' && (
       <div className="inspector-section">
         <div className="micro-heading">When Tapped</div>
         {(() => {
@@ -563,14 +756,14 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
           }> = [
             {
               id: 'none',
-              label: 'Do nothing',
+              label: 'None',
               icon: <Slash size={11} />,
               active: actType === 'none',
               onPick: () => updateSelectedBlock({ action: { type: 'none', target: '' } })
             },
             {
               id: 'open_screen',
-              label: 'Open a page',
+              label: 'Open Page',
               icon: <LayoutGrid size={11} />,
               active: actType === 'open_screen',
               onPick: () =>
@@ -582,14 +775,14 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
               ? [
                   {
                     id: 'open_product',
-                    label: 'View a product',
+                    label: 'View Product',
                     icon: <ShoppingBag size={11} />,
                     active: actType === 'open_product',
                     onPick: () => updateSelectedBlock({ action: { type: 'open_product', target: '' } })
                   },
                   {
                     id: 'add_to_cart',
-                    label: 'Add to cart',
+                    label: 'Add to Cart',
                     icon: <ShoppingCart size={11} />,
                     active: actType === 'add_to_cart',
                     onPick: () => updateSelectedBlock({ action: { type: 'add_to_cart', target: '' } })
@@ -598,14 +791,14 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
               : []),
             {
               id: 'open_post',
-              label: 'Read an article',
+              label: 'Read Post',
               icon: <FileText size={11} />,
               active: actType === 'open_post',
               onPick: () => updateSelectedBlock({ action: { type: 'open_post', target: '' } })
             },
             {
               id: 'contact',
-              label: 'Call / WhatsApp',
+              label: 'Call / Chat',
               icon: <Phone size={11} />,
               active: isContactUrl,
               onPick: () =>
@@ -615,7 +808,7 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
             },
             {
               id: 'open_url',
-              label: 'Open a website',
+              label: 'Web Link',
               icon: <Globe size={11} />,
               active: actType === 'open_url' && !isContactUrl,
               onPick: () =>
@@ -630,7 +823,7 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
               ? [
                   {
                     id: 'submit_form',
-                    label: 'Submit form',
+                    label: 'Submit Form',
                     icon: <Send size={11} />,
                     active: actType === 'submit_form',
                     onPick: () => updateSelectedBlock({ action: { type: 'submit_form', target: 'contact' } })
@@ -681,7 +874,7 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
                         ? 'Leave blank to open latest articles'
                         : 'Leave blank to open your catalog'
                     }
-                    value={actTarget}
+                    value={/^\d+$/.test(actTarget) ? actTarget : ''}
                     onChange={(e) =>
                       updateSelectedBlock({
                         action: { ...selectedBlock.action, target: e.target.value.replace(/[^0-9]/g, '').slice(0, 12) }
@@ -765,7 +958,8 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
       </div>
       )}
 
-      {/* Collapsed Advanced Drawer */}
+      {/* Collapsed Advanced Drawer (product_detail renders its own unified More Options accordion) */}
+      {selectedBlock.type !== 'product_detail' && (
       <div>
         <button
           className="btn btn-ghost btn-sm"
@@ -809,6 +1003,7 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
           </div>
         )}
       </div>
+      )}
       </>
       )}
 
@@ -961,9 +1156,9 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
               </div>
             </div>
 
-            {/* Typography */}
+            {/* Fonts */}
             <div className="inspector-section">
-              <div className="micro-heading">Typography</div>
+              <div className="micro-heading">Fonts</div>
               <div>
                 <span className="field-label">Font Style</span>
                 <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr' }}>
@@ -1196,13 +1391,13 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
                     <div className="inspector-accordion-body" style={{ padding: '8px 9px 9px', gap: 8 }}>
                       <label className="spacing-slider-row">
                         <span className="spacing-slider-head">
-                          <span>Top Spacing (Margin)</span>
+                          <span>Space Above</span>
                           <span className="mono">{mtVal}px</span>
                         </span>
                         <input
                           type="range"
                           className="studio-range"
-                          aria-label="Top Spacing (Margin)"
+                          aria-label="Space Above"
                           min={0}
                           max={32}
                           step={2}
@@ -1212,13 +1407,13 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
                       </label>
                       <label className="spacing-slider-row">
                         <span className="spacing-slider-head">
-                          <span>Bottom Spacing (Margin)</span>
+                          <span>Space Below</span>
                           <span className="mono">{mbVal}px</span>
                         </span>
                         <input
                           type="range"
                           className="studio-range"
-                          aria-label="Bottom Spacing (Margin)"
+                          aria-label="Space Below"
                           min={0}
                           max={32}
                           step={2}
@@ -1228,13 +1423,13 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
                       </label>
                       <label className="spacing-slider-row">
                         <span className="spacing-slider-head">
-                          <span>Inner Padding (Top &amp; Bottom)</span>
+                          <span>Space Inside (Top &amp; Bottom)</span>
                           <span className="mono">{pyVal}px</span>
                         </span>
                         <input
                           type="range"
                           className="studio-range"
-                          aria-label="Inner Padding (Top & Bottom)"
+                          aria-label="Space Inside (Top & Bottom)"
                           min={0}
                           max={32}
                           step={2}
@@ -1244,13 +1439,13 @@ export const SelectedBlockInspector: React.FC<SelectedBlockInspectorProps> = ({
                       </label>
                       <label className="spacing-slider-row">
                         <span className="spacing-slider-head">
-                          <span>Inner Padding (Left &amp; Right)</span>
+                          <span>Space Inside (Left &amp; Right)</span>
                           <span className="mono">{pxVal}px</span>
                         </span>
                         <input
                           type="range"
                           className="studio-range"
-                          aria-label="Inner Padding (Left & Right)"
+                          aria-label="Space Inside (Left & Right)"
                           min={0}
                           max={32}
                           step={2}

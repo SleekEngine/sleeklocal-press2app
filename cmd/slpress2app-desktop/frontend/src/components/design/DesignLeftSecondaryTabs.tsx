@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   BookmarkPlus,
+  Check,
   ChevronDown,
   ChevronRight,
+  Loader2,
   Menu,
   Plus,
   RotateCcw,
@@ -15,6 +17,7 @@ import type {
   AppProject,
   BlockCatalogItem,
   DrawerNavItem,
+  PreviewData,
   ProjectMediaItem,
   Screen,
   SectionPresetMeta,
@@ -26,6 +29,8 @@ import { resolveLogoImageUrl } from '../../utils/studioPhotos';
 import { NavIconPicker } from './NavIconPicker';
 import { PhotoPickerField } from './PhotoPickerPopover';
 import { SectionWireframe } from './SectionWireframe';
+import { DesignLeftSiteDrawer, DesignLeftThemeDrawer } from './DesignLeftThemeAndSite';
+import type { DesignLeftSection } from './DesignRightInspector';
 
 type SectionIntentGroup = 'all' | 'banners' | 'products' | 'content' | 'trust';
 
@@ -37,16 +42,20 @@ function classifyBlockIntent(type: string): Exclude<SectionIntentGroup, 'all'> {
     type === 'announcement_bar' ||
     type === 'stories_bar' ||
     type === 'promo_banner_grid' ||
-    type === 'flash_sale_countdown'
+    type === 'flash_sale_countdown' ||
+    type === 'newsletter_card'
   ) {
     return 'banners';
   }
   if (
     type === 'bento_grid' ||
     type === 'category_strip' ||
+    type === 'category_grid' ||
     type === 'product_grid' ||
     type === 'product_carousel' ||
     type === 'tabbed_feed' ||
+    type === 'menu_list' ||
+    type === 'order_status_card' ||
     type === 'product_detail' ||
     type === 'cart_summary' ||
     type === 'checkout_handoff' ||
@@ -63,6 +72,8 @@ function classifyBlockIntent(type: string): Exclude<SectionIntentGroup, 'all'> {
     type === 'post_detail' ||
     type === 'rich_text' ||
     type === 'video_spotlight' ||
+    type === 'image_gallery' ||
+    type === 'before_after' ||
     type === 'web_embed' ||
     type === 'profile_card' ||
     type === 'team_grid' ||
@@ -74,9 +85,43 @@ function classifyBlockIntent(type: string): Exclude<SectionIntentGroup, 'all'> {
   return 'trust';
 }
 
+type PackCategoryFilter = 'all' | 'commerce' | 'content' | 'business';
+
+function classifyPackCategory(preset: SectionPresetMeta): Exclude<PackCategoryFilter, 'all'> {
+  const sig = `${preset.id} ${preset.name} ${preset.description} ${preset.blocks.map((b) => b.type).join(' ')}`.toLowerCase();
+  if (/shop|store|product|cart|sale|flash|deal|checkout|promo|merch|brand|categor/.test(sig)) {
+    return 'commerce';
+  }
+  if (/blog|news|article|post|editorial|podcast|video|story|stories|course|lesson|media|gallery|lookbook/.test(sig)) {
+    return 'content';
+  }
+  return 'business';
+}
+
+function formatBackupTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    return iso.slice(0, 19).replace('T', ' ');
+  }
+  const diffSec = Math.round((Date.now() - d.getTime()) / 1000);
+  const localStr = d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+  if (diffSec >= -15 && diffSec < 60) {
+    return `Just now · ${localStr}`;
+  }
+  if (diffSec >= 60 && diffSec < 3600) {
+    return `${Math.floor(diffSec / 60)}m ago · ${localStr}`;
+  }
+  return localStr;
+}
+
 export interface DesignLeftSecondaryTabsProps {
-  leftSection: 'blocks' | 'tabs' | 'backups';
-  setLeftSection: (sec: 'screens' | 'blocks' | 'tabs' | 'backups') => void;
+  leftSection: Exclude<DesignLeftSection, 'screens'>;
+  setLeftSection: (sec: DesignLeftSection) => void;
   project: AppProject;
   screen: Screen;
   primaryHex: string;
@@ -84,6 +129,12 @@ export interface DesignLeftSecondaryTabsProps {
   sectionPresets: SectionPresetMeta[];
   snapshots: SnapshotMeta[];
   initialCombosOpen?: boolean;
+  previewData?: PreviewData;
+  previewLoading?: boolean;
+  demoMode?: boolean;
+  onToggleDemoMode?: (demo: boolean) => void;
+  onRefreshLiveData?: () => Promise<void>;
+  onSyncPhoneDark?: (wantDark: boolean) => void;
   onUpdateProject: (updated: AppProject, label?: string) => void;
   onAddBlockFromCatalog: (item: BlockCatalogItem) => void;
   onAddSectionPreset: (preset: SectionPresetMeta) => void;
@@ -96,6 +147,7 @@ export interface DesignLeftSecondaryTabsProps {
   onRefreshProjectMedia?: () => Promise<void>;
   onGoConnect?: () => void;
   customIconDataUrl?: string;
+  notify?: (msg: string) => void;
 }
 
 export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = ({
@@ -108,6 +160,12 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
   sectionPresets,
   snapshots,
   initialCombosOpen = false,
+  previewData,
+  previewLoading = false,
+  demoMode = true,
+  onToggleDemoMode,
+  onRefreshLiveData,
+  onSyncPhoneDark,
   onUpdateProject,
   onAddBlockFromCatalog,
   onAddSectionPreset,
@@ -119,24 +177,78 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
   projectMedia = [],
   onRefreshProjectMedia,
   onGoConnect,
-  customIconDataUrl
+  customIconDataUrl,
+  notify
 }) => {
   const [blockSearch, setBlockSearch] = useState('');
   const [intentFilter, setIntentFilter] = useState<SectionIntentGroup>('all');
+  const [packCategory, setPackCategory] = useState<PackCategoryFilter>('all');
   const [addTab, setAddTab] = useState<'blocks' | 'combos'>(initialCombosOpen ? 'combos' : 'blocks');
+  const [recentlyAddedKey, setRecentlyAddedKey] = useState<string | null>(null);
+  const addedBadgeTimerRef = useRef<number | null>(null);
   const [snapshotLabel, setSnapshotLabel] = useState('');
+  const [savingBackup, setSavingBackup] = useState(false);
+  const [backupJustSaved, setBackupJustSaved] = useState(false);
+  const backupSavedTimerRef = useRef<number | null>(null);
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [newDrawerLabel, setNewDrawerLabel] = useState('');
   const [newDrawerTarget, setNewDrawerTarget] = useState('home');
   const [navSubTab, setNavSubTab] = useState<'items' | 'style'>('items');
   const [expandedTabIdx, setExpandedTabIdx] = useState<number | null>(null);
   const [showLegalDrawerLinks, setShowLegalDrawerLinks] = useState(false);
 
+  useEffect(() => {
+    return () => {
+      if (addedBadgeTimerRef.current) window.clearTimeout(addedBadgeTimerRef.current);
+      if (backupSavedTimerRef.current) window.clearTimeout(backupSavedTimerRef.current);
+    };
+  }, []);
+
+  const flashAddedBadge = (key: string) => {
+    setRecentlyAddedKey(key);
+    if (addedBadgeTimerRef.current) window.clearTimeout(addedBadgeTimerRef.current);
+    addedBadgeTimerRef.current = window.setTimeout(() => {
+      setRecentlyAddedKey((cur) => (cur === key ? null : cur));
+    }, 1400);
+  };
+
+  if (leftSection === 'theme') {
+    return (
+      <DesignLeftThemeDrawer
+        project={project}
+        projectMedia={projectMedia}
+        customIconDataUrl={customIconDataUrl}
+        onRefreshProjectMedia={onRefreshProjectMedia}
+        onGoConnect={onGoConnect}
+        onUpdateProject={onUpdateProject}
+        onSyncPhoneDark={onSyncPhoneDark}
+      />
+    );
+  }
+
+  if (leftSection === 'site') {
+    return (
+      <DesignLeftSiteDrawer
+        project={project}
+        previewData={previewData}
+        previewLoading={previewLoading}
+        demoMode={demoMode}
+        onToggleDemoMode={onToggleDemoMode || (() => {})}
+        onRefreshLiveData={onRefreshLiveData}
+        onGoConnect={onGoConnect}
+        notify={notify}
+      />
+    );
+  }
+
   if (leftSection === 'blocks') {
     const q = blockSearch.trim().toLowerCase();
-    const filteredCombos = sectionPresets.filter(
-      (p) => !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q)
-    );
+    const filteredCombos = sectionPresets.filter((p) => {
+      if (packCategory !== 'all' && classifyPackCategory(p) !== packCategory) return false;
+      if (!q) return true;
+      return p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q);
+    });
     return (
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div className="rail-header">
@@ -150,7 +262,7 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
           className="input"
           aria-label="Search sections"
           style={{ height: 28, fontSize: 11.5, padding: '2px 9px' }}
-          placeholder="Search banners, products, forms..."
+          placeholder="Search sections..."
           value={blockSearch}
           onChange={(e) => setBlockSearch(e.target.value)}
         />
@@ -160,47 +272,114 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
             <button
               type="button"
               className={addTab === 'blocks' ? 'active' : ''}
-              style={{ fontSize: 10.5, height: 24 }}
+              style={{ fontSize: 10.2, minHeight: 26, minWidth: 0, padding: '3px 4px', whiteSpace: 'nowrap' }}
               onClick={() => setAddTab('blocks')}
             >
-              Blocks ({blockCatalog.length})
+              Sections ({blockCatalog.length})
             </button>
             <button
               type="button"
               className={addTab === 'combos' ? 'active' : ''}
-              style={{ fontSize: 10.5, height: 24, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
+              title={`Ready-Made Packs (${sectionPresets.length})`}
+              style={{
+                fontSize: 10.2,
+                minHeight: 26,
+                minWidth: 0,
+                padding: '3px 4px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 3,
+                whiteSpace: 'nowrap'
+              }}
               onClick={() => setAddTab('combos')}
             >
-              <Sparkles size={10} />
-              <span>Combos ({sectionPresets.length})</span>
+              <Sparkles size={10} style={{ flexShrink: 0 }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Packs ({sectionPresets.length})</span>
             </button>
           </div>
         )}
 
         {addTab === 'combos' ? (
-          <div className="blocks-scroll-list" style={{ gap: 6 }}>
-            {filteredCombos.length === 0 ? (
-              <div className="hint-text" style={{ padding: '16px 8px', textAlign: 'center' }}>
-                No combos match &ldquo;{blockSearch.trim()}&rdquo;.
-              </div>
-            ) : (
-              filteredCombos.map((preset) => (
+          <>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'commerce', label: 'Commerce' },
+                  { id: 'content', label: 'Content' },
+                  { id: 'business', label: 'Business' }
+                ] as const
+              ).map((cat) => (
                 <button
-                  key={preset.id}
+                  key={cat.id}
                   type="button"
-                  className="section-wire-card"
-                  style={{ padding: '7px 9px', gap: 3, textAlign: 'left' }}
-                  onClick={() => onAddSectionPreset(preset)}
+                  className={`filter-pill ${packCategory === cat.id ? 'active' : ''}`}
+                  style={{ height: 22, padding: '0 8px', fontSize: 10.5 }}
+                  onClick={() => setPackCategory(cat.id)}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                    <span style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--text)' }}>{preset.name}</span>
-                    <span className="page-row-badge">{preset.blocks.length}</span>
-                  </div>
-                  <span style={{ fontSize: 10.2, color: 'var(--text-soft)', lineHeight: 1.35 }}>{preset.description}</span>
+                  {cat.label}
                 </button>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+            <div className="blocks-scroll-list" style={{ gap: 6 }}>
+              {filteredCombos.length === 0 ? (
+                <div className="hint-text" style={{ padding: '16px 8px', textAlign: 'center' }}>
+                  No ready-made packs match &ldquo;{blockSearch.trim() || packCategory}&rdquo;.
+                </div>
+              ) : (
+                filteredCombos.map((preset) => {
+                  const key = `pack:${preset.id}`;
+                  const isAdded = recentlyAddedKey === key;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className="section-wire-card"
+                      style={{
+                        padding: '7px 9px',
+                        gap: 3,
+                        textAlign: 'left',
+                        position: 'relative',
+                        borderColor: isAdded ? '#059669' : undefined
+                      }}
+                      onClick={() => {
+                        onAddSectionPreset(preset);
+                        flashAddedBadge(key);
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                        <span style={{ fontWeight: 600, fontSize: 11.5, color: 'var(--text)' }}>{preset.name}</span>
+                        {isAdded ? (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 3,
+                              fontSize: 9.5,
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: 999,
+                              background: '#059669',
+                              color: '#FFFFFF',
+                              flexShrink: 0
+                            }}
+                          >
+                            <Check size={9} /> Added
+                          </span>
+                        ) : (
+                          <span className="page-row-badge">{preset.blocks.length}</span>
+                        )}
+                      </div>
+                      <span style={{ fontSize: 10.2, color: 'var(--text-soft)', lineHeight: 1.35 }}>
+                        {preset.description.replace(/\bBlock\b/g, 'Section')}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </>
         ) : (
           <>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
@@ -247,34 +426,63 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                 }
                 return (
                   <div className="section-drawer-grid">
-                    {filteredBlocks.map((item) => (
-                      <button
-                        key={item.type}
-                        type="button"
-                        className="section-wire-card"
-                        title={item.description}
-                        onClick={() => onAddBlockFromCatalog(item)}
-                      >
-                        <div className="section-wire-thumb">
-                          <SectionWireframe type={item.type} accent={primaryHex} />
-                        </div>
-                        <span
-                          style={{
-                            fontWeight: 600,
-                            fontSize: 10.5,
-                            color: 'var(--text)',
-                            lineHeight: 1.25,
-                            display: '-webkit-box',
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: 'vertical',
-                            overflow: 'hidden',
-                            textAlign: 'left'
+                    {filteredBlocks.map((item) => {
+                      const key = `blk:${item.type}`;
+                      const isAdded = recentlyAddedKey === key;
+                      return (
+                        <button
+                          key={item.type}
+                          type="button"
+                          className="section-wire-card"
+                          style={{ position: 'relative', borderColor: isAdded ? '#059669' : undefined }}
+                          title={item.description}
+                          onClick={() => {
+                            onAddBlockFromCatalog(item);
+                            flashAddedBadge(key);
                           }}
                         >
-                          {item.label}
-                        </span>
-                      </button>
-                    ))}
+                          <div className="section-wire-thumb" style={{ position: 'relative' }}>
+                            <SectionWireframe type={item.type} accent={primaryHex} />
+                            {isAdded && (
+                              <span
+                                style={{
+                                  position: 'absolute',
+                                  top: 3,
+                                  right: 3,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 2,
+                                  fontSize: 9,
+                                  fontWeight: 700,
+                                  padding: '1px 5px',
+                                  borderRadius: 999,
+                                  background: '#059669',
+                                  color: '#FFFFFF',
+                                  boxShadow: '0 2px 6px rgba(5,150,105,0.35)'
+                                }}
+                              >
+                                <Check size={8.5} /> Added
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            style={{
+                              fontWeight: 600,
+                              fontSize: 10.5,
+                              color: 'var(--text)',
+                              lineHeight: 1.25,
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden',
+                              textAlign: 'left'
+                            }}
+                          >
+                            {item.label}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 );
               })()}
@@ -325,7 +533,7 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
           }
         },
         `Set navigation mode to ${
-          nextMode === 'drawer_only' ? 'Drawer Only' : nextMode === 'tabs_drawer' ? 'Tabs + Drawer' : 'Bottom Tabs'
+          nextMode === 'drawer_only' ? 'Menu Only' : nextMode === 'tabs_drawer' ? 'Tabs + Slide-Out Menu' : 'Bottom Tabs'
         }`
       );
     };
@@ -395,19 +603,19 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
 
         <div>
           <span className="field-label" id="nav-mode-label" style={{ fontSize: 10.5 }}>Navigation Mode</span>
-          <div className="seg-control" role="group" aria-labelledby="nav-mode-label" style={{ gridTemplateColumns: '1fr 1.15fr 1fr', gap: 2 }}>
+          <div className="seg-control" role="group" aria-labelledby="nav-mode-label" style={{ gridTemplateColumns: '0.82fr 1.25fr 1.08fr', gap: 2 }}>
             {(
               [
-                { id: 'tabs', label: 'Bottom Tabs' },
-                { id: 'tabs_drawer', label: 'Tabs + Drawer' },
-                { id: 'drawer_only', label: 'Drawer Only' }
+                { id: 'tabs', label: 'Tabs' },
+                { id: 'tabs_drawer', label: 'Tabs + Menu' },
+                { id: 'drawer_only', label: 'Menu Only' }
               ] as const
             ).map((m) => (
               <button
                 key={m.id}
                 type="button"
                 className={navMode === m.id ? 'active' : ''}
-                style={{ fontSize: 10, height: 24, padding: '0 4px' }}
+                style={{ fontSize: 10, minHeight: 28, padding: '4px 6px', whiteSpace: 'nowrap' }}
                 onClick={() => setNavigationMode(m.id)}
               >
                 {m.label}
@@ -743,7 +951,7 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <Menu size={12} color="var(--accent-text)" />
-                      <span style={{ fontSize: 11.5, fontWeight: 600 }}>Slide-Out Drawer</span>
+                      <span style={{ fontSize: 11.5, fontWeight: 600 }}>Slide-Out Menu</span>
                     </div>
                     {onPreviewDrawer && (
                       <button
@@ -907,15 +1115,15 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                           target: newDrawerTarget || 'home',
                           section: newDrawerTarget.startsWith('legal:') ? 'legal' : 'main'
                         };
-                        updateDrawerItems([...drawerItems, nextItem], `Added "${lbl}" to drawer`);
+                        updateDrawerItems([...drawerItems, nextItem], `Added "${lbl}" to Slide-Out Menu`);
                         setNewDrawerLabel('');
                       }}
                       style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}
                     >
                       <input
                         className="input"
-                        aria-label="New drawer link label"
-                        placeholder="Add drawer link..."
+                        aria-label="New slide-out menu link label"
+                        placeholder="Add menu link..."
                         maxLength={28}
                         style={{ height: 25, fontSize: 11, padding: '2px 7px' }}
                         value={newDrawerLabel}
@@ -923,7 +1131,7 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                       />
                       <div style={{ display: 'flex', gap: 4 }}>
                         <select
-                          aria-label="New drawer link target"
+                          aria-label="New slide-out menu link target"
                           className="input"
                           style={{ height: 25, fontSize: 10.5, padding: '0 6px', flex: 1 }}
                           value={newDrawerTarget}
@@ -1121,7 +1329,7 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <Menu size={12} color="var(--accent-text)" />
-                      <span style={{ fontSize: 11.5, fontWeight: 600 }}>Slide-Out Drawer</span>
+                      <span style={{ fontSize: 11.5, fontWeight: 600 }}>Slide-Out Menu</span>
                     </div>
                     {onPreviewDrawer && (
                       <button
@@ -1136,7 +1344,7 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                   </div>
 
                   <div>
-                    <span className="field-label" style={{ fontSize: 10.2 }}>Drawer Header</span>
+                    <span className="field-label" style={{ fontSize: 10.2 }}>Menu Header</span>
                     <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr', gap: 2 }}>
                       {(
                         [
@@ -1179,7 +1387,7 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                     return (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                         <div>
-                          <span className="field-label" style={{ fontSize: 10.2 }}>Drawer Brand Display</span>
+                          <span className="field-label" style={{ fontSize: 10.2 }}>Menu Brand Display</span>
                           <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 2 }}>
                             {(
                               [
@@ -1208,7 +1416,7 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                         {drawerLogoDisplay !== 'text_only' && (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                             <PhotoPickerField
-                              label="Drawer Logo (optional)"
+                              label="Menu Logo (optional)"
                               logoMode
                               projectSlug={project.slug}
                               wpUrl={project.source.wp_url}
@@ -1221,7 +1429,7 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                               onSelectPhoto={(patch) =>
                                 onUpdateProject(
                                   { ...project, theme: { ...project.theme, drawer_logo_url: patch.image_url ?? '' } },
-                                  patch.image_url ? 'Updated drawer logo' : 'Cleared drawer logo override'
+                                  patch.image_url ? 'Updated slide-out menu logo' : 'Cleared slide-out menu logo override'
                                 )
                               }
                               onGoConnect={onGoConnect}
@@ -1275,7 +1483,7 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                   </div>
 
                   <div>
-                    <span className="field-label" style={{ fontSize: 10.2 }}>Drawer Style &amp; Animation</span>
+                    <span className="field-label" style={{ fontSize: 10.2 }}>Menu Style &amp; Animation</span>
                     <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 2 }}>
                       {(
                         [
@@ -1354,9 +1562,18 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (savingBackup) return;
           const lbl = snapshotLabel.trim() || `Backup (${screen.title})`;
           setSnapshotLabel('');
-          void onCreateSnapshot(lbl).catch(() => {});
+          setSavingBackup(true);
+          void onCreateSnapshot(lbl)
+            .then(() => {
+              setBackupJustSaved(true);
+              if (backupSavedTimerRef.current) window.clearTimeout(backupSavedTimerRef.current);
+              backupSavedTimerRef.current = window.setTimeout(() => setBackupJustSaved(false), 1500);
+            })
+            .catch(() => {})
+            .finally(() => setSavingBackup(false));
         }}
         style={{ display: 'flex', flexDirection: 'column', gap: 5 }}
       >
@@ -1369,9 +1586,32 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
           value={snapshotLabel}
           onChange={(e) => setSnapshotLabel(e.target.value)}
         />
-        <button className="btn btn-soft btn-sm" type="submit">
-          <Plus size={12} />
-          <span>Save Backup Now</span>
+        <button
+          className="btn btn-soft btn-sm"
+          type="submit"
+          disabled={savingBackup}
+          style={
+            backupJustSaved
+              ? { background: '#059669', borderColor: '#059669', color: '#FFFFFF' }
+              : undefined
+          }
+        >
+          {savingBackup ? (
+            <>
+              <Loader2 size={12} className="spin" />
+              <span>Saving Backup…</span>
+            </>
+          ) : backupJustSaved ? (
+            <>
+              <Check size={12} />
+              <span>Saved</span>
+            </>
+          ) : (
+            <>
+              <Plus size={12} />
+              <span>Save Backup Now</span>
+            </>
+          )}
         </button>
       </form>
       {onOpenSaveKitModal && (
@@ -1392,7 +1632,7 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
           </div>
         ) : (
           snapshots.map((snap) => (
-            <div key={snap.id} className="glass-card" style={{ padding: 9, borderRadius: 11, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div key={snap.id} className="glass-card" style={{ padding: 9, borderRadius: 11, display: 'flex', flexDirection: 'column', gap: 5 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
                 <span style={{ fontWeight: 600, fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {snap.label}
@@ -1402,9 +1642,15 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                 </span>
               </div>
               <div style={{ fontSize: 10, color: 'var(--text-soft)' }}>
-                {snap.created_at.slice(0, 19).replace('T', ' ')}
+                {formatBackupTime(snap.created_at)}
               </div>
-              <div style={{ display: 'flex', gap: 5 }}>
+              {((snap.screen_count ?? 0) > 0 || (snap.block_count ?? 0) > 0) && (
+                <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                  {snap.screen_count ?? 0} {(snap.screen_count ?? 0) === 1 ? 'page' : 'pages'} · {snap.block_count ?? 0}{' '}
+                  {(snap.block_count ?? 0) === 1 ? 'section' : 'sections'}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 5, marginTop: 1 }}>
                 {confirmRestoreId === snap.id ? (
                   <>
                     <button
@@ -1427,13 +1673,45 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                       Cancel
                     </button>
                   </>
+                ) : confirmDeleteId === snap.id ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{
+                        flex: 1,
+                        height: 24,
+                        fontSize: 10.5,
+                        background: 'var(--danger)',
+                        borderColor: 'var(--danger)',
+                        color: '#FFFFFF'
+                      }}
+                      onClick={() => {
+                        setConfirmDeleteId(null);
+                        void onDeleteSnapshot(snap.id).catch(() => {});
+                      }}
+                    >
+                      Confirm Delete
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ height: 24, fontSize: 10.5 }}
+                      onClick={() => setConfirmDeleteId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </>
                 ) : (
                   <>
                     <button
                       type="button"
                       className="btn btn-sm"
                       style={{ flex: 1, height: 24, fontSize: 11 }}
-                      onClick={() => setConfirmRestoreId(snap.id)}
+                      onClick={() => {
+                        setConfirmDeleteId(null);
+                        setConfirmRestoreId(snap.id);
+                      }}
                     >
                       <RotateCcw size={10} />
                       <span>Restore</span>
@@ -1442,7 +1720,10 @@ export const DesignLeftSecondaryTabs: React.FC<DesignLeftSecondaryTabsProps> = (
                       type="button"
                       className="btn btn-ghost btn-icon-sm"
                       style={{ color: 'var(--danger)' }}
-                      onClick={() => void onDeleteSnapshot(snap.id).catch(() => {})}
+                      onClick={() => {
+                        setConfirmRestoreId(null);
+                        setConfirmDeleteId(snap.id);
+                      }}
                       title="Delete backup"
                       aria-label={`Delete backup ${snap.label}`}
                     >

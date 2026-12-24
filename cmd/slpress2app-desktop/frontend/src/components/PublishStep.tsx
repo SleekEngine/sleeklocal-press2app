@@ -1,13 +1,13 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import {
   Cloud,
-  Copy,
   FolderOpen,
   Package,
   Plug,
   ShieldCheck,
   Smartphone,
   Terminal,
+  Trash2,
   X
 } from 'lucide-react';
 import type {
@@ -18,6 +18,7 @@ import type {
   LocalPressDiscoveryResult
 } from '../types';
 import { desktopAPI } from '../api/bridge';
+import { CopyButton } from './StudioControls';
 import { PublishComplianceTab } from './publish/PublishComplianceTab';
 const PublishIdentityTab = React.lazy(() =>
   import('./publish/PublishIdentityTab').then((m) => ({ default: m.PublishIdentityTab }))
@@ -143,7 +144,7 @@ export const PublishStep: React.FC<PublishStepProps> = ({
   const runExport = async () => {
     setLogsOpen(true);
     setExporting(true);
-    setExportLogs((prev) => [...prev, `Preparing mobile app files for "${project.name}"...`]);
+    setExportLogs((prev) => [...prev, `Preparing mobile app files for "${project.name}"...`].slice(-200));
     try {
       if (onFlushSave) {
         await onFlushSave();
@@ -154,7 +155,7 @@ export const PublishStep: React.FC<PublishStepProps> = ({
         include_eas: includeEAS
       });
       setExportResult(res);
-      setExportLogs(res.logs);
+      setExportLogs((res.logs || []).slice(-200));
       onUpdateProject(
         {
 ...project,
@@ -174,7 +175,7 @@ export const PublishStep: React.FC<PublishStepProps> = ({
       notify(`Exported ${res.files_written.length} app files${preservedNote}.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message: 'Could not export app files.';
-      setExportLogs((prev) => [...prev, `ERROR: ${msg}`]);
+      setExportLogs((prev) => [...prev, `ERROR: ${msg}`].slice(-200));
       notify(msg);
     } finally {
       setExporting(false);
@@ -183,18 +184,18 @@ export const PublishStep: React.FC<PublishStepProps> = ({
 
   const handleGenerateBridge = async () => {
     setBridgeBusy(true);
-    setExportLogs((prev) => [...prev, 'Preparing WordPress Companion Plugin (.zip)...']);
+    setExportLogs((prev) => [...prev, 'Preparing WordPress Companion Plugin (.zip)...'].slice(-200));
     try {
       const res = await desktopAPI.generateBridgeZip('');
       setBridgeResult(res);
       setExportLogs((prev) => [
 ...prev,
         `Saved Companion Plugin (.zip) (${(res.size_bytes / 1024).toFixed(1)} KB).`
-      ]);
+      ].slice(-200));
       notify(`Saved WordPress Companion Plugin (.zip) (${(res.size_bytes / 1024).toFixed(1)} KB).`);
     } catch (err) {
       const msg = err instanceof Error ? err.message: 'Could not create the WordPress Companion Plugin file.';
-      setExportLogs((prev) => [...prev, `ERROR: ${msg}`]);
+      setExportLogs((prev) => [...prev, `ERROR: ${msg}`].slice(-200));
       notify(msg);
     } finally {
       setBridgeBusy(false);
@@ -204,17 +205,17 @@ export const PublishStep: React.FC<PublishStepProps> = ({
   const handleInstallBridgeLocal = async () => {
     if (!pairedPressSlug) return;
     setBridgeBusy(true);
-    setExportLogs((prev) => [...prev, `Installing WordPress Companion Plugin on "${pairedPressSiteName}"...`]);
+    setExportLogs((prev) => [...prev, `Installing WordPress Companion Plugin on "${pairedPressSiteName}"...`].slice(-200));
     try {
       const res = await desktopAPI.installBridgeToLocalPress(pairedPressSlug);
-      setExportLogs((prev) => [...prev, `Installed Companion Plugin v${res.version} on ${pairedPressSiteName}.`, res.activate_hint]);
+      setExportLogs((prev) => [...prev, `Installed Companion Plugin v${res.version} on ${pairedPressSiteName}.`, res.activate_hint].slice(-200));
       if (onRefreshLocalPress) {
         await onRefreshLocalPress();
       }
       notify(`Companion Plugin installed on ${pairedPressSiteName}! Activate it in WordPress Admin → Plugins.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message: 'Could not install the Companion Plugin.';
-      setExportLogs((prev) => [...prev, `ERROR: ${msg}`]);
+      setExportLogs((prev) => [...prev, `ERROR: ${msg}`].slice(-200));
       notify(msg);
     } finally {
       setBridgeBusy(false);
@@ -222,7 +223,7 @@ export const PublishStep: React.FC<PublishStepProps> = ({
   };
 
   const appendLog = useCallback((line: string) => {
-    setExportLogs((prev) => [...prev, line]);
+    setExportLogs((prev) => [...prev, line].slice(-200));
   }, []);
 
   return (
@@ -243,14 +244,14 @@ export const PublishStep: React.FC<PublishStepProps> = ({
                 className={`btn btn-sm ${logsOpen ? 'btn-soft': ''}`}
                 aria-expanded={logsOpen}
                 onClick={() => setLogsOpen((v) => !v)}
-                title="Toggle Build & Export Logs drawer"
+                title="Toggle Activity Log"
               >
                 <Terminal size={12} />
-                <span>Logs ({logs.length})</span>
+                <span>Activity Log ({logs.length})</span>
               </button>
               <button className="btn btn-soft btn-sm" onClick={() => void runExport()} disabled={exporting}>
                 <Package size={12} />
-                <span>{exporting ? 'Exporting...': 'Export Project'}</span>
+                <span>{exporting ? 'Preparing...': 'Download App Files'}</span>
               </button>
             </div>
           </div>
@@ -326,6 +327,7 @@ export const PublishStep: React.FC<PublishStepProps> = ({
                 onSetIncludeEAS={setIncludeEAS}
                 onRunExport={runExport}
                 onUpdateProject={onUpdateProject}
+                onGoConnect={onGoConnect}
                 onSetLogs={setAndroidLogs}
                 onSetCloudLogs={setCloudLogs}
                 onOpenLogs={() => setLogsOpen(true)}
@@ -353,33 +355,46 @@ export const PublishStep: React.FC<PublishStepProps> = ({
         </div>
       </div>
 
-      {/* Auto-Collapsible Right Floating Glass Island: Build & Export Logs Drawer */}
+      {/* Auto-Collapsible Right Floating Glass Island: Activity Log Drawer */}
       {logsOpen && (
       <aside className="floating-right-sheet logs-sheet glass-panel">
-        <div className="panel-header-tabs">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: 12.5 }}>
+        <div className="panel-header-tabs" style={{ gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 12.5, whiteSpace: 'nowrap', flexShrink: 0 }}>
             <Terminal size={13} color="var(--text-muted)" />
-            <span>Build &amp; Export Logs</span>
+            <span style={{ whiteSpace: 'nowrap' }}>Activity Log</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <button
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            <CopyButton
+              text={() => logs.join('\n')}
+              label="Copy"
               className="btn btn-ghost btn-sm"
+              style={{ height: 24, padding: '0 7px', fontSize: 11 }}
+              iconSize={11}
+              disabled={logs.length === 0}
+              onCopied={() => notify('Copied activity log.')}
+              onError={() => notify('Could not copy activity log to clipboard.')}
+            />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ height: 24, padding: '0 7px', fontSize: 11 }}
+              disabled={logs.length === 0}
               onClick={() => {
-                void navigator.clipboard
-.writeText(logs.join('\n'))
-.then(() => notify('Copied export logs.'))
-.catch(() => notify('Could not copy export logs to clipboard.'));
+                setExportLogs([]);
+                setCloudLogs([]);
+                setAndroidLogs([]);
               }}
+              title="Clear activity log"
             >
-              <Copy size={11} />
-              <span>Copy</span>
+              <Trash2 size={11} />
+              <span>Clear</span>
             </button>
             <button
               type="button"
               className="btn btn-ghost btn-icon-sm"
               onClick={() => setLogsOpen(false)}
-              title="Close logs drawer"
-              aria-label="Close build and export logs"
+              title="Close activity log"
+              aria-label="Close activity log"
             >
               <X size={13} />
             </button>
@@ -391,17 +406,45 @@ export const PublishStep: React.FC<PublishStepProps> = ({
             <span className="badge badge-ok">
               <ShieldCheck size={11} /> Keys Protected
             </span>
-            <span className="badge">Mobile App Ready</span>
+            {exportedDir || exportResult ? (
+              <span className="badge badge-ok">Mobile App Ready</span>
+            ) : (
+              <span className="badge">Not Exported Yet</span>
+            )}
             {exportResult && <span className="badge">{exportResult.files_written.length} files</span>}
           </div>
 
           <div className="terminal-card mono" style={{ overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
-            {logs.map((line, i) => (
-              <div key={i} style={{ display: 'flex', gap: 6 }}>
-                <span style={{ color: '#38bdf8', flexShrink: 0 }}>$</span>
-                <span style={{ minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{line}</span>
+            {logs.length === 0 ? (
+              <div style={{ color: 'var(--text-soft)', fontSize: 11 }}>
+                Activity log cleared. Run Export Project or start a build to see live progress here.
               </div>
-))}
+            ) : (
+              logs.map((line, i) => {
+                const isCommandLine = /^(npx|npm|eas|gradle|gradlew|\$)\s/i.test(line.trim());
+                const isSectionHeader = line.startsWith('--- ');
+                return (
+                  <div key={i} style={{ display: 'flex', gap: 6 }}>
+                    {!isSectionHeader && (
+                      <span style={{ color: isCommandLine ? '#38bdf8' : 'rgba(148, 163, 184, 0.72)', flexShrink: 0 }}>
+                        {isCommandLine ? '$' : '•'}
+                      </span>
+                    )}
+                    <span
+                      style={{
+                        minWidth: 0,
+                        overflowWrap: 'anywhere',
+                        wordBreak: 'break-word',
+                        fontWeight: isSectionHeader ? 700 : undefined,
+                        color: isSectionHeader ? '#38bdf8' : undefined
+                      }}
+                    >
+                      {line}
+                    </span>
+                  </div>
+                );
+              })
+            )}
           </div>
 
           {exportResult && (

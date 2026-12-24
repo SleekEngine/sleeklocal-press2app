@@ -1,6 +1,14 @@
 package project
 
-const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: { block: ScreenBlock; accent: string }) {
+const blockRendererTmplCommerce = `function CartSummaryBlock({
+  block,
+  accent,
+  hideCheckoutCta = false,
+}: {
+  block: ScreenBlock;
+  accent: string;
+  hideCheckoutCta?: boolean;
+}) {
   const router = useRouter();
   const tokens = useThemeTokens();
   const {
@@ -17,6 +25,13 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
   } = useStore();
   const [couponCode, setCouponCode] = useState("");
   const [couponFeedback, setCouponFeedback] = useState("");
+  const [couponError, setCouponError] = useState(false);
+  const [orderNotes, setOrderNotes] = useState("");
+  const orderNotesEnabled = Boolean(block.props?.order_notes_enabled);
+  const promoPlaceholder =
+    typeof block.props?.promo_placeholder === "string" && block.props.promo_placeholder.trim()
+      ? "Enter coupon (e.g. " + block.props.promo_placeholder.trim().toUpperCase() + ")"
+      : "Enter coupon code";
   const [localQty, setLocalQty] = useState<Record<string, number>>({});
   const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const pendingQtyRef = useRef<Record<string, number>>({});
@@ -72,13 +87,21 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
   };
 
   const handleApplyCoupon = async () => {
-    if (!couponCode.trim()) return;
+    const clean = couponCode.trim();
+    if (!clean) {
+      setCouponError(true);
+      setCouponFeedback("Enter a promo code first.");
+      return;
+    }
     setCouponFeedback("");
+    setCouponError(false);
     try {
-      await applyCoupon(couponCode.trim());
+      await applyCoupon(clean);
       setCouponCode("");
+      setCouponError(false);
       setCouponFeedback("Coupon applied.");
     } catch (err) {
+      setCouponError(true);
       setCouponFeedback(err instanceof Error ? err.message: "Could not apply coupon.");
     }
   };
@@ -153,10 +176,10 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
         </View>
 )}
       {(cartError !== "" || (cart.errors && cart.errors.length > 0)) && (
-        <View style={{ backgroundColor: "rgba(220,38,38,0.1)", borderWidth: 1, borderColor: "#DC2626", borderRadius: 12, padding: 12, gap: 4 }}>
-          {cartError !== "" && <Text style={{ color: "#DC2626", fontSize: 12.5, fontWeight: "600" }}>{cartError}</Text>}
+        <View style={{ backgroundColor: tokens.isDark ? "rgba(248,113,113,0.12)" : "rgba(220,38,38,0.1)", borderWidth: 1, borderColor: tokens.errorText, borderRadius: 12, padding: 12, gap: 4 }}>
+          {cartError !== "" && <Text style={{ color: tokens.errorText, fontSize: 12.5, fontWeight: "600" }}>{cartError}</Text>}
           {(cart.errors || []).map((e, idx) => (
-            <Text key={idx} style={{ color: "#DC2626", fontSize: 12.5 }}>
+            <Text key={idx} style={{ color: tokens.errorText, fontSize: 12.5 }}>
               {e.message}
             </Text>
 ))}
@@ -227,14 +250,56 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
 ): (
                   <Text style={{ fontSize: 11.5, color: tokens.muted }}>Sold individually (Qty 1)</Text>
 )}
-                <Pressable onPress={() => void handleRemoveItem(item.key)}>
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: "#DC2626" }}>Remove</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={"Remove " + item.name}
+                  hitSlop={8}
+                  onPress={() => void handleRemoveItem(item.key)}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 4, paddingHorizontal: 6 }}
+                >
+                  <Feather name="trash-2" size={14} color={tokens.errorText} />
+                  <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.errorText }}>Remove</Text>
                 </Pressable>
               </View>
             </View>
           </View>
 );
       })}
+
+      {orderNotesEnabled && (
+        <View
+          style={{
+            backgroundColor: tokens.card,
+            borderRadius: tokens.radius,
+            borderCurve: "continuous",
+            borderWidth: 1,
+            borderColor: borderCol,
+            padding: 12,
+            gap: 8,
+          }}
+        >
+          <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.text }}>Kitchen / Order Notes</Text>
+          <TextInput
+            value={orderNotes}
+            onChangeText={setOrderNotes}
+            placeholder="Allergies, spice level, or preparation instructions..."
+            placeholderTextColor={tokens.muted}
+            multiline
+            numberOfLines={2}
+            style={{
+              color: tokens.text,
+              borderWidth: 1,
+              borderColor: borderCol,
+              borderRadius: 10,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              fontSize: 13,
+              minHeight: 54,
+              textAlignVertical: "top",
+            }}
+          />
+        </View>
+      )}
 
       {/* Multiple Coupons */}
       <View
@@ -252,15 +317,18 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
         <View style={{ flexDirection: "row", gap: 8 }}>
           <TextInput
             value={couponCode}
-            onChangeText={setCouponCode}
-            placeholder="Enter coupon code"
+            onChangeText={(txt) => {
+              setCouponCode(txt);
+              if (couponFeedback) setCouponFeedback("");
+            }}
+            placeholder={promoPlaceholder}
             placeholderTextColor={tokens.muted}
             autoCapitalize="characters"
             style={{
               flex: 1,
               color: tokens.text,
               borderWidth: 1,
-              borderColor: borderCol,
+              borderColor: couponError ? tokens.errorText : borderCol,
               borderRadius: 10,
               paddingHorizontal: 12,
               paddingVertical: 8,
@@ -268,36 +336,45 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
             }}
           />
           <Pressable
-            disabled={cartBusy || !couponCode.trim()}
+            disabled={cartBusy}
             onPress={() => void handleApplyCoupon()}
-            style={{ backgroundColor: accent, borderRadius: 10, paddingHorizontal: 16, justifyContent: "center" }}
+            style={{ backgroundColor: accent, opacity: cartBusy ? 0.45 : 1, borderRadius: 10, paddingHorizontal: 16, justifyContent: "center" }}
           >
             <Text style={{ color: pickContrastInk(accent), fontWeight: "700", fontSize: 12.5 }}>Apply</Text>
           </Pressable>
         </View>
-        {couponFeedback !== "" && <Text style={{ fontSize: 12, color: tokens.muted }}>{couponFeedback}</Text>}
+        {couponFeedback !== "" && (
+          <Text style={{ fontSize: 12, fontWeight: "600", color: couponError ? tokens.errorText : "#059669" }}>
+            {couponFeedback}
+          </Text>
+        )}
         {cart.coupons.length > 0 && (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {cart.coupons.map((c) => (
               <Pressable
                 key={c.code}
+                accessibilityRole="button"
+                accessibilityLabel={"Remove coupon " + c.code}
                 onPress={() => void removeCoupon(c.code)}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 6,
                   paddingHorizontal: 10,
-                  paddingVertical: 5,
+                  paddingVertical: 6,
                   borderRadius: 999,
-                  backgroundColor: "rgba(2,132,199,0.12)",
+                  backgroundColor: "rgba(5,150,105,0.14)",
+                  borderWidth: 1,
+                  borderColor: "rgba(5,150,105,0.35)",
                 }}
               >
-                <Text style={{ fontSize: 12, fontWeight: "700", color: accent }}>{c.code.toUpperCase()}</Text>
-                <Text style={{ fontSize: 12, color: "#DC2626", fontWeight: "700" }}>x</Text>
+                <Feather name="check" size={12} color="#059669" />
+                <Text style={{ fontSize: 12, fontWeight: "700", color: "#059669" }}>{c.code.toUpperCase()}</Text>
+                <Feather name="x" size={13} color="#059669" />
               </Pressable>
-))}
+            ))}
           </View>
-)}
+        )}
       </View>
 
       {/* Shipping Rate Selector */}
@@ -401,22 +478,25 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
           </Text>
         </View>
 
-        <Pressable
-          disabled={cartBusy}
-          onPress={() => void handleProceedCheckout()}
-          style={{
-            marginTop: 10,
-            backgroundColor: accent,
-            paddingVertical: 13,
-            borderRadius: 12,
-            borderCurve: "continuous",
-            alignItems: "center",
-          }}
-        >
-          <Text style={{ color: pickContrastInk(accent), fontWeight: "700", fontSize: 14 }}>
-            {cartBusy ? "Updating Cart...": "Proceed to Checkout"}
-          </Text>
-        </Pressable>
+        {!hideCheckoutCta && (
+          <Pressable
+            disabled={cartBusy}
+            onPress={() => void handleProceedCheckout()}
+            style={{
+              marginTop: 10,
+              backgroundColor: accent,
+              opacity: cartBusy ? 0.5 : 1,
+              paddingVertical: 13,
+              borderRadius: 12,
+              borderCurve: "continuous",
+              alignItems: "center",
+            }}
+          >
+            <Text style={{ color: pickContrastInk(accent), fontWeight: "700", fontSize: 14 }}>
+              {cartBusy ? "Updating Cart...": "Proceed to Checkout"}
+            </Text>
+          </Pressable>
+        )}
         <Pressable onPress={() => void refreshCart()} style={{ alignItems: "center", paddingTop: 4 }}>
           <Text style={{ fontSize: 12, color: tokens.muted }}>Refresh Cart</Text>
         </Pressable>
@@ -425,12 +505,92 @@ const blockRendererTmplCommerce = `function CartSummaryBlock({ block, accent }: 
 );
 }
 
-function ProfileHubBlock({ block, accent }: { block: ScreenBlock; accent: string }) {
+function ProfileHubBlock({
+  block,
+  accent,
+  hasLegalLinksBlock = false,
+}: {
+  block: ScreenBlock;
+  accent: string;
+  hasLegalLinksBlock?: boolean;
+}) {
   const router = useRouter();
   const tokens = useThemeTokens();
   const { user, profile, isLoggedIn, logout, wishlist } = useStore();
   const { gdprEnabled, ccpaEnabled, consent, openConsentPreferences, setCcpaDoNotSell } = useCompliance();
-  const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)": "rgba(15,23,42,0.1)";
+  const [biometricOn, setBiometricOn] = useState(
+    Boolean(block.props?.enable_biometric ?? (schema as { publish?: { enable_biometric?: boolean } }).publish?.enable_biometric)
+  );
+  const [alertsOn, setAlertsOn] = useState(true);
+  const [latestOrder, setLatestOrder] = useState<OrderSummary | null>(null);
+  const borderCol = tokens.isDark ? "rgba(255,255,255,0.1)" : "rgba(15,23,42,0.1)";
+
+  useEffect(() => {
+    let active = true;
+    void AsyncStorage.getItem("sleek_biometric_pref_v1").then((val) => {
+      if (!active) return;
+      if (val === "1") setBiometricOn(true);
+      else if (val === "0") setBiometricOn(false);
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const starterKit = String((schema as { starter_kit?: string }).starter_kit || "");
+  const isCommerceKit = useMemo(() => {
+    const screens = (schema.screens || []) as Array<{ id?: string; blocks?: Array<{ type?: string }> }>;
+    return (
+      ["modern-shop", "boutique-fashion", "grocery-quick-add", "restaurant-cafe", "electronics-megastore"].includes(starterKit) ||
+      screens.some((s) => s.id === "cart" || (s.blocks || []).some((b) => b.type === "cart_summary"))
+    );
+  }, [starterKit]);
+  const isBookingOrServiceKit = useMemo(() => {
+    return (
+      !isCommerceKit &&
+      [
+        "fitness-gym-club",
+        "salon-spa-booking",
+        "business-services",
+        "local-services-marketplace",
+        "auto-motors",
+        "events-tickets",
+        "travel-hotel-guide",
+        "directory-listings",
+      ].includes(starterKit)
+    );
+  }, [isCommerceKit, starterKit]);
+
+  useEffect(() => {
+    let active = true;
+    if (!isCommerceKit || !isLoggedIn || isOfflineSource()) {
+      setLatestOrder(null);
+      return;
+    }
+    void fetchAccountOrders(1, "any", 1)
+      .then((res) => {
+        if (active && res.items.length > 0) setLatestOrder(res.items[0]);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isCommerceKit, isLoggedIn]);
+
+  const toggleBiometric = (next: boolean) => {
+    triggerImpact();
+    setBiometricOn(next);
+    void AsyncStorage.setItem("sleek_biometric_pref_v1", next ? "1" : "0").catch(() => {});
+  };
+
+  const displayName = (isLoggedIn && (profile?.display_name || user?.display_name)) || "Guest Member";
+  const initials = displayName
+    .trim()
+    .split(/\s+/)
+    .map((w) => w[0] || "")
+    .join("")
+    .slice(0, 2)
+    .toUpperCase() || "ME";
 
   const legalCfg = (schema.system_screens as {
     legal?: {
@@ -443,24 +603,48 @@ function ProfileHubBlock({ block, accent }: { block: ScreenBlock; accent: string
     };
   } | undefined)?.legal;
 
-  const legalRows: Array<{ label: string; route: string; enabled: boolean }> = [
-    { label: legalCfg?.privacy?.title || "Privacy Policy", route: "/legal/privacy", enabled: true },
-    { label: legalCfg?.terms?.title || "Terms of Service", route: "/legal/terms", enabled: legalCfg?.terms?.enabled !== false },
-    { label: legalCfg?.refunds?.title || "Refund & Return Policy", route: "/legal/refunds", enabled: legalCfg?.refunds?.enabled !== false },
-    { label: legalCfg?.shipping?.title || "Shipping Policy", route: "/legal/shipping", enabled: Boolean(legalCfg?.shipping?.enabled) },
-    { label: legalCfg?.accessibility?.title || "Accessibility Statement", route: "/legal/accessibility", enabled: legalCfg?.accessibility?.enabled !== false },
-    { label: legalCfg?.imprint?.title || "Business Imprint", route: "/legal/imprint", enabled: Boolean(legalCfg?.imprint?.enabled) },
-  ].filter((r) => r.enabled);
-
-  const navRows: Array<{ label: string; sub: string; route: string; authOnly?: boolean }> = [
-    { label: "My Orders", sub: "Track shipments, cancel pending & 1-tap re-order", route: "/account/orders", authOnly: true },
-    { label: "Saved Addresses", sub: "Billing & shipping addresses synced with your store", route: "/account/addresses", authOnly: true },
-    { label: "Downloads", sub: "Authorized digital files & receipts", route: "/account/downloads", authOnly: true },
-    { label: "Wishlist & Offline Saved", sub: wishlist.length + " wishlisted items + saved offline articles", route: "/account/wishlist" },
+  const allLegalRows: Array<{ label: string; route: string; icon: React.ComponentProps<typeof Feather>["name"]; enabled: boolean }> = [
+    { label: legalCfg?.privacy?.title || "Privacy Policy", route: "/legal/privacy", icon: "lock", enabled: true },
+    { label: legalCfg?.terms?.title || "Terms of Service", route: "/legal/terms", icon: "file-text", enabled: legalCfg?.terms?.enabled !== false },
+    { label: legalCfg?.refunds?.title || "Refund & Return Policy", route: "/legal/refunds", icon: "rotate-ccw", enabled: legalCfg?.refunds?.enabled !== false },
+    { label: legalCfg?.shipping?.title || "Shipping Policy", route: "/legal/shipping", icon: "truck", enabled: Boolean(legalCfg?.shipping?.enabled) },
+    { label: legalCfg?.accessibility?.title || "Accessibility Statement", route: "/legal/accessibility", icon: "shield", enabled: legalCfg?.accessibility?.enabled !== false },
+    { label: legalCfg?.imprint?.title || "Business Imprint", route: "/legal/imprint", icon: "info", enabled: Boolean(legalCfg?.imprint?.enabled) },
   ];
+  const legalRows = allLegalRows.filter((r) => r.enabled);
+
+  const quickTiles: Array<{
+    key: string;
+    label: string;
+    sub: string;
+    icon: React.ComponentProps<typeof Feather>["name"];
+    onPress: () => void;
+  }> = isCommerceKit
+    ? [
+        { key: "orders", label: "Orders", sub: isLoggedIn ? "Track & history" : "Sign in", icon: "package", onPress: () => router.push((isLoggedIn ? "/account/orders" : "/account/login") as never) },
+        { key: "wishlist", label: "Wishlist", sub: wishlist.length + " saved", icon: "heart", onPress: () => router.push("/account/wishlist" as never) },
+        { key: "addresses", label: "Addresses", sub: isLoggedIn ? "Saved book" : "Sign in", icon: "map-pin", onPress: () => router.push((isLoggedIn ? "/account/addresses" : "/account/login") as never) },
+        { key: "downloads", label: "Downloads", sub: isLoggedIn ? "Digital files" : "Sign in", icon: "download", onPress: () => router.push((isLoggedIn ? "/account/downloads" : "/account/login") as never) },
+      ]
+    : isBookingOrServiceKit
+      ? [
+          { key: "bookings", label: "My Bookings", sub: "Upcoming slots", icon: "calendar", onPress: () => router.push((isLoggedIn ? "/account/orders" : "/account/login") as never) },
+          { key: "checkins", label: "Check-Ins", sub: "Active streak", icon: "check-circle", onPress: () => router.push("/account/wishlist" as never) },
+          { key: "passes", label: "Passes", sub: "Member card", icon: "award", onPress: () => router.push((isLoggedIn ? "/account/orders" : "/account/login") as never) },
+          { key: "support", label: "Support", sub: "Help center", icon: "life-buoy", onPress: () => router.push("/legal" as never) },
+        ]
+      : [
+          { key: "saved", label: "Saved", sub: wishlist.length + " items", icon: "bookmark", onPress: () => router.push("/account/wishlist" as never) },
+          { key: "alerts", label: "Alerts", sub: alertsOn ? "Active" : "Paused", icon: "bell", onPress: () => setAlertsOn((v) => !v) },
+          { key: "offline", label: starterKit === "podcast-audio" ? "Audio Queue" : "Offline", sub: starterKit === "podcast-audio" ? "Ready" : "Reading list", icon: starterKit === "podcast-audio" ? "headphones" : "book-open", onPress: () => router.push("/account/wishlist" as never) },
+          { key: "support", label: "Support", sub: "Help center", icon: "life-buoy", onPress: () => router.push("/legal" as never) },
+        ];
+
+  const accentHex6 = normalizeHex6(accent, tokens.accent);
 
   return (
     <View style={{ gap: 12 }}>
+      {/* Avatar + Member Identity Card */}
       <View
         style={{
           backgroundColor: tokens.card,
@@ -468,200 +652,373 @@ function ProfileHubBlock({ block, accent }: { block: ScreenBlock; accent: string
           borderCurve: "continuous",
           borderWidth: 1,
           borderColor: borderCol,
-          padding: 16,
-          gap: 10,
+          padding: 15,
+          gap: 12,
         }}
       >
-        {isLoggedIn && user ? (
-          <>
-            <Text style={{ fontSize: 11, fontWeight: "700", color: accent, textTransform: "uppercase" }}>Signed In</Text>
-            <Text style={{ fontSize: 18, fontWeight: "700", color: tokens.text }}>
-              {profile?.display_name || user.display_name}
-            </Text>
-            {profile?.email ? <Text style={{ fontSize: 13, color: tokens.muted }}>{profile.email}</Text>: null}
-            <Pressable
-              onPress={() => void logout()}
-              style={{
-                alignSelf: "flex-start",
-                paddingHorizontal: 14,
-                paddingVertical: 8,
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: borderCol,
-              }}
-            >
-              <Text style={{ fontSize: 12.5, fontWeight: "600", color: tokens.text }}>Sign Out</Text>
-            </Pressable>
-          </>
-): (
-          <>
-            <Text style={{ fontSize: 17, fontWeight: "700", color: tokens.text }}>{block.title || "Customer Account"}</Text>
-            <Text style={{ fontSize: 13, color: tokens.muted }}>
-              Sign in to view orders, sync addresses, download digital purchases, and preserve your cart.
-            </Text>
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
-              <Pressable
-                onPress={() => router.push("/account/login" as never)}
-                style={{ flex: 1, backgroundColor: accent, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
-              >
-                <Text style={{ color: pickContrastInk(accent), fontWeight: "700", fontSize: 13.5 }}>Sign In</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => router.push("/account/register" as never)}
-                style={{ flex: 1, borderWidth: 1, borderColor: borderCol, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
-              >
-                <Text style={{ color: tokens.text, fontWeight: "700", fontSize: 13.5 }}>Create Account</Text>
-              </Pressable>
-            </View>
-          </>
-)}
-      </View>
-
-      <View
-        style={{
-          backgroundColor: tokens.card,
-          borderRadius: tokens.radius,
-          borderCurve: "continuous",
-          borderWidth: 1,
-          borderColor: borderCol,
-          overflow: "hidden",
-        }}
-      >
-        {navRows
-.filter((r) => !r.authOnly || isLoggedIn)
-.map((row, idx, arr) => (
-            <Pressable
-              key={row.route}
-              onPress={() => router.push(row.route as never)}
-              style={{
-                padding: 14,
-                borderBottomWidth: idx < arr.length - 1 ? 1: 0,
-                borderBottomColor: borderCol,
-                gap: 2,
-              }}
-            >
-              <Text style={{ fontSize: 14.5, fontWeight: "700", color: tokens.text }}>{row.label}</Text>
-              <Text style={{ fontSize: 12, color: tokens.muted }}>{row.sub}</Text>
-            </Pressable>
-))}
-      </View>
-
-      {/* Native Legal & Privacy Center Links + GDPR Cookie Preferences + CCPA Do Not Sell/Share */}
-      <View
-        style={{
-          backgroundColor: tokens.card,
-          borderRadius: tokens.radius,
-          borderCurve: "continuous",
-          borderWidth: 1,
-          borderColor: borderCol,
-          overflow: "hidden",
-        }}
-      >
-        <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 }}>
-          <Text allowFontScaling style={{ fontSize: 11, fontWeight: "700", color: tokens.muted, textTransform: "uppercase", letterSpacing: 0.5 }}>
-            Legal &amp; Privacy
-          </Text>
-        </View>
-        {legalRows.map((row) => (
-          <Pressable
-            key={row.route}
-            accessibilityRole="button"
-            accessibilityLabel={"Open " + row.label}
-            onPress={() => router.push(row.route as never)}
-            style={{
-              minHeight: 46,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              borderTopWidth: 1,
-              borderTopColor: borderCol,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-            }}
-          >
-            <Text allowFontScaling style={{ fontSize: 14, fontWeight: "600", color: tokens.text }}>{row.label}</Text>
-            <Feather name="chevron-right" size={16} color={tokens.muted} />
-          </Pressable>
-        ))}
-        {gdprEnabled && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Privacy and Cookie Settings"
-            onPress={openConsentPreferences}
-            style={{
-              minHeight: 46,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              borderTopWidth: 1,
-              borderTopColor: borderCol,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-            }}
-          >
-            <Text allowFontScaling style={{ fontSize: 14, fontWeight: "600", color: tokens.accent }}>
-              Privacy &amp; Cookie Settings
-            </Text>
-            <Feather name="sliders" size={15} color={tokens.accent} />
-          </Pressable>
-        )}
-        {ccpaEnabled && (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <View
             style={{
-              minHeight: 54,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              borderTopWidth: 1,
-              borderTopColor: borderCol,
-              flexDirection: "row",
+              width: 48,
+              height: 48,
+              borderRadius: 24,
+              backgroundColor: accent,
               alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
+              justifyContent: "center",
             }}
           >
-            <View style={{ flex: 1 }}>
-              <Text allowFontScaling style={{ fontSize: 13.5, fontWeight: "600", color: tokens.text }}>
-                Do Not Sell or Share My Personal Information
-              </Text>
-              <Text allowFontScaling style={{ fontSize: 11.5, color: tokens.muted }}>
-                Sends Sec-GPC: 1 in web views and limits marketing cookies.
-              </Text>
-            </View>
-            <Switch
-              accessibilityLabel="Do Not Sell or Share My Personal Information"
-              value={consent.ccpaDoNotSell}
-              onValueChange={(v) => void setCcpaDoNotSell(v)}
-              trackColor={{ false: "rgba(148,163,184,0.4)", true: accent }}
-              thumbColor="#FFFFFF"
-            />
+            {isLoggedIn ? (
+              <Text style={{ color: pickContrastInk(accent), fontSize: 17, fontWeight: "800" }}>{initials}</Text>
+            ) : (
+              <Feather name="user" size={22} color={pickContrastInk(accent)} />
+            )}
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontSize: 16.5, fontWeight: "800", color: tokens.text, fontFamily: tokens.headingFont }} numberOfLines={1}>
+              {isLoggedIn ? displayName : (block.title || "Customer Account")}
+            </Text>
+            <Text style={{ fontSize: 12.5, color: tokens.muted }} numberOfLines={1}>
+              {isLoggedIn && profile?.email
+                ? profile.email
+                : isLoggedIn
+                  ? "Signed in member"
+                  : "Sign in to sync orders, addresses & saved items"}
+            </Text>
+          </View>
+        </View>
+        {!isLoggedIn && (
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <Pressable
+              onPress={() => router.push("/account/login" as never)}
+              style={{ flex: 1, backgroundColor: accent, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
+            >
+              <Text style={{ color: pickContrastInk(accent), fontWeight: "700", fontSize: 13.5 }}>Sign In</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => router.push("/account/register" as never)}
+              style={{ flex: 1, borderWidth: 1, borderColor: borderCol, paddingVertical: 11, borderRadius: 12, borderCurve: "continuous", alignItems: "center" }}
+            >
+              <Text style={{ color: tokens.text, fontWeight: "700", fontSize: 13.5 }}>Create Account</Text>
+            </Pressable>
           </View>
         )}
       </View>
 
-      {isLoggedIn && user && block.props?.show_delete_account !== false && (
-        <View style={{ gap: 6, marginTop: 4 }}>
-          <Text style={{ fontSize: 11.5, fontWeight: "700", color: tokens.muted, textTransform: "uppercase" }}>
-            Account Management
-          </Text>
+      {/* 2x2 Icon Quick Tiles */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+        {quickTiles.map((tile) => (
           <Pressable
-            onPress={() => router.push("/delete-account" as never)}
-            style={{
-              alignSelf: "flex-start",
-              paddingHorizontal: 14,
-              paddingVertical: 9,
-              borderRadius: 10,
+            key={tile.key}
+            accessibilityRole="button"
+            accessibilityLabel={tile.label}
+            onPress={() => {
+              triggerImpact();
+              tile.onPress();
+            }}
+            style={({ pressed }) => ({
+              width: "48%%",
+              backgroundColor: tokens.card,
+              borderRadius: tokens.radius,
               borderCurve: "continuous",
               borderWidth: 1,
-              borderColor: "rgba(220, 38, 38, 0.35)",
-              backgroundColor: "rgba(220, 38, 38, 0.08)",
+              borderColor: borderCol,
+              padding: 12,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              opacity: pressed ? 0.88 : 1,
+            })}
+          >
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                backgroundColor: accentHex6 + "1A",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Feather name={tile.icon} size={17} color={accent} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 13.5, fontWeight: "700", color: tokens.text }} numberOfLines={1}>{tile.label}</Text>
+              <Text style={{ fontSize: 11, color: tokens.muted }} numberOfLines={1}>{tile.sub}</Text>
+            </View>
+          </Pressable>
+        ))}
+      </View>
+
+      {/* Live Buy Again Card from Latest Order */}
+      {isCommerceKit && latestOrder && (
+        <View
+          style={{
+            backgroundColor: tokens.card,
+            borderRadius: tokens.radius,
+            borderCurve: "continuous",
+            borderWidth: 1,
+            borderColor: borderCol,
+            padding: 13,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.muted }}>
+              Recent Order #{latestOrder.order_number} · {latestOrder.status_label}
+            </Text>
+            <Text style={{ fontSize: 13.5, fontWeight: "700", color: tokens.text }} numberOfLines={1}>
+              {latestOrder.first_item_name || latestOrder.item_count + " item(s)"}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push(("/account/order/" + latestOrder.id) as never)}
+            style={{
+              backgroundColor: accent,
+              paddingHorizontal: 13,
+              paddingVertical: 8,
+              borderRadius: 999,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
             }}
           >
-            <Text style={{ fontSize: 12.5, fontWeight: "700", color: "#DC2626" }}>Delete Account</Text>
+            <Feather name="rotate-ccw" size={12} color={pickContrastInk(accent)} />
+            <Text style={{ color: pickContrastInk(accent), fontSize: 12, fontWeight: "700" }}>Buy Again</Text>
           </Pressable>
         </View>
-)}%s
+      )}
+
+      {/* Grouped Settings Card (Notifications, Biometric Lock, Legal & Privacy, Sign Out) */}
+      <View
+        style={{
+          backgroundColor: tokens.card,
+          borderRadius: tokens.radius,
+          borderCurve: "continuous",
+          borderWidth: 1,
+          borderColor: borderCol,
+          overflow: "hidden",
+        }}
+      >
+        <View
+          style={{
+            minHeight: 50,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+            <Feather name="bell" size={16} color={accent} />
+            <Text style={{ fontSize: 14, fontWeight: "600", color: tokens.text }}>Notifications &amp; Alerts</Text>
+          </View>
+          <Switch
+            accessibilityLabel="Notifications and alerts"
+            value={alertsOn}
+            onValueChange={setAlertsOn}
+            trackColor={{ false: "rgba(148,163,184,0.4)", true: accent }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+
+        <View
+          style={{
+            minHeight: 50,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderTopWidth: 1,
+            borderTopColor: borderCol,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+            <Feather name="shield" size={16} color={accent} />
+            <Text style={{ fontSize: 14, fontWeight: "600", color: tokens.text }}>Biometric App Lock</Text>
+          </View>
+          <Switch
+            accessibilityLabel="Biometric App Lock"
+            value={biometricOn}
+            onValueChange={toggleBiometric}
+            trackColor={{ false: "rgba(148,163,184,0.4)", true: accent }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push("/legal" as never)}
+          style={{
+            minHeight: 48,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderTopWidth: 1,
+            borderTopColor: borderCol,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <Feather name="file-text" size={16} color={accent} />
+            <Text style={{ fontSize: 14, fontWeight: "600", color: tokens.text }}>Legal &amp; Privacy</Text>
+          </View>
+          <Feather name="chevron-right" size={16} color={tokens.muted} />
+        </Pressable>
+
+        {isLoggedIn && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void logout()}
+            style={{
+              minHeight: 48,
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              borderTopWidth: 1,
+              borderTopColor: borderCol,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <Feather name="log-out" size={16} color={tokens.muted} />
+              <Text style={{ fontSize: 14, fontWeight: "600", color: tokens.text }}>Sign Out</Text>
+            </View>
+            <Feather name="chevron-right" size={16} color={tokens.muted} />
+          </Pressable>
+        )}
+
+        {isLoggedIn && !hasLegalLinksBlock && block.props?.show_delete_account !== false && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push("/delete-account" as never)}
+            style={{
+              minHeight: 48,
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              borderTopWidth: 1,
+              borderTopColor: borderCol,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <Feather name="trash-2" size={16} color={tokens.errorText} />
+              <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.errorText }}>Delete Account</Text>
+            </View>
+            <Feather name="chevron-right" size={16} color={tokens.errorText} />
+          </Pressable>
+        )}
+      </View>
+
+      {/* Embedded Legal & Privacy section ONLY when screen does not already include a separate legal_links block */}
+      {!hasLegalLinksBlock && (
+        <View
+          style={{
+            backgroundColor: tokens.card,
+            borderRadius: tokens.radius,
+            borderCurve: "continuous",
+            borderWidth: 1,
+            borderColor: borderCol,
+            overflow: "hidden",
+          }}
+        >
+          <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 }}>
+            <Text allowFontScaling style={{ fontSize: 11, fontWeight: "700", color: tokens.muted, textTransform: "uppercase", letterSpacing: 0.5 }}>
+              Legal &amp; Privacy
+            </Text>
+          </View>
+          {legalRows.map((row) => (
+            <Pressable
+              key={row.route}
+              accessibilityRole="button"
+              accessibilityLabel={"Open " + row.label}
+              onPress={() => router.push(row.route as never)}
+              style={{
+                minHeight: 46,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                borderTopWidth: 1,
+                borderTopColor: borderCol,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <Feather name={row.icon} size={15} color={accent} />
+                <Text allowFontScaling style={{ fontSize: 14, fontWeight: "600", color: tokens.text }}>{row.label}</Text>
+              </View>
+              <Feather name="chevron-right" size={16} color={tokens.muted} />
+            </Pressable>
+          ))}
+          {gdprEnabled && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Privacy and Cookie Settings"
+              onPress={openConsentPreferences}
+              style={{
+                minHeight: 46,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                borderTopWidth: 1,
+                borderTopColor: borderCol,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <Text allowFontScaling style={{ fontSize: 14, fontWeight: "600", color: tokens.accent }}>
+                Privacy &amp; Cookie Settings
+              </Text>
+              <Feather name="sliders" size={15} color={tokens.accent} />
+            </Pressable>
+          )}
+          {ccpaEnabled && (
+            <View
+              style={{
+                minHeight: 54,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                borderTopWidth: 1,
+                borderTopColor: borderCol,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text allowFontScaling style={{ fontSize: 13.5, fontWeight: "600", color: tokens.text }}>
+                  Do Not Sell or Share My Personal Information
+                </Text>
+                <Text allowFontScaling style={{ fontSize: 11.5, color: tokens.muted }}>
+                  Sends Sec-GPC: 1 in web views and limits marketing cookies.
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel="Do Not Sell or Share My Personal Information"
+                value={consent.ccpaDoNotSell}
+                onValueChange={(v) => void setCcpaDoNotSell(v)}
+                trackColor={{ false: "rgba(148,163,184,0.4)", true: accent }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+          )}
+        </View>
+      )}%s
     </View>
-);
+  );
 }
 
 function AnnouncementBarBlock({
@@ -674,15 +1031,37 @@ function AnnouncementBarBlock({
   onPress: () => void;
 }) {
   const [dismissed, setDismissed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
   if (dismissed) return null;
   const msg = typeof block.props?.message === "string" ? block.props.message: block.title || "Free shipping over $75";
-  const code = typeof block.props?.code === "string" ? block.props.code: "";
+  const code = typeof block.props?.code === "string" ? block.props.code.trim(): "";
   const dismissible = block.props?.dismissible !== false;
   const ink = pickContrastInk(accent);
   const pillBg = ink === "#FFFFFF" ? "rgba(255,255,255,0.22)" : "rgba(15,23,42,0.12)";
+
+  const handleCopyPromo = async () => {
+    if (!code) return;
+    triggerImpact();
+    const ok = await copyToClipboard(code);
+    if (ok) {
+      setCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 1800);
+    }
+  };
+
   return (
     <Pressable
-      onPress={onPress}
+      onPress={code ? () => void handleCopyPromo() : onPress}
       style={{
         backgroundColor: accent,
         borderRadius: 10,
@@ -699,17 +1078,33 @@ function AnnouncementBarBlock({
         {msg}
       </Text>
       {code !== "" && (
-        <View style={{ backgroundColor: pillBg, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 }}>
-          <Text style={{ color: ink, fontSize: 11, fontWeight: "800" }}>{code}</Text>
-        </View>
-)}
-      {dismissible && (
-        <Pressable onPress={() => setDismissed(true)} hitSlop={8}>
-          <Text style={{ color: ink, fontSize: 13, fontWeight: "700" }}>x</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={"Copy promo code " + code}
+          onPress={() => void handleCopyPromo()}
+          style={{
+            backgroundColor: copied ? "#059669" : pillBg,
+            paddingHorizontal: 9,
+            paddingVertical: 4,
+            borderRadius: 999,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+          }}
+        >
+          {copied && <Feather name="check" size={11} color="#FFFFFF" />}
+          <Text style={{ color: copied ? "#FFFFFF" : ink, fontSize: 11, fontWeight: "800" }}>
+            {copied ? "Copied" : code}
+          </Text>
         </Pressable>
-)}
+      )}
+      {dismissible && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss announcement" onPress={() => setDismissed(true)} hitSlop={8}>
+          <Feather name="x" size={14} color={ink} />
+        </Pressable>
+      )}
     </Pressable>
-);
+  );
 }
 
 function ProductCarouselBlock({ block, accent }: { block: ScreenBlock; accent: string }) {
@@ -779,37 +1174,15 @@ function ProductCarouselBlock({ block, accent }: { block: ScreenBlock; accent: s
       <Text style={{ fontSize: 15.5, fontWeight: "700", color: tokens.text }}>{block.title}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
         {items.map((p) => (
-          <Pressable
+          <UnifiedProductCard
             key={p.id}
-            onPress={() => router.push(("/product/" + p.id) as never)}
-            style={{
-              width: 152,
-              backgroundColor: tokens.card,
-              borderRadius: tokens.radius,
-              borderCurve: "continuous",
-              borderWidth: 1,
-              borderColor: borderCol,
-              overflow: "hidden",
-            }}
-          >
-            {(() => {
-              const cardSrc = resolveBlockImageSource(p.images?.[0]?.src, p.slug, "hero-desk");
-              return cardSrc ? (
-                <Image source={cardSrc} recyclingKey={"car-" + p.id} cachePolicy="memory-disk" contentFit="cover" style={{ width: 152, height: 112 }} />
-              ) : (
-                <View style={{ width: 152, height: 112, backgroundColor: borderCol }} />
-              );
-            })()}
-            <View style={{ padding: 10, gap: 3 }}>
-              <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.text }} numberOfLines={1}>
-                {p.name}
-              </Text>
-              <Text style={{ fontSize: 13.5, fontWeight: "800", color: accent, fontVariant: ["tabular-nums"] }}>
-                {formatMinorPrice(p.prices.price, p.prices.currency_minor_unit, p.prices.currency_symbol, p.prices.currency_prefix, p.prices.currency_suffix)}
-              </Text>
-            </View>
-          </Pressable>
-))}
+            item={p}
+            accent={accent}
+            imageHeight={112}
+            recyclingPrefix="car"
+            cardStyle={{ width: 156 }}
+          />
+        ))}
       </ScrollView>
     </View>
 );
@@ -822,6 +1195,7 @@ interface StoryItem {
   headline?: string;
   subtitle?: string;
   cta_label?: string;
+  cta_target?: string;
   target?: string;
   color?: string;
   photo?: string;
@@ -916,15 +1290,29 @@ function StoriesBarBlock({ block, accent }: { block: ScreenBlock; accent: string
               </View>
             </View>
 
-            <View style={{ gap: 10 }}>
-              <Text style={{ color: "#FFFFFF", fontSize: 28, fontWeight: "800" }}>{current.headline || current.label}</Text>
-              {current.subtitle ? <Text style={{ color: "rgba(255,255,255,0.9)", fontSize: 15, lineHeight: 22 }}>{current.subtitle}</Text>: null}
+            <View style={{ flex: 1, flexDirection: "row", alignItems: "center" }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Previous story"
+                onPress={() => setOpenIdx((i) => (i !== null && i > 0 ? i - 1 : 0))}
+                style={{ flex: 1, height: "100%%", justifyContent: "center" }}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Next story"
+                onPress={() => setOpenIdx((i) => (i !== null && i + 1 < stories.length ? i + 1 : null))}
+                style={{ flex: 1, height: "100%%", justifyContent: "center" }}
+              />
+              <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, gap: 10 }}>
+                <Text style={{ color: "#FFFFFF", fontSize: 28, fontWeight: "800" }}>{current.headline || current.label}</Text>
+                {current.subtitle ? <Text style={{ color: "rgba(255,255,255,0.9)", fontSize: 15, lineHeight: 22 }}>{current.subtitle}</Text> : null}
+              </View>
             </View>
 
             <View style={{ gap: 12, paddingBottom: 18 }}>
               <Pressable
                 onPress={() => {
-                  const tgt = current.target || "shop";
+                  const tgt = current.cta_target || current.target || "shop";
                   setOpenIdx(null);
                   router.push(resolveTabRoute(tgt) as never);
                 }}

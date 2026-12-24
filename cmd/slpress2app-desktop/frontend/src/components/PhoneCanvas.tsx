@@ -1,13 +1,19 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Bookmark,
+  Check,
   ChevronRight,
   Copy,
+  Heart,
   Lock,
   MessageCircle,
   Moon,
+  Share2,
+  ShoppingBag,
   Sun,
   Tag,
   Trash2,
@@ -33,6 +39,9 @@ import { computeMonogram } from '../utils/projectNaming';
 import { resolveLogoImageUrl } from '../utils/studioPhotos';
 import {
   buildAccentFill,
+  contrastRatio,
+  deepenBrandSurfaceForWhite,
+  deriveDarkHex,
   getDensityTokens,
   getSurfaceMoodPalette,
   pickContrastInk,
@@ -70,7 +79,7 @@ function createSharedPhoneIO(getRoot: () => Element | null): SharedIOHandle {
           if (cb) cb(entry.isIntersecting);
         }
       },
-      { root: getRoot(), rootMargin: '120px 0px', threshold: 0.01 }
+      { root: getRoot(), rootMargin: '40px 0px', threshold: 0.01 }
     );
     return io;
   };
@@ -108,6 +117,18 @@ function estimateBlockHeight(type: string): number {
       return 84;
     case 'category_strip':
       return 58;
+    case 'category_grid':
+      return 210;
+    case 'image_gallery':
+      return 220;
+    case 'menu_list':
+      return 240;
+    case 'newsletter_card':
+      return 120;
+    case 'order_status_card':
+      return 64;
+    case 'before_after':
+      return 216;
     case 'flash_sale_countdown':
       return 92;
     case 'stats_counter':
@@ -225,6 +246,7 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
   onDeleteCustomDevice,
   onOpenQRModal,
   onCaptureScreenshot,
+  onGoConnect,
   onMoveBlock,
   onDuplicateBlock,
   onDeleteBlock,
@@ -233,21 +255,49 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
   notify
 }) => {
   const [cart, setCart] = useState<Record<string, number>>({});
+  const [recentlyAdded, setRecentlyAdded] = useState<Record<string, boolean>>({});
+  const addedTimersRef = useRef<Record<string, number>>({});
   const [cartTouched, setCartTouched] = useState(false);
   const [cartCoupon, setCartCoupon] = useState('');
   const [cartCouponApplied, setCartCouponApplied] = useState(false);
 
+  const clearAddedTimers = () => {
+    Object.values(addedTimersRef.current).forEach((id) => window.clearTimeout(id));
+    addedTimersRef.current = {};
+  };
+
   useEffect(() => {
+    return () => {
+      clearAddedTimers();
+    };
+  }, []);
+
+  useEffect(() => {
+    clearAddedTimers();
     setCart({});
+    setRecentlyAdded({});
     setCartTouched(false);
     setCartCoupon('');
     setCartCouponApplied(false);
+    setWishlisted({});
+    setActiveCategory('All');
+    setSearchQuery('');
+    setActiveProductId(null);
+    setActivePostId(null);
+    setOosNotifyOpen(false);
+    setOosSent(false);
+    setSupportSheetOpen(false);
+    setActiveStoryIdx(null);
   }, [project.slug]);
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeProductId, setActiveProductId] = useState<string | null>(null);
   const [activePostId, setActivePostId] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number>(0);
+  const [oosNotifyOpen, setOosNotifyOpen] = useState(false);
+  const [oosEmail, setOosEmail] = useState('');
+  const [oosSent, setOosSent] = useState(false);
+  const [supportSheetOpen, setSupportSheetOpen] = useState(false);
   const [wishlisted, setWishlisted] = useState<Record<string, boolean>>({});
   const [selectedVariant, setSelectedVariant] = useState<string>('Obsidian');
   const [readerScale, setReaderScale] = useState<number>(1);
@@ -255,10 +305,22 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
   const [ttsSpeed, setTtsSpeed] = useState<number>(1.0);
   const [activeStoryIdx, setActiveStoryIdx] = useState<number | null>(null);
   const [tabbedFeedTab, setTabbedFeedTab] = useState<Record<string, string>>({});
+  const [pdpQty, setPdpQty] = useState<number>(1);
+  const [pdpScrolledTitle, setPdpScrolledTitle] = useState<boolean>(false);
+  const [postBookmarked, setPostBookmarked] = useState<Record<string, boolean>>({});
+  const prevNonDetailScreenRef = useRef<string>('home');
 
   useEffect(() => {
+    if (screen.id !== 'product_detail' && screen.id !== 'post_detail') {
+      prevNonDetailScreenRef.current = screen.id;
+    }
     setActiveStoryIdx(null);
-  }, [screen.id, project.slug]);
+    setPdpScrolledTitle(false);
+    setPdpQty(1);
+    setOosNotifyOpen(false);
+    setOosSent(false);
+    setSupportSheetOpen(false);
+  }, [screen.id, project.slug, activeProductId, activePostId]);
 
   // 2026 Viewport Auto-Fit Scaling Engine + Device Picker state
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -307,12 +369,14 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
   const isWideViewport = device.width >= 600;
   const isCompact360 = device.width <= 368;
 
-  // Escape dismisses active Story card or selected block cleanly; switching Play -> Edit resets Story card.
+  // Escape dismisses active Story card or selected block cleanly; switching Play -> Edit resets Play overlays.
   useEffect(() => {
-    if (!playMode && activeStoryIdx !== null) {
-      setActiveStoryIdx(null);
+    if (!playMode) {
+      if (activeStoryIdx !== null) setActiveStoryIdx(null);
+      if (oosNotifyOpen) setOosNotifyOpen(false);
+      if (supportSheetOpen) setSupportSheetOpen(false);
     }
-  }, [playMode, activeStoryIdx]);
+  }, [playMode, activeStoryIdx, oosNotifyOpen, supportSheetOpen]);
 
   useEffect(() => {
     if (activeStoryIdx === null && (!selectedBlockId || playMode)) return;
@@ -365,10 +429,24 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
 
   const cartCount = useMemo(() => Object.values(cart).reduce((a, b) => a + b, 0), [cart]);
 
-  const addToCart = (productId: string, name: string) => {
+  const addToCart = (productId: string, name: string, quantity = 1) => {
+    const qtyDelta = Math.max(1, Math.round(quantity));
     setCartTouched(true);
-    setCart((prev) => ({...prev, [productId]: (prev[productId] || 0) + 1 }));
-    notify(`Added "${name}" to preview cart.`);
+    setCart((prev) => ({...prev, [productId]: (prev[productId] || 0) + qtyDelta }));
+    setRecentlyAdded((prev) => ({ ...prev, [productId]: true }));
+    if (addedTimersRef.current[productId]) {
+      window.clearTimeout(addedTimersRef.current[productId]);
+    }
+    addedTimersRef.current[productId] = window.setTimeout(() => {
+      delete addedTimersRef.current[productId];
+      setRecentlyAdded((prev) => {
+        if (!prev[productId]) return prev;
+        const next = { ...prev };
+        delete next[productId];
+        return next;
+      });
+    }, 1500);
+    notify(qtyDelta > 1 ? `Added ${qtyDelta} × "${name}" to preview cart.` : `Added "${name}" to preview cart.`);
   };
 
   const triggerAction = (block: Block) => {
@@ -429,6 +507,7 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
     headingTracking,
     cart,
     setCart,
+    recentlyAdded,
     cartTouched,
     setCartTouched,
     cartCoupon,
@@ -502,10 +581,15 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
       const s = (v || '').trim();
       return Boolean(s && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && !/[<>'"`]/.test(s));
     };
+    const chatUrlOk = (v?: string) => {
+      const s = (v || '').trim();
+      return Boolean(s && /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(s) && !/[<>'"`]/.test(s));
+    };
     return (
       phoneOk(project.publish.support_whatsapp) ||
       phoneOk(project.publish.support_phone) ||
-      emailOk(project.publish.support_email)
+      emailOk(project.publish.support_email) ||
+      chatUrlOk(project.publish.support_chat_url)
     );
   })();
 
@@ -526,7 +610,79 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
 
       {/* Auto-Fit / 100%-Zoom Inner Scroll Stage (keeps .canvas-topbar and .canvas-dock fixed) */}
       <div className="canvas-zoom-scroll">
-      {playMode && (
+      {activeSystemScreen &&
+        activeSystemScreen !== 'splash' &&
+        activeSystemScreen !== 'welcome' &&
+        onChangeSystemSubState && (() => {
+          const pills: Array<{ id: string; label: string; active: boolean; onClick: () => void }> =
+            activeSystemScreen === 'auth'
+              ? [
+                  { id: 'login', label: 'Sign In', active: (systemSubState?.authTab || 'login') === 'login', onClick: () => onChangeSystemSubState({ authTab: 'login' }) },
+                  { id: 'register', label: 'Sign Up', active: systemSubState?.authTab === 'register', onClick: () => onChangeSystemSubState({ authTab: 'register' }) },
+                  { id: 'forgot', label: 'Reset', active: systemSubState?.authTab === 'forgot', onClick: () => onChangeSystemSubState({ authTab: 'forgot' }) }
+                ]
+              : activeSystemScreen === 'empty'
+                ? [
+                    { id: 'cart', label: 'Cart', active: (systemSubState?.emptyTab || 'cart') === 'cart', onClick: () => onChangeSystemSubState({ emptyTab: 'cart' }) },
+                    { id: 'search', label: 'Search', active: systemSubState?.emptyTab === 'search', onClick: () => onChangeSystemSubState({ emptyTab: 'search' }) },
+                    { id: 'orders', label: 'Orders', active: systemSubState?.emptyTab === 'orders', onClick: () => onChangeSystemSubState({ emptyTab: 'orders' }) },
+                    { id: 'wishlist', label: 'Saved', active: systemSubState?.emptyTab === 'wishlist', onClick: () => onChangeSystemSubState({ emptyTab: 'wishlist' }) }
+                  ]
+                : activeSystemScreen === 'offline'
+                  ? [
+                      { id: 'offline', label: 'Offline', active: (systemSubState?.offlineTab || 'offline') === 'offline', onClick: () => onChangeSystemSubState({ offlineTab: 'offline' }) },
+                      { id: 'not_found', label: '404', active: systemSubState?.offlineTab === 'not_found', onClick: () => onChangeSystemSubState({ offlineTab: 'not_found' }) }
+                    ]
+                  : [
+                      { id: 'hub', label: 'Legal Hub', active: (systemSubState?.legalTab || 'hub') === 'hub', onClick: () => onChangeSystemSubState({ legalTab: 'hub' }) },
+                      {
+                        id: 'privacy',
+                        label: 'Privacy',
+                        active: Boolean(
+                          systemSubState?.legalTab &&
+                            systemSubState.legalTab !== 'hub' &&
+                            systemSubState.legalTab !== 'gdpr' &&
+                            systemSubState.legalTab !== 'age'
+                        ),
+                        onClick: () => onChangeSystemSubState({ legalTab: 'privacy' })
+                      },
+                      { id: 'gdpr', label: 'Cookies', active: systemSubState?.legalTab === 'gdpr', onClick: () => onChangeSystemSubState({ legalTab: 'gdpr' }) },
+                      { id: 'age', label: '18+ Gate', active: systemSubState?.legalTab === 'age', onClick: () => onChangeSystemSubState({ legalTab: 'age' }) }
+                    ];
+          return (
+            <div
+              className="glass-panel"
+              role="tablist"
+              aria-label="Built-in screen preview mode"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                marginBottom: 8,
+                zIndex: 11,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+                padding: 3,
+                borderRadius: 999,
+                flexShrink: 0
+              }}
+            >
+              {pills.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={p.active}
+                  className={`dock-btn ${p.active ? 'active' : ''}`}
+                  style={{ height: 24, padding: '0 10px', borderRadius: 999, fontSize: 11 }}
+                  onClick={p.onClick}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          );
+        })()}
+      {playMode && !activeSystemScreen && (
         <div
           style={{
             marginBottom: 8,
@@ -666,6 +822,306 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
                   </span>
                 </div>
 
+                {(() => {
+                  const pdpBlock = !activeSystemScreen
+                    ? screen.blocks.find((b) => b.visible && b.type === 'product_detail')
+                    : undefined;
+                  const postBlock = !activeSystemScreen
+                    ? screen.blocks.find((b) => b.visible && b.type === 'post_detail')
+                    : undefined;
+                  const isProductDetailScreen =
+                    Boolean(pdpBlock) || (!activeSystemScreen && screen.id === 'product_detail');
+                  const isPostDetailScreen =
+                    !isProductDetailScreen && (Boolean(postBlock) || (!activeSystemScreen && screen.id === 'post_detail'));
+                  const pdpProps = (pdpBlock?.props || {}) as Record<string, unknown>;
+                  const pdpProduct =
+                    previewData.products.find((p) => p.id === activeProductId) || previewData.products[0];
+                  const activePost =
+                    previewData.posts.find((p) => p.id === activePostId) || previewData.posts[0];
+                  const pdpAccentFill = pdpBlock
+                    ? buildAccentFill(project.theme, effectivePhoneDark, pdpBlock.accent)
+                    : accentFill;
+                  const pdpFav = pdpProduct ? Boolean(wishlisted[pdpProduct.id]) : false;
+                  const postSaved = activePost ? Boolean(postBookmarked[activePost.id]) : false;
+                  const pdpShowStepper = pdpProps.show_qty_stepper !== false;
+                  const pdpShowBuyNow = pdpProps.show_buy_now !== false;
+                  const pdpInCartQty = pdpProduct ? cart[pdpProduct.id] || 0 : 0;
+                  const pdpJustAdded = pdpProduct ? Boolean(recentlyAdded[pdpProduct.id]) : false;
+                  const resolveDetailBackTarget = (fallbackId: string) => {
+                    const prev = prevNonDetailScreenRef.current;
+                    if (prev && prev !== 'product_detail' && prev !== 'post_detail' && project.screens.some((s) => s.id === prev)) {
+                      return prev;
+                    }
+                    if (project.screens.some((s) => s.id === fallbackId)) return fallbackId;
+                    return project.screens[0]?.id || 'home';
+                  };
+
+                  return (
+                    <>
+                      {/* Sticky Top PDP Navigation Bar (matches native Stack header 1:1) */}
+                      {isProductDetailScreen && pdpProduct && (
+                        <div
+                          style={{
+                            height: 40,
+                            flexShrink: 0,
+                            padding: '0 10px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 6,
+                            background: surfacePalette.screenBg,
+                            borderBottom: pdpScrolledTitle ? `1px solid ${borderCol}` : '1px solid transparent',
+                            zIndex: 8
+                          }}
+                        >
+                          <button
+                            type="button"
+                            aria-label="Go back"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!playMode) return;
+                              onSelectScreen(resolveDetailBackTarget('shop'));
+                            }}
+                            style={{
+                              width: 28,
+                              height: 28,
+                              borderRadius: 999,
+                              border: 'none',
+                              background: subtleBg,
+                              color: surfacePalette.text,
+                              display: 'grid',
+                              placeItems: 'center',
+                              cursor: playMode ? 'pointer' : 'default',
+                              flexShrink: 0
+                            }}
+                          >
+                            <ArrowLeft size={14} />
+                          </button>
+
+                          <div
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              textAlign: 'center',
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              color: surfacePalette.text,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              opacity: pdpScrolledTitle ? 1 : 0,
+                              transition: 'opacity 0.16s ease'
+                            }}
+                          >
+                            {pdpProduct.name}
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              aria-label={pdpFav ? 'Remove from wishlist' : 'Save to wishlist'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!playMode) return;
+                                setWishlisted((prev) => ({ ...prev, [pdpProduct.id]: !prev[pdpProduct.id] }));
+                                notify(pdpFav ? `Removed ${pdpProduct.name} from wishlist.` : `Saved ${pdpProduct.name} to wishlist.`);
+                              }}
+                              style={{
+                                width: 28,
+                                height: 28,
+                                borderRadius: 999,
+                                border: 'none',
+                                background: subtleBg,
+                                color: pdpFav ? '#f43f5e' : surfacePalette.text,
+                                display: 'grid',
+                                placeItems: 'center',
+                                cursor: playMode ? 'pointer' : 'default'
+                              }}
+                            >
+                              <Heart size={13.5} fill={pdpFav ? '#f43f5e' : 'none'} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Share product"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!playMode) return;
+                                notify(`Share sheet ready for "${pdpProduct.name}".`);
+                              }}
+                              style={{
+                                width: 28,
+                                height: 28,
+                                borderRadius: 999,
+                                border: 'none',
+                                background: subtleBg,
+                                color: surfacePalette.text,
+                                display: 'grid',
+                                placeItems: 'center',
+                                cursor: playMode ? 'pointer' : 'default'
+                              }}
+                            >
+                              <Share2 size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Open cart"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!playMode) return;
+                                if (project.screens.some((s) => s.id === 'cart')) {
+                                  onSelectScreen('cart');
+                                }
+                              }}
+                              style={{
+                                position: 'relative',
+                                width: 28,
+                                height: 28,
+                                borderRadius: 999,
+                                border: 'none',
+                                background: subtleBg,
+                                color: surfacePalette.text,
+                                display: 'grid',
+                                placeItems: 'center',
+                                cursor: playMode ? 'pointer' : 'default'
+                              }}
+                            >
+                              <ShoppingBag size={13} />
+                              {cartCount > 0 && (
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    top: -2,
+                                    right: -3,
+                                    minWidth: 14,
+                                    height: 14,
+                                    padding: '0 3px',
+                                    borderRadius: 999,
+                                    background: pdpAccentFill.solidHex,
+                                    color: pdpAccentFill.ink,
+                                    fontSize: 8.5,
+                                    fontWeight: 800,
+                                    display: 'grid',
+                                    placeItems: 'center'
+                                  }}
+                                >
+                                  {cartCount > 99 ? '99+' : cartCount}
+                                </span>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Sticky Top Post Detail Navigation Bar (matches native Stack header + hides Tab Bar) */}
+                      {isPostDetailScreen && (
+                        <div
+                          style={{
+                            height: 40,
+                            flexShrink: 0,
+                            padding: '0 10px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 6,
+                            background: surfacePalette.screenBg,
+                            borderBottom: pdpScrolledTitle ? `1px solid ${borderCol}` : `1px solid ${borderCol}`,
+                            zIndex: 8
+                          }}
+                        >
+                          <button
+                            type="button"
+                            aria-label="Go back"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!playMode) return;
+                              onSelectScreen(resolveDetailBackTarget('home'));
+                            }}
+                            style={{
+                              height: 28,
+                              padding: '0 9px 0 6px',
+                              borderRadius: 999,
+                              border: 'none',
+                              background: subtleBg,
+                              color: surfacePalette.text,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontSize: 11,
+                              fontWeight: 600,
+                              cursor: playMode ? 'pointer' : 'default',
+                              flexShrink: 0
+                            }}
+                          >
+                            <ArrowLeft size={13.5} />
+                            <span>Back</span>
+                          </button>
+
+                          <div
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              textAlign: 'center',
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              color: surfacePalette.text,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {pdpScrolledTitle && activePost ? activePost.title : activePost?.category || 'Article'}
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              aria-label={postSaved ? 'Remove bookmark' : 'Bookmark article'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!playMode || !activePost) return;
+                                setPostBookmarked((prev) => ({ ...prev, [activePost.id]: !prev[activePost.id] }));
+                                notify(postSaved ? 'Removed article bookmark.' : 'Bookmarked article for reading.');
+                              }}
+                              style={{
+                                width: 28,
+                                height: 28,
+                                borderRadius: 999,
+                                border: 'none',
+                                background: postSaved ? 'rgba(5, 150, 105, 0.16)' : subtleBg,
+                                color: postSaved ? '#059669' : surfacePalette.text,
+                                display: 'grid',
+                                placeItems: 'center',
+                                cursor: playMode ? 'pointer' : 'default'
+                              }}
+                            >
+                              <Bookmark size={13} fill={postSaved ? '#059669' : 'none'} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Share article"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!playMode || !activePost) return;
+                                notify(`Share sheet ready for "${activePost.title}".`);
+                              }}
+                              style={{
+                                width: 28,
+                                height: 28,
+                                borderRadius: 999,
+                                border: 'none',
+                                background: subtleBg,
+                                color: surfacePalette.text,
+                                display: 'grid',
+                                placeItems: 'center',
+                                cursor: playMode ? 'pointer' : 'default'
+                              }}
+                            >
+                              <Share2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
                 {activeSystemScreen ? (
                   <Suspense fallback={<div style={{ flex: 1, display: 'grid', placeItems: 'center', fontSize: 12, color: mutedText }}>Loading screen preview…</div>}>
                     <PhoneSystemScreenPreview
@@ -687,18 +1143,40 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
                       mutedText={mutedText}
                       headingFont={headingFont}
                       onExitToApp={onCloseSystemScreen}
+                      onNotify={notify}
                     />
                   </Suspense>
                 ) : (
                 <div
                   ref={phoneScrollRef}
                   className="phone-scroll"
+                  onScroll={(e) => {
+                    if (!isProductDetailScreen && !isPostDetailScreen) return;
+                    const past = e.currentTarget.scrollTop > 120;
+                    if (past !== pdpScrolledTitle) setPdpScrolledTitle(past);
+                  }}
                   style={{
-                    padding: isWideViewport
-                      ? `12px 22px ${hasValidSupportFab ? 68 : 20}px`
-                      : isCompact360
-                        ? `8px 11px ${hasValidSupportFab ? 64 : 16}px`
-                        : `10px 14px ${hasValidSupportFab ? 64 : 16}px`,
+                    padding: (() => {
+                      const extraCenterFab =
+                        !isProductDetailScreen &&
+                        !isPostDetailScreen &&
+                        project.theme.navigation_mode !== 'drawer_only' &&
+                        project.theme.tab_bar_style === 'center_action'
+                          ? 36
+                          : 0;
+                      const baseBot = isWideViewport
+                        ? hasValidSupportFab && !isProductDetailScreen
+                          ? 68
+                          : 20
+                        : hasValidSupportFab && !isProductDetailScreen
+                          ? 64
+                          : 16;
+                      return isWideViewport
+                        ? `12px 22px ${baseBot + extraCenterFab}px`
+                        : isCompact360
+                          ? `8px 11px ${baseBot + extraCenterFab}px`
+                          : `10px 14px ${baseBot + extraCenterFab}px`;
+                    })(),
                     gap: isWideViewport ? densityTokens.sectionGap + 3 : densityTokens.sectionGap
                   }}
                 >
@@ -846,7 +1324,7 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
                           >
                             <LazyPhoneBlock
                               sharedIORef={sharedIORef}
-                              eager={idx < 5}
+                              eager={idx < 3}
                               forceMount={isSelected}
                               estimatedHeight={estimateBlockHeight(block.type)}
                               borderCol={borderCol}
@@ -879,14 +1357,18 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
                 </div>
                 )}
 
-                {/* Optional Floating Support / WhatsApp FAB Preview */}
-                {!activeSystemScreen && hasValidSupportFab && (
+                {/* Optional Floating Support / WhatsApp FAB Preview (hidden on PDP where sticky buy bar sits) */}
+                {!activeSystemScreen && !isProductDetailScreen && hasValidSupportFab && (
                   <button
                     type="button"
                     aria-label="Contact support"
                     onClick={(e) => {
                       e.stopPropagation();
-                      notify('Support button opens WhatsApp, Call, or Email in your mobile app.');
+                      if (playMode) {
+                        setSupportSheetOpen(true);
+                      } else {
+                        notify('Support button opens Live Chat, WhatsApp, Call, or Email in your mobile app.');
+                      }
                     }}
                     style={{
                       position: 'absolute',
@@ -909,19 +1391,444 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
                   </button>
                 )}
 
-                {activeSystemScreen !== 'splash' &&
-                  activeSystemScreen !== 'welcome' &&
+                {playMode && supportSheetOpen && (
+                  <div
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSupportSheetOpen(false);
+                    }}
+                    style={{
+                      position: 'fixed',
+                      inset: 8,
+                      borderRadius: device.cornerRadius,
+                      overflow: 'hidden',
+                      zIndex: 88,
+                      background: 'rgba(2, 6, 23, 0.58)',
+                      display: 'flex',
+                      alignItems: 'flex-end',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        width: '100%',
+                        background: effectivePhoneDark ? '#111622' : '#ffffff',
+                        color: effectivePhoneDark ? '#f8fafc' : '#0f172a',
+                        borderTopLeftRadius: 18,
+                        borderTopRightRadius: 18,
+                        borderBottomLeftRadius: device.cornerRadius,
+                        borderBottomRightRadius: device.cornerRadius,
+                        padding: '14px 14px 18px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        boxShadow: '0 -10px 28px rgba(0,0,0,0.35)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: 13 }}>Contact Support</strong>
+                        <button
+                          type="button"
+                          aria-label="Close support sheet"
+                          onClick={() => setSupportSheetOpen(false)}
+                          style={{ border: 'none', background: 'transparent', color: mutedText, cursor: 'pointer', padding: 2 }}
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                      {project.publish.support_chat_url && /^https?:\/\//i.test(project.publish.support_chat_url.trim()) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSupportSheetOpen(false);
+                            notify(`Opening Live Chat (${project.publish.support_chat_url}) in-app.`);
+                          }}
+                          style={{
+                            height: 36,
+                            borderRadius: 10,
+                            border: 'none',
+                            background: accentFill.background,
+                            color: accentFill.ink,
+                            fontWeight: 700,
+                            fontSize: 11.5,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Live Chat
+                        </button>
+                      )}
+                      {project.publish.support_whatsapp && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSupportSheetOpen(false);
+                            notify(`Opening WhatsApp (${project.publish.support_whatsapp}).`);
+                          }}
+                          style={{
+                            height: 36,
+                            borderRadius: 10,
+                            border: 'none',
+                            background: '#16a34a',
+                            color: '#ffffff',
+                            fontWeight: 700,
+                            fontSize: 11.5,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Chat on WhatsApp
+                        </button>
+                      )}
+                      {project.publish.support_phone && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSupportSheetOpen(false);
+                            notify(`Calling ${project.publish.support_phone}.`);
+                          }}
+                          style={{
+                            height: 36,
+                            borderRadius: 10,
+                            border: `1px solid ${borderCol}`,
+                            background: subtleBg,
+                            color: 'inherit',
+                            fontWeight: 700,
+                            fontSize: 11.5,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Call {project.publish.support_phone}
+                        </button>
+                      )}
+                      {project.publish.support_email && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSupportSheetOpen(false);
+                            notify(`Composing email to ${project.publish.support_email}.`);
+                          }}
+                          style={{
+                            height: 36,
+                            borderRadius: 10,
+                            border: `1px solid ${borderCol}`,
+                            background: subtleBg,
+                            color: 'inherit',
+                            fontWeight: 700,
+                            fontSize: 11.5,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Email {project.publish.support_email}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Sticky Bottom Purchase Bar on Product Detail (replaces Bottom Tab Bar 1:1) */}
+                {isProductDetailScreen && pdpProduct && (
+                  <div
+                    style={{
+                      flexShrink: 0,
+                      padding: '8px 10px 6px',
+                      background: surfacePalette.screenBg,
+                      borderTop: `1px solid ${borderCol}`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      zIndex: 8
+                    }}
+                  >
+                    {pdpShowStepper && pdpProduct.in_stock && (
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          height: 36,
+                          borderRadius: 10,
+                          border: `1px solid ${borderCol}`,
+                          background: cardBg,
+                          padding: '0 2px',
+                          flexShrink: 0
+                        }}
+                      >
+                        <button
+                          type="button"
+                          aria-label="Decrease quantity"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPdpQty((q) => Math.max(1, q - 1));
+                          }}
+                          style={{
+                            width: 24,
+                            height: 30,
+                            border: 'none',
+                            background: 'transparent',
+                            color: surfacePalette.text,
+                            fontWeight: 700,
+                            fontSize: 13,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          −
+                        </button>
+                        <span
+                          style={{
+                            minWidth: 16,
+                            textAlign: 'center',
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            fontVariantNumeric: 'tabular-nums'
+                          }}
+                        >
+                          {pdpQty}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Increase quantity"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPdpQty((q) => Math.min(20, q + 1));
+                          }}
+                          style={{
+                            width: 24,
+                            height: 30,
+                            border: 'none',
+                            background: 'transparent',
+                            color: surfacePalette.text,
+                            fontWeight: 700,
+                            fontSize: 13,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          +
+                        </button>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!playMode) {
+                          if (pdpBlock) onSelectBlock(pdpBlock.id);
+                          return;
+                        }
+                        if (!pdpProduct.in_stock) {
+                          setOosSent(false);
+                          setOosNotifyOpen(true);
+                          return;
+                        }
+                        addToCart(pdpProduct.id, pdpProduct.name, pdpQty);
+                      }}
+                      style={{
+                        flex: 1,
+                        height: 36,
+                        border: 'none',
+                        borderRadius: 10,
+                        background: !pdpProduct.in_stock ? pdpAccentFill.background : pdpJustAdded ? '#059669' : pdpAccentFill.background,
+                        color: pdpJustAdded ? '#ffffff' : pdpAccentFill.ink,
+                        fontWeight: 700,
+                        fontSize: pdpShowBuyNow && pdpProduct.in_stock ? 11 : 11.5,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 4.5,
+                        padding: '0 8px',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        transition: 'background-color 0.18s ease'
+                      }}
+                    >
+                      {pdpJustAdded ? (
+                        <>
+                          <Check size={13} strokeWidth={3} />
+                          <span>{pdpInCartQty > 0 ? `Added (${pdpInCartQty})` : 'Added'}</span>
+                        </>
+                      ) : !pdpProduct.in_stock ? (
+                        <span>Notify Me When Back in Stock</span>
+                      ) : (
+                        <span>Add to Cart</span>
+                      )}
+                    </button>
+
+                    {playMode && oosNotifyOpen && pdpProduct && (
+                      <div
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOosNotifyOpen(false);
+                        }}
+                        style={{
+                          position: 'fixed',
+                          inset: 8,
+                          borderRadius: device.cornerRadius,
+                          overflow: 'hidden',
+                          zIndex: 90,
+                          background: 'rgba(2, 6, 23, 0.62)',
+                          display: 'flex',
+                          alignItems: 'flex-end',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={{
+                            width: '100%',
+                            background: effectivePhoneDark ? '#111622' : '#ffffff',
+                            color: effectivePhoneDark ? '#f8fafc' : '#0f172a',
+                            borderTopLeftRadius: 18,
+                            borderTopRightRadius: 18,
+                            borderBottomLeftRadius: device.cornerRadius,
+                            borderBottomRightRadius: device.cornerRadius,
+                            padding: '14px 14px 18px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 10,
+                            boxShadow: '0 -10px 28px rgba(0,0,0,0.35)'
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <strong style={{ fontSize: 13 }}>Back-in-Stock Alert</strong>
+                            <button
+                              type="button"
+                              aria-label="Close back in stock modal"
+                              onClick={() => setOosNotifyOpen(false)}
+                              style={{ border: 'none', background: 'transparent', color: mutedText, cursor: 'pointer', padding: 2 }}
+                            >
+                              <X size={15} />
+                            </button>
+                          </div>
+                          {oosSent ? (
+                            <div
+                              style={{
+                                background: 'rgba(5,150,105,0.12)',
+                                border: '1px solid rgba(5,150,105,0.35)',
+                                borderRadius: 12,
+                                padding: 14,
+                                textAlign: 'center',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                gap: 6
+                              }}
+                            >
+                              <span style={{ color: '#059669', fontSize: 12.5, fontWeight: 700 }}>✓ We&apos;ll Notify You</span>
+                              <span style={{ fontSize: 10.5, color: mutedText }}>
+                                You&apos;ll get an email as soon as {pdpProduct.name} is restocked.
+                              </span>
+                            </div>
+                          ) : (
+                            <>
+                              <div style={{ fontSize: 10.8, color: mutedText, lineHeight: 1.45 }}>
+                                Enter your email to receive a one-time alert when <strong>{pdpProduct.name}</strong> is back in stock.
+                              </div>
+                              <input
+                                type="email"
+                                placeholder="you@example.com"
+                                value={oosEmail}
+                                onChange={(e) => setOosEmail(e.target.value)}
+                                style={{
+                                  width: '100%',
+                                  boxSizing: 'border-box',
+                                  height: 34,
+                                  padding: '0 10px',
+                                  borderRadius: 9,
+                                  border: `1px solid ${borderCol}`,
+                                  background: subtleBg,
+                                  color: 'inherit',
+                                  fontSize: 11
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(oosEmail.trim())) {
+                                    notify('Enter a valid email address.');
+                                    return;
+                                  }
+                                  setOosSent(true);
+                                  notify(`Saved restock alert for ${pdpProduct.name}.`);
+                                }}
+                                style={{
+                                  height: 36,
+                                  borderRadius: 10,
+                                  border: 'none',
+                                  background: pdpAccentFill.background,
+                                  color: pdpAccentFill.ink,
+                                  fontWeight: 700,
+                                  fontSize: 11.5,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Notify Me
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {pdpShowBuyNow && pdpProduct.in_stock && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!playMode) {
+                            if (pdpBlock) onSelectBlock(pdpBlock.id);
+                            return;
+                          }
+                          addToCart(pdpProduct.id, pdpProduct.name, pdpQty);
+                          if (project.screens.some((s) => s.id === 'cart')) {
+                            onSelectScreen('cart');
+                          }
+                          notify(`Proceeding to checkout with "${pdpProduct.name}".`);
+                        }}
+                        style={{
+                          height: 36,
+                          padding: '0 10px',
+                          borderRadius: 10,
+                          border: `1.5px solid ${pdpAccentFill.solidHex}`,
+                          background: cardBg,
+                          color: pdpAccentFill.solidHex,
+                          fontWeight: 700,
+                          fontSize: 11,
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0
+                        }}
+                      >
+                        Buy Now
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {!isProductDetailScreen &&
+                  !isPostDetailScreen &&
+                  !(
+                    activeSystemScreen &&
+                    (activeSystemScreen !== 'legal' ||
+                      systemSubState?.legalTab === 'gdpr' ||
+                      systemSubState?.legalTab === 'age')
+                  ) &&
                   project.theme.navigation_mode !== 'drawer_only' &&
                   (() => {
                     const tabStyle = project.theme.tab_bar_style || 'standard';
                     const tabSurface = project.theme.tab_bar_surface || 'auto';
                     const tabLabels = project.theme.tab_bar_labels || 'always';
-                    const brandInk = pickContrastInk(primary);
+                    const darkSafeActive =
+                      effectivePhoneDark && contrastRatio(primary, '#151A25') < 4.5
+                        ? deriveDarkHex(project.theme.primary_hex || primary)
+                        : primary;
+                    const brandSurfaceBg = effectivePhoneDark
+                      ? deepenBrandSurfaceForWhite(project.theme.primary_hex || primary)
+                      : primary;
+                    const brandInk = pickContrastInk(brandSurfaceBg);
                     const tabBarBg =
                       tabSurface === 'dark'
                         ? '#0F172A'
                         : tabSurface === 'brand'
-                          ? primary
+                          ? brandSurfaceBg
                           : surfacePalette.tabBg;
                     const tabBarBorder =
                       tabSurface === 'dark'
@@ -934,7 +1841,7 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
                         ? '#FFFFFF'
                         : tabSurface === 'brand'
                           ? brandInk
-                          : primary;
+                          : darkSafeActive;
                     const tabInactive =
                       tabSurface === 'dark'
                         ? '#94A3B8'
@@ -1087,21 +1994,32 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
 
                 {/* Native Gesture Home Indicator */}
                 {(() => {
+                  const sysHidesTabBar = Boolean(
+                    activeSystemScreen &&
+                      (activeSystemScreen !== 'legal' ||
+                        systemSubState?.legalTab === 'gdpr' ||
+                        systemSubState?.legalTab === 'age')
+                  );
                   const dockedSurface =
-                    activeSystemScreen !== 'splash' &&
-                    activeSystemScreen !== 'welcome' &&
+                    !isProductDetailScreen &&
+                    !isPostDetailScreen &&
+                    !sysHidesTabBar &&
                     project.theme.navigation_mode !== 'drawer_only' &&
                     project.theme.tab_bar_style !== 'floating_pill'
                       ? project.theme.tab_bar_surface || 'auto'
                       : 'auto';
                   const indicatorBg =
-                    activeSystemScreen === 'splash' || project.theme.tab_bar_style === 'floating_pill'
-                      ? 'transparent'
-                      : dockedSurface === 'dark'
-                        ? '#0F172A'
-                        : dockedSurface === 'brand'
-                          ? primary
-                          : surfacePalette.tabBg;
+                    isProductDetailScreen || isPostDetailScreen || sysHidesTabBar
+                      ? activeSystemScreen === 'splash'
+                        ? 'transparent'
+                        : surfacePalette.screenBg
+                      : project.theme.tab_bar_style === 'floating_pill'
+                        ? 'transparent'
+                        : dockedSurface === 'dark'
+                          ? '#0F172A'
+                          : dockedSurface === 'brand'
+                            ? primary
+                            : surfacePalette.tabBg;
                   const lightIndicatorPill =
                     dockedSurface === 'dark' ||
                     (dockedSurface === 'brand' && pickContrastInk(primary) === '#FFFFFF');
@@ -1128,6 +2046,9 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
                         }
                       />
                     </div>
+                  );
+                })()}
+                    </>
                   );
                 })()}
                 </div>
@@ -1594,6 +2515,8 @@ export const PhoneCanvas: React.FC<PhoneCanvasProps> = React.memo(({
         onAddCustomDevice={onAddCustomDevice}
         onDeleteCustomDevice={onDeleteCustomDevice}
         onCaptureScreenshot={onCaptureScreenshot}
+        hasConnectedSite={project.source.mode !== 'sample' && Boolean((project.source.wp_url || '').trim())}
+        onGoConnect={onGoConnect}
         notify={notify}
       />
     </div>

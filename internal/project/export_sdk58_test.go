@@ -369,8 +369,8 @@ func TestExportMilestone45RuntimeAndSelectiveModules(t *testing.T) {
 // and selective Biometric Lock Gate + Camera Barcode Scanner Modal wiring.
 func TestFixPass3TwentyNineBlocksAndP0MobileWidgets(t *testing.T) {
 	catalog := BuiltInBlockCatalog()
-	if len(catalog) != 39 {
-		t.Fatalf("expected 39 built-in blocks, got %d", len(catalog))
+	if len(catalog) != 45 {
+		t.Fatalf("expected 45 built-in blocks, got %d", len(catalog))
 	}
 	wantCats := map[string]int{"Commerce": 0, "Conversion & Media": 0, "Content & Forms": 0, "Layout": 0}
 	for _, item := range catalog {
@@ -489,8 +489,8 @@ func TestFixPass3TwentyNineBlocksAndP0MobileWidgets(t *testing.T) {
 // in export_runtime.go, with zero generic internal-type-name fallback and zero hardcoded /product/1 or /post/1 taps.
 func TestAll29CatalogBlocksHaveNativeExportRenderers(t *testing.T) {
 	catalog := BuiltInBlockCatalog()
-	if len(catalog) != 39 {
-		t.Fatalf("expected 39 catalog blocks, got %d", len(catalog))
+	if len(catalog) != 45 {
+		t.Fatalf("expected 45 catalog blocks, got %d", len(catalog))
 	}
 	rendered := buildBlockRendererTSX(FeatureFlags{
 		HasCommerce:     true,

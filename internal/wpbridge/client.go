@@ -14,19 +14,51 @@ import (
 	"time"
 )
 
+// ProductSpec represents a single key-value specification row on a product detail page.
+type ProductSpec struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// ProductReviewItem represents a normalized customer review for preview rendering.
+type ProductReviewItem struct {
+	Reviewer string `json:"reviewer"`
+	Rating   int    `json:"rating"`
+	Date     string `json:"date"`
+	Verified bool   `json:"verified"`
+	Text     string `json:"text"`
+}
+
+// ProductAttributeItem represents a selectable product attribute (such as Color, Size, or Finish).
+type ProductAttributeItem struct {
+	Name    string   `json:"name"`
+	Slug    string   `json:"slug,omitempty"`
+	Options []string `json:"options"`
+}
+
 // ProductItem is a normalized WooCommerce Store API product for the Zero-Node desktop phone preview.
 type ProductItem struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Price        string   `json:"price"`
-	RegularPrice string   `json:"regular_price,omitempty"`
-	Category     string   `json:"category"`
-	Image        string   `json:"image,omitempty"`
-	Badge        string   `json:"badge,omitempty"`
-	Rating       float64  `json:"rating"`
-	InStock      bool     `json:"in_stock"`
-	ShortDesc    string   `json:"short_desc"`
-	Tags         []string `json:"tags,omitempty"`
+	ID               string                 `json:"id"`
+	Name             string                 `json:"name"`
+	Price            string                 `json:"price"`
+	RegularPrice     string                 `json:"regular_price,omitempty"`
+	Category         string                 `json:"category"`
+	Image            string                 `json:"image,omitempty"`
+	Gallery          []string               `json:"gallery,omitempty"`
+	Badge            string                 `json:"badge,omitempty"`
+	Rating           float64                `json:"rating"`
+	RatingCount      int                    `json:"rating_count,omitempty"`
+	InStock          bool                   `json:"in_stock"`
+	StockStatus      string                 `json:"stock_status,omitempty"`
+	StockQuantity    int                    `json:"stock_quantity,omitempty"`
+	SKU              string                 `json:"sku,omitempty"`
+	ShortDesc        string                 `json:"short_desc"`
+	ShortDescription string                 `json:"short_description,omitempty"`
+	Description      string                 `json:"description,omitempty"`
+	Specs            []ProductSpec          `json:"specs,omitempty"`
+	Reviews          []ProductReviewItem    `json:"reviews,omitempty"`
+	Attributes       []ProductAttributeItem `json:"attributes,omitempty"`
+	Tags             []string               `json:"tags,omitempty"`
 }
 
 // CategoryItem is a normalized category pill/card for commerce or editorial apps.
@@ -64,14 +96,18 @@ type PreviewData struct {
 }
 
 type wcStoreProduct struct {
-	ID               int    `json:"id"`
-	Name             string `json:"name"`
-	ShortDescription string `json:"short_description"`
-	Description      string `json:"description"`
-	OnSale           bool   `json:"on_sale"`
-	IsInStock        bool   `json:"is_in_stock"`
-	AverageRating    string `json:"average_rating"`
-	Prices           struct {
+	ID                int    `json:"id"`
+	Name              string `json:"name"`
+	SKU               string `json:"sku"`
+	ShortDescription  string `json:"short_description"`
+	Description       string `json:"description"`
+	OnSale            bool   `json:"on_sale"`
+	IsInStock         bool   `json:"is_in_stock"`
+	IsOnBackorder     bool   `json:"is_on_backorder"`
+	LowStockRemaining *int   `json:"low_stock_remaining"`
+	AverageRating     string `json:"average_rating"`
+	ReviewCount       int    `json:"review_count"`
+	Prices            struct {
 		Price             string `json:"price"`
 		RegularPrice      string `json:"regular_price"`
 		CurrencySymbol    string `json:"currency_symbol"`
@@ -87,6 +123,17 @@ type wcStoreProduct struct {
 		ID   int    `json:"id"`
 		Name string `json:"name"`
 	} `json:"categories"`
+	Tags []struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
+	} `json:"tags"`
+	Attributes []struct {
+		Name  string `json:"name"`
+		Terms []struct {
+			Name string `json:"name"`
+			Slug string `json:"slug"`
+		} `json:"terms"`
+	} `json:"attributes"`
 }
 
 type wcStoreCategory struct {
@@ -228,10 +275,23 @@ func FetchPreviewData(ctx context.Context, rawURL string, starterKit ...string) 
 					cat = html.UnescapeString(p.Categories[0].Name)
 				}
 				img := ""
-				if len(p.Images) > 0 {
-					img = p.Images[0].Thumbnail
-					if img == "" {
-						img = p.Images[0].Src
+				var gallery []string
+				for idx, gi := range p.Images {
+					if idx >= 5 {
+						break
+					}
+					src := gi.Src
+					if src == "" {
+						src = gi.Thumbnail
+					}
+					if src != "" {
+						gallery = append(gallery, src)
+					}
+					if idx == 0 {
+						img = gi.Thumbnail
+						if img == "" {
+							img = gi.Src
+						}
 					}
 				}
 				rating, _ := strconv.ParseFloat(p.AverageRating, 64)
@@ -242,22 +302,70 @@ func FetchPreviewData(ctx context.Context, rawURL string, starterKit ...string) 
 				if p.OnSale {
 					badge = "Sale"
 				}
-				desc := stripHTML(p.ShortDescription)
+				shortClean := stripHTML(p.ShortDescription)
+				fullClean := stripHTML(p.Description)
+				desc := shortClean
 				if desc == "" {
-					desc = stripHTML(p.Description)
+					desc = fullClean
 				}
-				desc = truncateRunesWithEllipsis(desc, 120)
+				desc = truncateRunesWithEllipsis(desc, 140)
+				stockStatus := "instock"
+				if !p.IsInStock {
+					stockStatus = "outofstock"
+				} else if p.IsOnBackorder {
+					stockStatus = "onbackorder"
+				}
+				stockQty := 0
+				if p.LowStockRemaining != nil && *p.LowStockRemaining > 0 {
+					stockQty = *p.LowStockRemaining
+				}
+				var specs []ProductSpec
+				var attrs []ProductAttributeItem
+				for _, a := range p.Attributes {
+					name := html.UnescapeString(a.Name)
+					if name == "" || len(a.Terms) == 0 {
+						continue
+					}
+					var opts []string
+					for _, t := range a.Terms {
+						tn := html.UnescapeString(t.Name)
+						if tn != "" {
+							opts = append(opts, tn)
+						}
+					}
+					if len(opts) > 0 {
+						specs = append(specs, ProductSpec{Label: name, Value: strings.Join(opts, ", ")})
+						attrs = append(attrs, ProductAttributeItem{Name: name, Options: opts})
+					}
+				}
+				var tags []string
+				for _, t := range p.Tags {
+					tn := html.UnescapeString(t.Name)
+					if tn != "" {
+						tags = append(tags, tn)
+					}
+				}
 				data.Products = append(data.Products, ProductItem{
-					ID:           strconv.Itoa(p.ID),
-					Name:         html.UnescapeString(p.Name),
-					Price:        formatMinorPriceWithAffix(p.Prices.Price, sym, minor, p.Prices.CurrencyPrefix, p.Prices.CurrencySuffix),
-					RegularPrice: formatMinorPriceWithAffix(p.Prices.RegularPrice, sym, minor, p.Prices.CurrencyPrefix, p.Prices.CurrencySuffix),
-					Category:     cat,
-					Image:        img,
-					Badge:        badge,
-					Rating:       rating,
-					InStock:      p.IsInStock,
-					ShortDesc:    desc,
+					ID:               strconv.Itoa(p.ID),
+					Name:             html.UnescapeString(p.Name),
+					Price:            formatMinorPriceWithAffix(p.Prices.Price, sym, minor, p.Prices.CurrencyPrefix, p.Prices.CurrencySuffix),
+					RegularPrice:     formatMinorPriceWithAffix(p.Prices.RegularPrice, sym, minor, p.Prices.CurrencyPrefix, p.Prices.CurrencySuffix),
+					Category:         cat,
+					Image:            img,
+					Gallery:          gallery,
+					Badge:            badge,
+					Rating:           rating,
+					RatingCount:      p.ReviewCount,
+					InStock:          p.IsInStock,
+					StockStatus:      stockStatus,
+					StockQuantity:    stockQty,
+					SKU:              strings.TrimSpace(p.SKU),
+					ShortDesc:        desc,
+					ShortDescription: shortClean,
+					Description:      truncateRunesWithEllipsis(fullClean, 600),
+					Specs:            specs,
+					Attributes:       attrs,
+					Tags:             tags,
 				})
 			}
 		}
@@ -417,12 +525,24 @@ func SamplePreviewData(starterKit string) PreviewData {
 				{ID: "accessories", Name: "Bags", Count: 11, Icon: "shopping-bag"},
 			},
 			Products: []ProductItem{
-				{ID: "f1", Name: "Structured Linen Trench", Price: "$168.00", RegularPrice: "$210.00", Category: "Outerwear", Badge: "20% Off", Rating: 4.9, InStock: true, ShortDesc: "Breathable Belgian linen tailored for crisp transitional weather."},
-				{ID: "f2", Name: "Merino Ribbed Crewneck", Price: "$94.00", Category: "Knitwear", Badge: "Bestseller", Rating: 4.8, InStock: true, ShortDesc: "Ultra-fine combed merino wool knit with subtle cuff ribbing."},
-				{ID: "f3", Name: "Pebbled Leather Tote", Price: "$142.00", Category: "Bags", Rating: 4.9, InStock: true, ShortDesc: "Fits a 14-inch laptop with magnetic closure and suede interior."},
-				{ID: "f4", Name: "Wide-Leg Cotton Trouser", Price: "$86.00", Category: "New In", Badge: "New", Rating: 4.7, InStock: true, ShortDesc: "High-waisted organic cotton twill with effortless drape."},
-				{ID: "f5", Name: "Nordic Crossbody Sling", Price: "$96.00", RegularPrice: "$118.00", Category: "Bags", Badge: "Sale", Rating: 4.8, InStock: true, ShortDesc: "Vegetable-tanned everyday leather sling with brass hardware."},
-				{ID: "f6", Name: "Cashmere Studio Scarf", Price: "$72.00", Category: "Knitwear", Badge: "Limited", Rating: 4.9, InStock: true, ShortDesc: "Brushed Mongolian cashmere woven in warm oatmeal."},
+				{
+					ID: "f1", Name: "Structured Linen Trench", Price: "$168.00", RegularPrice: "$210.00", Category: "Outerwear", Badge: "20% Off", Rating: 4.9, RatingCount: 94, InStock: true, StockStatus: "instock", StockQuantity: 7, SKU: "AN-TRN-204",
+					Gallery:          []string{"fashionTrench", "fashion", "editorial"},
+					ShortDesc:        "Breathable Belgian linen tailored for crisp transitional weather.",
+					ShortDescription: "Breathable Belgian linen tailored for crisp transitional weather with double-breasted horn buttons.",
+					Description:      "Tailored from 100% mid-weight Belgian flax linen with a softly structured shoulder, belted storm flap, and breathable cupro half-lining.\n• Double-breasted corozo nut buttons\n• Deep welt pockets with interior phone sleeve\n• Cold gentle wash or eco dry clean",
+					Specs:            []ProductSpec{{Label: "Material", Value: "100% Belgian Flax Linen"}, {Label: "Weight", Value: "0.78 kg"}, {Label: "Fit", Value: "Relaxed Tailored"}, {Label: "Origin", Value: "Porto, Portugal"}},
+					Attributes:       []ProductAttributeItem{{Name: "Color", Slug: "pa_color", Options: []string{"Sand", "Charcoal", "Olive"}}, {Name: "Size", Slug: "pa_size", Options: []string{"XS", "S", "M", "L"}}},
+					Reviews: []ProductReviewItem{
+						{Reviewer: "Freja Lindholm", Rating: 5, Date: "Dec 14, 2026", Verified: true, Text: "The drape is effortless and the linen feels substantial without being stiff. Already my favorite layering coat."},
+						{Reviewer: "Hannah Brooks", Rating: 5, Date: "Nov 29, 2026", Verified: true, Text: "True to size with room for a merino knit underneath. Shipping arrived in two days neatly folded."},
+					},
+				},
+				{ID: "f2", Name: "Merino Ribbed Crewneck", Price: "$94.00", RegularPrice: "$118.00", Category: "Knitwear", Badge: "Bestseller", Rating: 4.8, RatingCount: 62, InStock: true, StockStatus: "instock", StockQuantity: 14, SKU: "AN-MRN-112", Gallery: []string{"fashionKnit", "fashion"}, ShortDesc: "Ultra-fine combed merino wool knit with subtle cuff ribbing.", Specs: []ProductSpec{{Label: "Material", Value: "100% Extra-Fine Merino"}, {Label: "Weight", Value: "0.34 kg"}}, Attributes: []ProductAttributeItem{{Name: "Color", Slug: "pa_color", Options: []string{"Ivory", "Navy", "Espresso"}}, {Name: "Size", Slug: "pa_size", Options: []string{"S", "M", "L"}}}},
+				{ID: "f3", Name: "Pebbled Leather Tote", Price: "$142.00", Category: "Bags", Rating: 4.9, RatingCount: 51, InStock: true, StockStatus: "instock", SKU: "AN-TOT-088", Gallery: []string{"fashionTote", "sling"}, ShortDesc: "Fits a 14-inch laptop with magnetic closure and suede interior.", Specs: []ProductSpec{{Label: "Dimensions", Value: "38 × 29 × 14 cm"}, {Label: "Material", Value: "Full-Grain Pebbled Leather"}}},
+				{ID: "f4", Name: "Wide-Leg Cotton Trouser", Price: "$86.00", Category: "New In", Badge: "New", Rating: 4.7, RatingCount: 38, InStock: true, StockStatus: "instock", SKU: "AN-TRS-301", Gallery: []string{"fashion", "fashionTrench"}, ShortDesc: "High-waisted organic cotton twill with effortless drape."},
+				{ID: "f5", Name: "Nordic Crossbody Sling", Price: "$96.00", RegularPrice: "$118.00", Category: "Bags", Badge: "Sale", Rating: 4.8, RatingCount: 44, InStock: true, StockStatus: "instock", SKU: "AN-SLG-045", Gallery: []string{"sling", "fashionTote"}, ShortDesc: "Vegetable-tanned everyday leather sling with brass hardware."},
+				{ID: "f6", Name: "Cashmere Studio Scarf", Price: "$72.00", Category: "Knitwear", Badge: "Limited", Rating: 4.9, RatingCount: 29, InStock: true, StockStatus: "instock", SKU: "AN-SCF-019", Gallery: []string{"editorial", "fashionKnit"}, ShortDesc: "Brushed Mongolian cashmere woven in warm oatmeal."},
 			},
 			Posts: []PostItem{
 				{ID: "fp1", Title: "Autumn Capsule Wardrobe: 7 Essential Layers", Excerpt: "How to mix warm neutrals and structured linen for effortless daily outfits.", Category: "Lookbook", Date: "2026-12-10", Author: "Clara Jensen", ReadTime: "4 min read"},
@@ -443,12 +563,12 @@ func SamplePreviewData(starterKit string) PreviewData {
 				{ID: "pantry", Name: "Pantry", Count: 56, Icon: "package"},
 			},
 			Products: []ProductItem{
-				{ID: "g1", Name: "Organic Hass Avocados (3pk)", Price: "$4.99", RegularPrice: "$5.99", Category: "Produce", Badge: "Fresh", Rating: 4.9, InStock: true, ShortDesc: "Hand-picked ripe organic avocados delivered in 25 mins."},
-				{ID: "g2", Name: "Sourdough Country Loaf", Price: "$6.50", Category: "Bakery", Badge: "Warm", Rating: 4.9, InStock: true, ShortDesc: "Stone-baked 24-hour fermented artisan sourdough."},
-				{ID: "g3", Name: "Pasture-Raised Eggs (12ct)", Price: "$7.20", Category: "Dairy", Rating: 4.8, InStock: true, ShortDesc: "Rich golden yolks from local family farms."},
-				{ID: "g4", Name: "Cold-Pressed Olive Oil 500ml", Price: "$14.50", Category: "Pantry", Badge: "Top Pick", Rating: 4.9, InStock: true, ShortDesc: "Single-origin early harvest extra virgin olive oil."},
-				{ID: "g5", Name: "Single-Origin Pour-Over Beans", Price: "$16.00", Category: "Pantry", Badge: "Roasted", Rating: 4.9, InStock: true, ShortDesc: "Small-batch washed Colombian beans roasted weekly."},
-				{ID: "g6", Name: "Heirloom Cherry Tomatoes", Price: "$5.40", Category: "Produce", Badge: "Local", Rating: 4.8, InStock: true, ShortDesc: "Vine-ripened medley picked this morning."},
+				{ID: "g1", Name: "Organic Hass Avocados (3pk)", Price: "$4.99", RegularPrice: "$5.99", Category: "Produce", Badge: "Fresh", Rating: 4.9, InStock: true, Gallery: []string{"groceryProduce", "grocery"}, ShortDesc: "Hand-picked ripe organic avocados delivered in 25 mins."},
+				{ID: "g2", Name: "Sourdough Country Loaf", Price: "$6.50", Category: "Bakery", Badge: "Warm", Rating: 4.9, InStock: true, Gallery: []string{"groceryBakery", "grocery"}, ShortDesc: "Stone-baked 24-hour fermented artisan sourdough."},
+				{ID: "g3", Name: "Pasture-Raised Eggs (12ct)", Price: "$7.20", Category: "Dairy", Rating: 4.8, InStock: true, Gallery: []string{"groceryPantry", "grocery"}, ShortDesc: "Rich golden yolks from local family farms."},
+				{ID: "g4", Name: "Cold-Pressed Olive Oil 500ml", Price: "$14.50", Category: "Pantry", Badge: "Top Pick", Rating: 4.9, InStock: true, Gallery: []string{"groceryPantry", "grocery"}, ShortDesc: "Single-origin early harvest extra virgin olive oil."},
+				{ID: "g5", Name: "Single-Origin Pour-Over Beans", Price: "$16.00", Category: "Pantry", Badge: "Roasted", Rating: 4.9, InStock: true, Gallery: []string{"pourover", "groceryPantry"}, ShortDesc: "Small-batch washed Colombian beans roasted weekly."},
+				{ID: "g6", Name: "Heirloom Cherry Tomatoes", Price: "$5.40", Category: "Produce", Badge: "Local", Rating: 4.8, InStock: true, Gallery: []string{"grocery", "groceryProduce"}, ShortDesc: "Vine-ripened medley picked this morning."},
 			},
 			Posts: []PostItem{
 				{ID: "gp1", Title: "15-Minute Mediterranean Grain Bowls", Excerpt: "Turn crisp seasonal produce into bright weekday lunches.", Category: "Recipes", Date: "2026-12-12", Author: "Chef Maya", ReadTime: "2 min read"},
@@ -507,12 +627,12 @@ func SamplePreviewData(starterKit string) PreviewData {
 				{ID: "desserts", Name: "Bakery", Count: 9, Icon: "sparkles"},
 			},
 			Products: []ProductItem{
-				{ID: "r1", Name: "Wood-Fired Margherita Pizza", Price: "$16.50", RegularPrice: "$19.00", Category: "Wood-Fired", Badge: "Chef Pick", Rating: 4.9, InStock: true, ShortDesc: "San Marzano tomatoes, fior di latte mozzarella, and sweet basil."},
-				{ID: "r2", Name: "Iced Citrus Espresso Tonic", Price: "$5.75", Category: "Espresso Bar", Badge: "Popular", Rating: 4.8, InStock: true, ShortDesc: "Double-shot single-origin espresso layered over blood-orange tonic."},
-				{ID: "r3", Name: "Burrata & Heirloom Bowl", Price: "$14.00", Category: "Fresh Bowls", Badge: "Fresh", Rating: 4.9, InStock: true, ShortDesc: "Creamy burrata, charred sourdough croutons, basil oil & arugula."},
-				{ID: "r4", Name: "Artisan Pour-Over Reserve", Price: "$6.25", Category: "Espresso Bar", Rating: 4.8, InStock: true, ShortDesc: "Washed Ethiopian roast brewed fresh to order."},
-				{ID: "r5", Name: "Sourdough Garlic Flatbread", Price: "$9.50", Category: "Bakery", Badge: "Warm", Rating: 4.7, InStock: true, ShortDesc: "48-hour fermented crust brushed with rosemary olive oil."},
-				{ID: "r6", Name: "Truffle Mushroom Pizza", Price: "$18.50", Category: "Wood-Fired", Rating: 4.9, InStock: true, ShortDesc: "Roasted cremini, thyme ricotta, and aged parmesan."},
+				{ID: "r1", Name: "Wood-Fired Margherita Pizza", Price: "$16.50", RegularPrice: "$19.00", Category: "Wood-Fired", Badge: "Chef Pick", Rating: 4.9, InStock: true, Gallery: []string{"restaurant", "groceryBakery"}, ShortDesc: "San Marzano tomatoes, fior di latte mozzarella, and sweet basil."},
+				{ID: "r2", Name: "Iced Citrus Espresso Tonic", Price: "$5.75", Category: "Espresso Bar", Badge: "Popular", Rating: 4.8, InStock: true, Gallery: []string{"restaurantEspresso", "pourover"}, ShortDesc: "Double-shot single-origin espresso layered over blood-orange tonic."},
+				{ID: "r3", Name: "Burrata & Heirloom Bowl", Price: "$14.00", Category: "Fresh Bowls", Badge: "Vegetarian", Rating: 4.9, InStock: true, Gallery: []string{"restaurantBowl", "restaurant"}, ShortDesc: "Creamy burrata, charred sourdough croutons, basil oil & arugula."},
+				{ID: "r4", Name: "Artisan Pour-Over Reserve", Price: "$6.25", Category: "Espresso Bar", Badge: "Single Origin", Rating: 4.8, InStock: true, Gallery: []string{"pourover", "restaurantEspresso"}, ShortDesc: "Washed Ethiopian roast brewed fresh to order."},
+				{ID: "r5", Name: "Sourdough Garlic Flatbread", Price: "$9.50", Category: "Bakery", Badge: "Warm", Rating: 4.7, InStock: true, Gallery: []string{"groceryBakery", "restaurant"}, ShortDesc: "48-hour fermented crust brushed with rosemary olive oil."},
+				{ID: "r6", Name: "Truffle Mushroom Pizza", Price: "$18.50", Category: "Wood-Fired", Badge: "Wood-Fired", Rating: 4.9, InStock: true, Gallery: []string{"restaurant", "restaurantBowl"}, ShortDesc: "Roasted cremini, thyme ricotta, and aged parmesan."},
 			},
 			Posts: []PostItem{
 				{ID: "rp1", Title: "Winter Harvest Menu: Local Farms Behind Every Dish", Excerpt: "Meet the three family growers supplying our wood-fired kitchen this season.", Category: "Kitchen Notes", Date: "2026-12-12", Author: "Chef Marco", ReadTime: "3 min read"},
@@ -593,12 +713,75 @@ func SamplePreviewData(starterKit string) PreviewData {
 				{ID: "carry", Name: "Carry", Count: 15, Icon: "briefcase"},
 			},
 			Products: []ProductItem{
-				{ID: "p5", Name: "AeroPulse Runner Sneakers", Price: "$89.00", RegularPrice: "$129.00", Category: "Footwear", Badge: "31% Off", Rating: 4.9, InStock: true, ShortDesc: "Featherweight mesh runners with responsive cobalt-coral cushioning."},
-				{ID: "p6", Name: "NovaWatch Titanium Ultra", Price: "$219.00", RegularPrice: "$269.00", Category: "Watches", Badge: "19% Off", Rating: 4.9, InStock: true, ShortDesc: "Sapphire OLED display, 10-day battery, and dual-band GPS tracking."},
-				{ID: "p2", Name: "Studio Monitor Headphones", Price: "$189.00", RegularPrice: "$229.00", Category: "Audio", Badge: "Bestseller", Rating: 4.8, InStock: true, ShortDesc: "Neutral acoustic tuning with 42-hour battery and plush earcups."},
-				{ID: "p1", Name: "Aero Mechanical Keyboard", Price: "$129.00", RegularPrice: "$159.00", Category: "Desk", Badge: "20% Off", Rating: 4.9, InStock: true, ShortDesc: "CNC aluminum compact keyboard with hot-swap tactile switches."},
-				{ID: "p4", Name: "Weatherproof Tech Sling", Price: "$78.00", RegularPrice: "$94.00", Category: "Carry", Badge: "Popular", Rating: 4.7, InStock: true, ShortDesc: "Recycled ripstop shell with magnetic quick-release buckle."},
-				{ID: "p3", Name: "Minimal Ceramic Pour-Over", Price: "$44.00", Category: "Desk", Badge: "New", Rating: 4.9, InStock: true, ShortDesc: "Matte stoneware dripper crafted for crisp morning brews."},
+				{
+					ID: "p5", Name: "AeroPulse Runner Sneakers", Price: "$89.00", RegularPrice: "$129.00", Category: "Footwear", Badge: "31% Off", Rating: 4.9, RatingCount: 128, InStock: true, StockStatus: "instock", StockQuantity: 8, SKU: "SN-AP-089",
+					Gallery:          []string{"sneakers", "commerceHero", "sling"},
+					ShortDesc:        "Featherweight mesh runners with responsive cobalt-coral cushioning.",
+					ShortDescription: "Featherweight engineered-mesh runners built with dual-density rebound foam and grippy wet-surface traction.",
+					Description:      "Engineered for daily mileage and all-day city comfort. The AeroPulse pairs a breathable single-layer knit upper with a nitrogen-infused midsole that springs back mile after mile.\n• 238 g featherweight road-to-gym chassis\n• Breathable 3D knit upper with reinforced heel lock\n• High-abrasion rubber outsole for wet pavement grip\n• Removable OrthoLite cushioned insole",
+					Specs: []ProductSpec{
+						{Label: "Weight", Value: "0.48 kg (pair)"},
+						{Label: "Dimensions", Value: "31 × 21 × 12 cm"},
+						{Label: "Upper Material", Value: "Recycled 3D Knit Mesh"},
+						{Label: "Drop", Value: "8 mm Heel-to-Toe"},
+						{Label: "Care", Value: "Cold hand wash, air dry"},
+					},
+					Attributes: []ProductAttributeItem{
+						{Name: "Color", Slug: "pa_color", Options: []string{"Coral", "Cobalt", "Charcoal", "Sand"}},
+						{Name: "Shoe Size", Slug: "pa_size", Options: []string{"US 8", "US 9", "US 10", "US 11"}},
+					},
+					Tags: []string{"running", "lightweight", "bestseller"},
+					Reviews: []ProductReviewItem{
+						{Reviewer: "Marcus Vance", Rating: 5, Date: "Dec 18, 2026", Verified: true, Text: "Zero break-in needed. Ran 10K right out of the box and the cushioning feels snappy without feeling mushy."},
+						{Reviewer: "Aisha Rahman", Rating: 5, Date: "Dec 11, 2026", Verified: true, Text: "Super breathable mesh and the Coral colorway looks even sharper in person. Sizing is spot-on."},
+						{Reviewer: "Daniel Park", Rating: 4, Date: "Nov 30, 2026", Verified: true, Text: "Very light everyday trainer with solid heel support. Laces stay tied cleanly on long walks."},
+					},
+				},
+				{
+					ID: "p6", Name: "NovaWatch Titanium Ultra", Price: "$219.00", RegularPrice: "$269.00", Category: "Watches", Badge: "19% Off", Rating: 4.9, RatingCount: 96, InStock: true, StockStatus: "instock", StockQuantity: 5, SKU: "SN-NW-219",
+					Gallery:          []string{"smartwatch", "commerceHero", "headphones"},
+					ShortDesc:        "Sapphire OLED display, 10-day battery, and dual-band GPS tracking.",
+					ShortDescription: "Grade-5 titanium bezel, sapphire crystal OLED display, dual-band GPS, and 10-day battery life.",
+					Description:      "Crafted from bead-blasted Grade-5 titanium for outdoor durability without wrist fatigue. Tracks multi-sport workouts, recovery metrics, and turn-by-turn routes.\n• 100 m water resistance (swim & dive rated)\n• Dual-frequency L1 + L5 satellite GPS\n• Up to 10 days typical battery, fast magnetic charge",
+					Specs:            []ProductSpec{{Label: "Case Material", Value: "Grade-5 Titanium"}, {Label: "Weight", Value: "0.052 kg"}, {Label: "Water Rating", Value: "10 ATM / 100m"}, {Label: "Battery", Value: "Up to 10 days"}},
+					Attributes:       []ProductAttributeItem{{Name: "Finish", Slug: "pa_color", Options: []string{"Titanium", "Black", "Gold"}}, {Name: "Band Size", Slug: "pa_size", Options: []string{"41mm", "45mm"}}},
+					Reviews: []ProductReviewItem{
+						{Reviewer: "Liam O'Connor", Rating: 5, Date: "Dec 15, 2026", Verified: true, Text: "GPS locks in seconds and I only charge it once a week. The sapphire screen still looks brand new."},
+						{Reviewer: "Priya Nair", Rating: 5, Date: "Dec 04, 2026", Verified: true, Text: "Lightweight enough to sleep in and bright even under midday sun."},
+					},
+				},
+				{
+					ID: "p2", Name: "Studio Monitor Headphones", Price: "$189.00", RegularPrice: "$229.00", Category: "Audio", Badge: "Bestseller", Rating: 4.8, RatingCount: 84, InStock: true, StockStatus: "instock", StockQuantity: 12, SKU: "SN-HD-189",
+					Gallery:          []string{"headphones", "heroDesk", "commerceHero"},
+					ShortDesc:        "Neutral acoustic tuning with 42-hour battery and plush earcups.",
+					Description:      "Precision 40 mm beryllium-coated drivers tuned for crisp studio detail, paired with adaptive ANC and multipoint Bluetooth 5.4.",
+					Specs:            []ProductSpec{{Label: "Driver", Value: "40 mm Dynamic"}, {Label: "Battery", Value: "42 hrs (ANC on)"}, {Label: "Weight", Value: "0.26 kg"}},
+					Attributes:       []ProductAttributeItem{{Name: "Color", Slug: "pa_color", Options: []string{"Graphite", "Silver", "Navy"}}},
+					Reviews: []ProductReviewItem{
+						{Reviewer: "Elena Novak", Rating: 5, Date: "Dec 12, 2026", Verified: true, Text: "Clean bass response and super comfortable across 6-hour flights."},
+					},
+				},
+				{
+					ID: "p1", Name: "Aero Mechanical Keyboard", Price: "$129.00", RegularPrice: "$159.00", Category: "Desk", Badge: "20% Off", Rating: 4.9, RatingCount: 71, InStock: true, StockStatus: "instock", StockQuantity: 9, SKU: "SN-KB-129",
+					Gallery:          []string{"keyboard", "heroDesk"},
+					ShortDesc:        "CNC aluminum compact keyboard with hot-swap tactile switches.",
+					Specs:            []ProductSpec{{Label: "Layout", Value: "75% Compact (84 Keys)"}, {Label: "Chassis", Value: "CNC 6063 Aluminum"}, {Label: "Weight", Value: "1.15 kg"}},
+					Attributes:       []ProductAttributeItem{{Name: "Color", Slug: "pa_color", Options: []string{"Charcoal", "Silver", "Forest"}}, {Name: "Switch", Slug: "pa_switch", Options: []string{"Tactile", "Linear", "Silent"}}},
+				},
+				{
+					ID: "p4", Name: "Weatherproof Tech Sling", Price: "$78.00", RegularPrice: "$94.00", Category: "Carry", Badge: "Popular", Rating: 4.7, RatingCount: 53, InStock: true, StockStatus: "instock", StockQuantity: 18, SKU: "SN-SL-078",
+					Gallery:          []string{"sling", "commerceHero"},
+					ShortDesc:        "Recycled ripstop shell with magnetic quick-release buckle.",
+					Specs:            []ProductSpec{{Label: "Capacity", Value: "6 Liters"}, {Label: "Weight", Value: "0.38 kg"}, {Label: "Shell", Value: "Recycled Weatherproof Ripstop"}},
+					Attributes:       []ProductAttributeItem{{Name: "Color", Slug: "pa_color", Options: []string{"Black", "Olive", "Slate"}}},
+				},
+				{
+					ID: "p3", Name: "Minimal Ceramic Pour-Over", Price: "$44.00", Category: "Desk", Badge: "New", Rating: 4.9, RatingCount: 37, InStock: true, StockStatus: "instock", StockQuantity: 22, SKU: "SN-PO-044",
+					Gallery:          []string{"pourover", "heroDesk"},
+					ShortDesc:        "Matte stoneware dripper crafted for crisp morning brews.",
+					Specs:            []ProductSpec{{Label: "Material", Value: "Kiln-Fired Stoneware"}, {Label: "Weight", Value: "0.31 kg"}, {Label: "Filter Size", Value: "V60 02 Cone"}},
+					Attributes:       []ProductAttributeItem{{Name: "Color", Slug: "pa_color", Options: []string{"Ivory", "Charcoal", "Terracotta"}}},
+				},
 			},
 			Posts: []PostItem{
 				{ID: "mp1", Title: "Top 5 Everyday Tech & Lifestyle Picks for 2026", Excerpt: "Tested favorites from our studio catalog — built for speed and daily comfort.", Category: "Journal", Date: "2026-12-15", Author: "ShopNova Editorial", ReadTime: "3 min read"},

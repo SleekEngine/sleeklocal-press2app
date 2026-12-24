@@ -44,6 +44,8 @@ export interface DesignBottomDockProps {
   onAddCustomDevice: (device: DeviceModel) => void;
   onDeleteCustomDevice: (deviceId: string) => void;
   onCaptureScreenshot: () => void;
+  hasConnectedSite?: boolean;
+  onGoConnect?: () => void;
   notify: (msg: string) => void;
 }
 
@@ -69,6 +71,8 @@ export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
   onAddCustomDevice,
   onDeleteCustomDevice,
   onCaptureScreenshot,
+  hasConnectedSite = false,
+  onGoConnect,
   notify
 }) => {
   const [deviceFilter, setDeviceFilter] = useState('');
@@ -135,7 +139,7 @@ export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
         <div
           className="device-popover glass-panel"
           role="dialog"
-          aria-label="Device viewport picker"
+          aria-label="Phone & Tablet Preview Size"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="device-popover-header">
@@ -181,7 +185,7 @@ export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
             </div>
           </div>
 
-          <div className="device-list" role="listbox" aria-label="Device viewports">
+          <div className="device-list" role="listbox" aria-label="Phone and tablet sizes">
             {filteredDevices.length === 0 ? (
               <div style={{ padding: '18px 12px', textAlign: 'center', fontSize: 11.5, color: 'var(--text-soft)' }}>
                 {deviceGroupTab === 'custom'
@@ -340,21 +344,21 @@ export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
         <button
           ref={deviceTriggerRef}
           type="button"
-          className={`dock-btn ${pickerOpen ? 'active' : ''}`}
-          style={{ height: 26, padding: '0 9px' }}
+          className={`dock-btn canvas-topbar-device-btn ${pickerOpen ? 'active' : ''}`}
+          style={{ height: 26, padding: '0 8px' }}
           onClick={() => setPickerOpen((v) => !v)}
           aria-haspopup="dialog"
           aria-expanded={pickerOpen}
-          title="Switch phone or tablet preview size"
+          title={`Switch phone or tablet preview size (${device.label} · ${device.width}×${device.height})`}
         >
-          {device.frameStyle === 'tablet-fold' ? <Tablet size={12} /> : <Smartphone size={12} />}
-          <span style={{ fontWeight: 600, color: 'var(--text)' }}>{device.shortLabel}</span>
-          <span className="mono" style={{ fontSize: 10, color: 'var(--text-soft)' }}>
+          {device.frameStyle === 'tablet-fold' ? <Tablet size={12} style={{ flexShrink: 0 }} /> : <Smartphone size={12} style={{ flexShrink: 0 }} />}
+          <span className="canvas-topbar-device-label" style={{ fontWeight: 600, color: 'var(--text)' }}>{device.shortLabel}</span>
+          <span className="mono canvas-topbar-dims" style={{ fontSize: 10, color: 'var(--text-soft)' }}>
             {device.width}×{device.height}
           </span>
           <ChevronDown
             size={11}
-            style={{ opacity: 0.7, transform: pickerOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.14s' }}
+            style={{ opacity: 0.7, flexShrink: 0, transform: pickerOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.14s' }}
           />
         </button>
 
@@ -372,7 +376,7 @@ export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
         <button
           type="button"
           className="dock-btn"
-          style={{ height: 26, padding: '0 8px' }}
+          style={{ height: 26, padding: '0 7px' }}
           onClick={onTogglePhoneDark}
           title={phoneDark ? 'Switch phone preview to Light mode' : 'Switch phone preview to Dark mode'}
           aria-label={phoneDark ? 'Switch phone preview to Light mode' : 'Switch phone preview to Dark mode'}
@@ -385,13 +389,23 @@ export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
         <button
           type="button"
           className="dock-btn"
-          style={{ height: 26, padding: '0 9px' }}
-          onClick={() => onToggleDemoMode(!demoMode)}
-          title="Click to switch between Connected Live Site and Sample Preview"
+          style={{ height: 26, padding: '0 8px' }}
+          onClick={() => {
+            if (!hasConnectedSite && onGoConnect) {
+              onGoConnect();
+              return;
+            }
+            onToggleDemoMode(!demoMode);
+          }}
+          title={
+            hasConnectedSite
+              ? 'Click to toggle between Connected Live Site and Sample Preview'
+              : 'Showing offline sample data — click to connect your WordPress site in 1. Connect'
+          }
         >
           {previewLoading ? (
             <>
-              <Loader2 size={11} />
+              <Loader2 size={11} className="spin" />
               <span>Syncing…</span>
             </>
           ) : !demoMode && previewLive ? (
@@ -412,8 +426,8 @@ export const DesignBottomDock: React.FC<DesignBottomDockProps> = ({
           className="dock-btn"
           style={{ height: 26, padding: '0 7px' }}
           onClick={onCaptureScreenshot}
-          title="Export Store Screenshot Pack (App Store & Google Play)"
-          aria-label="Export store screenshot pack"
+          title="Save App Store & Play Store Screenshots"
+          aria-label="Save App Store and Play Store screenshots"
         >
           <Camera size={12} />
         </button>

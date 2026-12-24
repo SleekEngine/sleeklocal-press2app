@@ -118,11 +118,71 @@ export interface StoreProduct {
     currency_minor_unit: number;
     currency_prefix?: string;
     currency_suffix?: string;
+    price_range?: {
+      min_amount: string;
+      max_amount: string;
+      currency_code?: string;
+      currency_symbol?: string;
+      currency_minor_unit?: number;
+      currency_prefix?: string;
+      currency_suffix?: string;
+    } | null;
   };
   images: Array<{ id?: number; src: string; thumbnail?: string; alt?: string }>;
   categories?: Array<{ id: number; name: string; slug: string }>;
+  tags?: Array<{ id: number; name: string; slug: string }>;
   attributes?: ProductAttribute[];
   variations?: Array<{ id: number; attributes: Array<{ name: string; value: string | null }> }>;
+}
+
+export interface ProductDetailSpecRow {
+  label: string;
+  value: string;
+}
+
+export interface ProductDetailExtra {
+  product_id: number;
+  sku: string;
+  weight: string;
+  dimensions?: {
+    length: string;
+    width: string;
+    height: string;
+    unit: string;
+  };
+  additional_info: ProductDetailSpecRow[];
+  tags: Array<{ id: number; name: string; slug: string }>;
+  rating_counts: Record<string, number>;
+  review_count: number;
+  average_rating: string;
+  reviews_allowed: boolean;
+  upsell_ids: number[];
+  cross_sell_ids: number[];
+  related_ids: number[];
+  description_html: string;
+  short_description_html: string;
+  price_range?: {
+    min_price: string;
+    max_price: string;
+    min_regular_price?: string;
+    max_regular_price?: string;
+    currency_symbol: string;
+    currency_minor_unit: number;
+  } | null;
+}
+
+export interface SubmitProductReviewPayload {
+  rating: number;
+  review: string;
+  author_name?: string;
+  author_email?: string;
+}
+
+export interface SubmitProductReviewResult {
+  id: number;
+  status: "approved" | "pending";
+  verified: boolean;
+  message: string;
 }
 
 export interface NormalizedVariationAttribute {
@@ -296,6 +356,8 @@ export interface AccountProfile {
   billing: CustomerAddress;
   shipping: CustomerAddress;
   completed_orders_count?: number;
+  loyalty_points?: number;
+  loyalty_points_label?: string;
 }
 
 export interface OrderSummary {
@@ -403,6 +465,12 @@ export interface WordPressComment {
   content: { rendered: string };
 }
 
+export interface StoreAttributeFacet {
+  taxonomy: string;
+  name: string;
+  terms: Array<{ slug: string; name: string; count: number }>;
+}
+
 export interface ProductQueryOptions {
   page?: number;
   perPage?: number;
@@ -415,6 +483,7 @@ export interface ProductQueryOptions {
   inStock?: boolean;
   minPrice?: number;
   maxPrice?: number;
+  attributes?: Array<{ attribute: string; term: string }>;
   include?: number[];
   lang?: string;
   signal?: AbortSignal;
@@ -518,7 +587,9 @@ export async function getCartToken(): Promise<string> {
 
 export async function clearStoreCartSession(): Promise<void> {
   try {
-    if (!isOfflineSource()) {
+    if (isOfflineSource()) {
+      await AsyncStorage.removeItem(OFFLINE_DEMO_CART_KEY).catch(() => {});
+    } else {
       if (!cachedNonce) {
         const prime = await fetch(baseUrl() + "/wp-json/wc/store/v1/cart", {
           headers: await storeHeaders(),
@@ -638,12 +709,171 @@ async function authBridgeFetch<T>(path: string, init: RequestInit = {}): Promise
   return { data, headers: res.headers };
 }
 
+const OFFLINE_DEMO_CART_KEY = "sleek_offline_demo_cart_v1";
+
+interface OfflineDemoCartEntry {
+  key: string;
+  productId: number;
+  quantity: number;
+  variation?: Array<{ attribute: string; value: string }>;
+}
+
+interface OfflineDemoCartState {
+  items: OfflineDemoCartEntry[];
+  coupons: string[];
+}
+
+async function readOfflineDemoCartState(): Promise<OfflineDemoCartState> {
+  try {
+    const raw = await AsyncStorage.getItem(OFFLINE_DEMO_CART_KEY);
+    if (!raw) return { items: [], coupons: [] };
+    const parsed = JSON.parse(raw) as Partial<OfflineDemoCartState>;
+    const items = Array.isArray(parsed.items)
+      ? parsed.items.filter((e): e is OfflineDemoCartEntry => Boolean(e && typeof e.key === "string" && typeof e.productId === "number" && e.quantity > 0))
+      : [];
+    const coupons = Array.isArray(parsed.coupons)
+      ? parsed.coupons.filter((c): c is string => typeof c === "string" && c.trim() !== "")
+      : [];
+    return { items, coupons };
+  } catch {
+    return { items: [], coupons: [] };
+  }
+}
+
+async function writeOfflineDemoCartState(state: OfflineDemoCartState): Promise<void> {
+  try {
+    await AsyncStorage.setItem(OFFLINE_DEMO_CART_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function buildOfflineDemoCart(state: OfflineDemoCartState): StoreCart {
+  let subtotalMinor = 0;
+  let totalCount = 0;
+  const cartItems: StoreCartItem[] = state.items.map((entry) => {
+    const prod = SAMPLE_PRODUCTS.find((p) => p.id === entry.productId) || SAMPLE_PRODUCTS[0];
+    const unitMinor = parseInt(prod?.prices?.price || "0", 10) || 0;
+    const regMinor = parseInt(prod?.prices?.regular_price || prod?.prices?.price || "0", 10) || unitMinor;
+    const qty = Math.max(1, Math.round(entry.quantity || 1));
+    const lineMinor = unitMinor * qty;
+    subtotalMinor += lineMinor;
+    totalCount += qty;
+    return {
+      key: entry.key,
+      id: prod ? prod.id : entry.productId,
+      quantity: qty,
+      name: prod ? prod.name : "Sample Item #" + entry.productId,
+      sku: prod?.sku,
+      images: prod?.images || [],
+      variation: entry.variation,
+      prices: {
+        price: String(unitMinor),
+        regular_price: String(regMinor),
+        currency_symbol: prod?.prices?.currency_symbol || "$",
+        currency_minor_unit: prod?.prices?.currency_minor_unit ?? 2,
+      },
+      totals: {
+        line_subtotal: String(lineMinor),
+        line_total: String(lineMinor),
+        currency_symbol: prod?.prices?.currency_symbol || "$",
+        currency_minor_unit: prod?.prices?.currency_minor_unit ?? 2,
+      },
+    };
+  });
+  let discountMinor = 0;
+  const coupons = state.coupons.map((code) => {
+    const upper = code.trim().toUpperCase();
+    const pct = upper.includes("20") ? 0.2 : upper.includes("15") ? 0.15 : 0.1;
+    const amt = Math.round(subtotalMinor * pct);
+    discountMinor += amt;
+    return {
+      code: upper,
+      totals: {
+        total_discount: String(amt),
+        currency_symbol: "$",
+        currency_minor_unit: 2,
+      },
+    };
+  });
+  discountMinor = Math.min(subtotalMinor, discountMinor);
+  const totalMinor = Math.max(0, subtotalMinor - discountMinor);
+  return {
+    items: cartItems,
+    coupons,
+    items_count: totalCount,
+    totals: {
+      total_items: String(subtotalMinor),
+      total_discount: String(discountMinor),
+      total_shipping: "0",
+      total_tax: "0",
+      total_price: String(totalMinor),
+      currency_symbol: "$",
+      currency_minor_unit: 2,
+    },
+  };
+}
+
 /**
- * Store API cart mutation wrapper with automatic 403 Nonce re-prime retry.
+ * Store API cart mutation wrapper with automatic 403 Nonce re-prime retry
+ * and seamless AsyncStorage-backed demo cart when running in offline sample mode.
  */
 async function storeCartWrite(path: string, bodyObj: Record<string, unknown>): Promise<StoreCart> {
   if (isOfflineSource()) {
-    throw new Error("Connect a live WooCommerce store to modify your cart.");
+    const state = await readOfflineDemoCartState();
+    if (path.endsWith("/cart/add-item")) {
+      const pid = Number(bodyObj.id || 0);
+      const qty = Math.max(1, Math.round(Number(bodyObj.quantity || 1)));
+      const variation = Array.isArray(bodyObj.variation)
+        ? (bodyObj.variation as Array<{ attribute: string; value: string }>)
+        : undefined;
+      const varSig = variation && variation.length > 0
+        ? ":" + variation.map((v) => v.attribute + "=" + v.value).sort().join("&")
+        : "";
+      const key = "demo-" + pid + varSig;
+      const existing = state.items.find((it) => it.key === key);
+      if (existing) {
+        existing.quantity += qty;
+      } else {
+        state.items.push({ key, productId: pid, quantity: qty, variation });
+      }
+      await writeOfflineDemoCartState(state);
+      return buildOfflineDemoCart(state);
+    }
+    if (path.endsWith("/cart/update-item")) {
+      const key = String(bodyObj.key || "");
+      const qty = Math.round(Number(bodyObj.quantity || 0));
+      if (qty <= 0) {
+        state.items = state.items.filter((it) => it.key !== key);
+      } else {
+        const target = state.items.find((it) => it.key === key);
+        if (target) target.quantity = qty;
+      }
+      await writeOfflineDemoCartState(state);
+      return buildOfflineDemoCart(state);
+    }
+    if (path.endsWith("/cart/remove-item")) {
+      const key = String(bodyObj.key || "");
+      state.items = state.items.filter((it) => it.key !== key);
+      await writeOfflineDemoCartState(state);
+      return buildOfflineDemoCart(state);
+    }
+    if (path.endsWith("/cart/apply-coupon")) {
+      const code = String(bodyObj.code || "").trim().toUpperCase();
+      if (!code) throw new Error("Enter a coupon code first.");
+      if (!state.coupons.includes(code)) {
+        state.coupons.push(code);
+      }
+      await writeOfflineDemoCartState(state);
+      return buildOfflineDemoCart(state);
+    }
+    if (path.endsWith("/cart/remove-coupon")) {
+      const code = String(bodyObj.code || "").trim().toUpperCase();
+      state.coupons = state.coupons.filter((c) => c.toUpperCase() !== code);
+      await writeOfflineDemoCartState(state);
+      return buildOfflineDemoCart(state);
+    }
+    return buildOfflineDemoCart(state);
   }
   if (!cachedNonce) {
     const prime = await fetch(baseUrl() + "/wp-json/wc/store/v1/cart", {
@@ -690,9 +920,29 @@ function normalizeProduct(p: StoreProduct): StoreProduct {
           currency_symbol: decodeHtmlEntities(p.prices.currency_symbol || "$"),
           currency_prefix: p.prices.currency_prefix ? decodeHtmlEntities(p.prices.currency_prefix) : undefined,
           currency_suffix: p.prices.currency_suffix ? decodeHtmlEntities(p.prices.currency_suffix) : undefined,
+          price_range: p.prices.price_range
+            ? {
+                ...p.prices.price_range,
+                currency_symbol: p.prices.price_range.currency_symbol
+                  ? decodeHtmlEntities(p.prices.price_range.currency_symbol)
+                  : undefined,
+                currency_prefix: p.prices.price_range.currency_prefix
+                  ? decodeHtmlEntities(p.prices.price_range.currency_prefix)
+                  : undefined,
+                currency_suffix: p.prices.price_range.currency_suffix
+                  ? decodeHtmlEntities(p.prices.price_range.currency_suffix)
+                  : undefined,
+              }
+            : p.prices.price_range,
         }
       : { price: "0", regular_price: "0", currency_symbol: "$", currency_minor_unit: 2 },
     categories: (p.categories || []).map((c) => ({ ...c, name: decodeHtmlEntities(c.name || "") })),
+    tags: (p.tags || []).map((t) => ({ ...t, name: decodeHtmlEntities(t.name || "") })),
+    attributes: (p.attributes || []).map((a) => ({
+      ...a,
+      name: decodeHtmlEntities(a.name || ""),
+      terms: (a.terms || []).map((t) => ({ ...t, name: decodeHtmlEntities(t.name || "") })),
+    })),
   };
 }
 

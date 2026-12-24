@@ -174,7 +174,7 @@ export const SaveKitModal: React.FC<SaveKitModalProps> = ({
                         setCategory(picked.category || 'Custom');
                       }
                     }}
-                    options={existingTemplates.map((t) => ({ value: t.slug, label: `${t.name} (${t.screens} screens)` }))}
+                    options={existingTemplates.map((t) => ({ value: t.slug, label: `${t.name} (${t.screens} pages)` }))}
                   />
                 </div>
               )}
@@ -204,7 +204,7 @@ export const SaveKitModal: React.FC<SaveKitModalProps> = ({
               id="save-kit-desc-input"
               className="input"
               maxLength={220}
-              placeholder="Theme, screens, and section layout ready to reuse..."
+              placeholder="Theme, pages, and section layout ready to reuse..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />

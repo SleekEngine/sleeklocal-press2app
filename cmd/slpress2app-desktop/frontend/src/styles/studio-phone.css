@@ -11,14 +11,10 @@
   gap: 10px;
 }
 
-/* Full-bleed subtle dot layer beneath floating islands (0 extra compositing layers) */
-.velvet-dots {
-  position: absolute;
-  inset: 0;
+/* Subtle dot pattern directly on workspace background (eliminates full-screen extra software layer) */
+.velvet-workspace.design-dots {
   background-image: radial-gradient(var(--dot-color) 1px, transparent 1px);
   background-size: 18px 18px;
-  pointer-events: none;
-  z-index: 0;
 }
 
 /* Slim 56px Floating Left Icon Dock with Tiny Readable 9.5px Micro-Labels */
@@ -88,6 +84,13 @@
   min-height: 0;
   padding: 12px 10px 10px;
   gap: 12px;
+  overflow: hidden;
+}
+
+.floating-left-sheet .seg-control button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .blocks-scroll-list {
@@ -97,7 +100,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding-right: 2px;
+  padding-right: 4px;
 }
 
 .outline-item {

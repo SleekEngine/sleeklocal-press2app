@@ -20,7 +20,7 @@ const AgentInstructions = `You are connected to SleekLocal Press2App — an offl
 Rules:
 1. Never embed or request WooCommerce Admin API secrets (ck_/cs_). Press2App uses public WordPress REST (/wp-json/wp/v2) and WooCommerce Store API (/wp-json/wc/store/v1).
 2. Always respect AI Lock: if a tool returns PROTECTED_APP_BLOCKED or PROTECTED_SCREEN_BLOCKED, do not retry around it; ask the user to unlock the screen or app.
-3. Call project_status and catalog_list (20 starter kits, 39 visual blocks, 15 presets) before proposing edits; run wp_diagnose, wp_discover_apis, and wp_legal_discover on live WordPress URLs so bindings and legal policies match real site data.
+3. Call project_status and catalog_list (20 starter kits, 45 visual blocks, 18 presets) before proposing edits; run wp_diagnose, wp_discover_apis, and wp_legal_discover on live WordPress URLs so bindings and legal policies match real site data.
 4. Use theme_update for brand colors, gradients, surface_mood (clean|tinted|warm_paper|midnight), navigation_mode (tabs|tabs_drawer|drawer_only), tab_bar_style (6 styles), and drawer options; use tabs_update for bottom tab actions and system_screens_update for splash/welcome/auth/legal pages.
 5. Snapshots are created automatically before mutating edits; verify visual results with app_screenshot and run app_compliance_check (22 rules) before export_expo.`
 

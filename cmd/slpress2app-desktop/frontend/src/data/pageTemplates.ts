@@ -21,6 +21,58 @@ function mkBlock(partial: Omit<Block, 'id' | 'accent' | 'visible' | 'locked'> & 
 
 export const INNER_PAGE_TEMPLATES: InnerPageTemplate[] = [
   {
+    id: 'categories-archive',
+    defaultScreenId: 'categories',
+    name: 'Categories / Collections Archive',
+    icon: 'grid',
+    description: 'Search bar, visual 2-column category grid with subcategory drill-down, and featured promo banners',
+    buildBlocks: () => [
+      mkBlock({
+        type: 'header',
+        title: 'Categories',
+        data_binding: 'custom',
+        style_preset: 'minimal',
+        action: { type: 'none', target: '' },
+        props: { subtitle: 'Browse collections & departments' }
+      }),
+      mkBlock({
+        type: 'search_bar',
+        title: 'Search products & categories...',
+        data_binding: 'woo:search',
+        style_preset: 'minimal',
+        action: { type: 'open_product', target: 'product_detail' },
+        props: { recent_searches: ['New Arrivals', 'Audio', 'Workspace'] }
+      }),
+      mkBlock({
+        type: 'category_grid',
+        title: 'Shop by Category',
+        data_binding: 'woo:categories',
+        style_preset: 'minimal',
+        action: { type: 'open_screen', target: 'shop' },
+        props: {
+          columns: 2,
+          card_style: 'photo_overlay',
+          show_count: true,
+          show_subcategories: true
+        }
+      }),
+      mkBlock({
+        type: 'promo_banner_grid',
+        title: 'Featured Collections',
+        data_binding: 'custom',
+        style_preset: 'minimal',
+        action: { type: 'open_screen', target: 'shop' },
+        props: {
+          layout: '2-up',
+          banners: [
+            { badge: 'NEW', title: 'Desk Essentials', subtitle: 'Up to 20% off', cta: 'Shop', photo: 'keyboard' },
+            { badge: 'EDIT', title: 'Audio Picks', subtitle: 'Free shipping', cta: 'Explore', photo: 'headphones' }
+          ]
+        }
+      })
+    ]
+  },
+  {
     id: 'about-us-team',
     defaultScreenId: 'about',
     name: 'About Us & Team',

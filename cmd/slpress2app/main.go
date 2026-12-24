@@ -884,7 +884,7 @@ Commands:
   daemon <start|stop|status> Manage slpress2appd background service
   apps <list|create|get|delete|lock> Manage mobile app projects (20 curated starter kits + custom kits)
   theme set <slug> [--drawer-style ...] Update app colors, navigation, tab bar, or slide-out drawer style
-  kits <catalog|list|save|export|import> Inspect built-in kits/blocks/presets or manage custom kits (.p2akit.json)
+  kits <catalog|list|save|export|import> Inspect built-in kits/45 blocks/18 presets or manage custom kits (.p2akit.json)
   wp <diagnose|discover|fetch-preview|detect-legal|local-press> Diagnose WordPress sites, APIs, and legal pages
   export <slug> [--out <dir>] Export optimized React Native + Expo SDK 58 TypeScript project
   preview <start|stop|status|restart-clean> Control live Expo Go Wi-Fi QR preview server

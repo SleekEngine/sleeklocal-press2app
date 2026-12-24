@@ -467,6 +467,9 @@ func (a *App) ExportExpoProject(p ipc.ExportExpoParams) UIResult {
 	if err := a.callRPC(30*time.Second, ipc.OpExportExpo, p, &res); err != nil {
 		return errResult(err)
 	}
+	go func() {
+		debug.FreeOSMemory()
+	}()
 	return okResult(res)
 }
 
@@ -475,6 +478,9 @@ func (a *App) GenerateBridgeZip(outputPath string) UIResult {
 	if err := a.callRPC(20*time.Second, ipc.OpBridgeGenerate, ipc.BridgeGenerateParams{OutputPath: outputPath}, &res); err != nil {
 		return errResult(err)
 	}
+	go func() {
+		debug.FreeOSMemory()
+	}()
 	return okResult(res)
 }
 
@@ -798,6 +804,29 @@ func (a *App) ClearCustomIcon(slug string) UIResult {
 		return errResult(err)
 	}
 	return okResult(res)
+}
+
+func (a *App) PickKeystoreFile() UIResult {
+	if a.ctx == nil {
+		return errResult(ipc.NewError(ipc.CodeInternalError, "App window is still loading. Please try again in a moment.", "", false))
+	}
+	picked, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Select Android Release Signing Keystore (.jks or .keystore)",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "Android Keystore Files (*.jks, *.keystore)", Pattern: "*.jks;*.keystore"},
+		},
+	})
+	if err != nil {
+		return errResult(err)
+	}
+	if strings.TrimSpace(picked) == "" {
+		return okResult(map[string]any{"cancelled": true, "path": ""})
+	}
+	cleanPath, vErr := config.ValidateLocalFilePath(picked, ".jks", ".keystore")
+	if vErr != nil {
+		return errResult(vErr)
+	}
+	return okResult(map[string]any{"cancelled": false, "path": cleanPath})
 }
 
 func (a *App) PickAndImportProjectMedia(slug string) UIResult {

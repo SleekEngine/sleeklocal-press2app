@@ -36,6 +36,7 @@ interface TitlebarProps {
   canUndo?: boolean;
   canRedo?: boolean;
   saveStatus?: 'saved' | 'saving' | 'error';
+  onRetrySave?: () => void;
   savingSnapshot?: boolean;
   onBackHome?: () => void;
   onChangeStep?: (step: StudioStep) => void;
@@ -62,6 +63,7 @@ export const Titlebar: React.FC<TitlebarProps> = ({
   canUndo = false,
   canRedo = false,
   saveStatus = 'saved',
+  onRetrySave,
   savingSnapshot = false,
   onBackHome,
   onChangeStep,
@@ -260,20 +262,34 @@ export const Titlebar: React.FC<TitlebarProps> = ({
               <span>Update · v{updateInfo.latest_version}</span>
             </button>
           )}
-          <span
-            className={`save-status-pill ${saveStatus === 'saving' ? 'is-saving' : saveStatus === 'error' ? 'is-error' : ''}`}
-            aria-live="polite"
-            title={
-              saveStatus === 'saving'
-                ? 'Saving changes automatically'
-                : saveStatus === 'error'
-                  ? 'Last save failed — click Undo or try editing again'
-                  : 'All changes saved locally'
-            }
-          >
-            <span className={`status-dot ${saveStatus === 'saving' ? 'muted' : ''}`} style={saveStatus === 'error' ? { background: 'var(--danger)' } : undefined} />
-            <span className="save-status-text">{saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Save failed' : 'Saved'}</span>
-          </span>
+          {saveStatus === 'error' && onRetrySave ? (
+            <button
+              type="button"
+              className="save-status-pill is-error"
+              style={{ cursor: 'pointer' }}
+              aria-live="polite"
+              onClick={onRetrySave}
+              title="Last save failed — click to retry saving now"
+            >
+              <span className="status-dot" style={{ background: 'var(--danger)' }} />
+              <span className="save-status-text">Save failed · Retry</span>
+            </button>
+          ) : (
+            <span
+              className={`save-status-pill ${saveStatus === 'saving' ? 'is-saving' : saveStatus === 'error' ? 'is-error' : ''}`}
+              aria-live="polite"
+              title={
+                saveStatus === 'saving'
+                  ? 'Saving changes automatically'
+                  : saveStatus === 'error'
+                    ? 'Last save failed — try saving again'
+                    : 'All changes saved locally'
+              }
+            >
+              <span className={`status-dot ${saveStatus === 'saving' ? 'muted' : ''}`} style={saveStatus === 'error' ? { background: 'var(--danger)' } : undefined} />
+              <span className="save-status-text">{saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Save failed' : 'Saved'}</span>
+            </span>
+          )}
           <button className="btn btn-ghost btn-icon-sm" onClick={onUndo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
             <Undo2 size={13} />
           </button>

@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -21,11 +20,6 @@ const (
 	// TemplateFileFormat identifies exported .p2akit.json files.
 	TemplateFileFormat   = "sleeklocal-press2app-kit-v1"
 	maxTemplateFileBytes = 4 << 20 // 4 MiB hard cap on imported kit files
-)
-
-var (
-	rePrivateSecretToken = regexp.MustCompile(`(?i)\b(sk-[a-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|ghp_[0-9A-Za-z]{20,}|ck_[a-f0-9]{16,}|cs_[a-f0-9]{16,})\b`)
-	reBearerToken        = regexp.MustCompile(`(?i)\bbearer\s+[a-z0-9._-]{12,}`)
 )
 
 // CustomTemplatePublishDefaults stores only portable, non-private capability toggles.
@@ -184,25 +178,25 @@ func scrubTemplateString(val, privateBaseURL, privateHost string, isImageField b
 	if trimmed == "" {
 		return val
 	}
-	// Never keep local per-app uploaded media paths or dangerous URL schemes in portable kits.
+	// Never keep local per-app uploaded media paths or dangerous URL schemes (even with ASCII control chars) in portable kits.
 	lower := strings.ToLower(trimmed)
 	if strings.HasPrefix(lower, "local-asset:") ||
-		strings.HasPrefix(lower, "javascript:") ||
-		strings.HasPrefix(lower, "vbscript:") ||
-		strings.HasPrefix(lower, "data:") ||
-		strings.HasPrefix(lower, "file:") {
+		strings.HasPrefix(lower, "media:") ||
+		isDangerousURLScheme(trimmed) {
 		return ""
 	}
-	// Strip any accidental WooCommerce admin secrets, API keys, or bearer tokens.
-	if ipc.ContainsWooAdminSecret(trimmed) || rePrivateSecretToken.MatchString(trimmed) || reBearerToken.MatchString(trimmed) {
-		cleaned := reBearerToken.ReplaceAllString(trimmed, "")
-		cleaned = rePrivateSecretToken.ReplaceAllString(cleaned, "")
-		cleaned = strings.TrimSpace(cleaned)
-		if ipc.ContainsWooAdminSecret(cleaned) {
+	// Strip any accidental WooCommerce admin secrets, API keys, JWTs, or bearer tokens via shared ipc redactor.
+	redacted := ipc.RedactString(trimmed)
+	if redacted != trimmed || ipc.ContainsAnySecret(trimmed) {
+		cleaned := strings.TrimSpace(strings.ReplaceAll(redacted, ipc.RedactedPlaceholder, ""))
+		if ipc.ContainsAnySecret(cleaned) {
 			return ""
 		}
 		trimmed = cleaned
 		val = cleaned
+		if trimmed == "" {
+			return ""
+		}
 	}
 	// Strip private WordPress site URL / host references.
 	if privateBaseURL != "" && strings.Contains(strings.ToLower(trimmed), strings.ToLower(privateBaseURL)) {
@@ -229,7 +223,15 @@ func scrubTemplateString(val, privateBaseURL, privateHost string, isImageField b
 }
 
 func scrubTemplateValue(v any, keyHint, privateBaseURL, privateHost string) any {
-	isImageKey := keyHint == "image_url" || keyHint == "video_url" || keyHint == "poster_url" || keyHint == "avatar_url" || keyHint == "logo_url"
+	isImageKey := keyHint == "image_url" ||
+		keyHint == "video_url" ||
+		keyHint == "poster_url" ||
+		keyHint == "avatar_url" ||
+		keyHint == "logo_url" ||
+		keyHint == "before_image_url" ||
+		keyHint == "after_image_url" ||
+		keyHint == "brand_logos" ||
+		strings.HasSuffix(keyHint, "_url")
 	switch typed := v.(type) {
 	case string:
 		return scrubTemplateString(typed, privateBaseURL, privateHost, isImageKey)
@@ -240,7 +242,11 @@ func scrubTemplateValue(v any, keyHint, privateBaseURL, privateHost string) any 
 			if strings.Contains(kl, "secret") || strings.Contains(kl, "token") || strings.Contains(kl, "password") || strings.Contains(kl, "api_key") {
 				continue
 			}
-			out[k] = scrubTemplateValue(sub, kl, privateBaseURL, privateHost)
+			childHint := kl
+			if keyHint == "brand_logos" {
+				childHint = "brand_logos"
+			}
+			out[k] = scrubTemplateValue(sub, childHint, privateBaseURL, privateHost)
 		}
 		return out
 	case []any:
@@ -252,6 +258,57 @@ func scrubTemplateValue(v any, keyHint, privateBaseURL, privateHost string) any 
 	default:
 		return v
 	}
+}
+
+func scrubSystemScreensForTemplate(s *SystemScreensConfig, privateBase, privateHost string) {
+	if s == nil {
+		return
+	}
+	s.Splash.Tagline = scrubTemplateString(s.Splash.Tagline, privateBase, privateHost, false)
+	s.Welcome.SkipLabel = scrubTemplateString(s.Welcome.SkipLabel, privateBase, privateHost, false)
+	s.Welcome.CtaLabel = scrubTemplateString(s.Welcome.CtaLabel, privateBase, privateHost, false)
+	for i := range s.Welcome.Slides {
+		s.Welcome.Slides[i].ImageURL = scrubTemplateString(s.Welcome.Slides[i].ImageURL, privateBase, privateHost, true)
+		s.Welcome.Slides[i].Title = scrubTemplateString(s.Welcome.Slides[i].Title, privateBase, privateHost, false)
+		s.Welcome.Slides[i].Subtitle = scrubTemplateString(s.Welcome.Slides[i].Subtitle, privateBase, privateHost, false)
+	}
+	s.Auth.Headline = scrubTemplateString(s.Auth.Headline, privateBase, privateHost, false)
+	s.Auth.Subtitle = scrubTemplateString(s.Auth.Subtitle, privateBase, privateHost, false)
+	s.Auth.RegisterHeadline = scrubTemplateString(s.Auth.RegisterHeadline, privateBase, privateHost, false)
+	s.Auth.RegisterSubtitle = scrubTemplateString(s.Auth.RegisterSubtitle, privateBase, privateHost, false)
+	s.Auth.ResetHeadline = scrubTemplateString(s.Auth.ResetHeadline, privateBase, privateHost, false)
+	s.Auth.ResetSubtitle = scrubTemplateString(s.Auth.ResetSubtitle, privateBase, privateHost, false)
+	s.Auth.ResetButton = scrubTemplateString(s.Auth.ResetButton, privateBase, privateHost, false)
+	scrubEmpty := func(ec *EmptyStateCopy) {
+		ec.Headline = scrubTemplateString(ec.Headline, privateBase, privateHost, false)
+		ec.Message = scrubTemplateString(ec.Message, privateBase, privateHost, false)
+		ec.CtaLabel = scrubTemplateString(ec.CtaLabel, privateBase, privateHost, false)
+	}
+	scrubEmpty(&s.EmptyStates.Cart)
+	scrubEmpty(&s.EmptyStates.Search)
+	scrubEmpty(&s.EmptyStates.Orders)
+	scrubEmpty(&s.EmptyStates.Wishlist)
+	s.OfflineNotFound.OfflineHeadline = scrubTemplateString(s.OfflineNotFound.OfflineHeadline, privateBase, privateHost, false)
+	s.OfflineNotFound.OfflineMessage = scrubTemplateString(s.OfflineNotFound.OfflineMessage, privateBase, privateHost, false)
+	s.OfflineNotFound.OfflineRetryLabel = scrubTemplateString(s.OfflineNotFound.OfflineRetryLabel, privateBase, privateHost, false)
+	s.OfflineNotFound.NotFoundHeadline = scrubTemplateString(s.OfflineNotFound.NotFoundHeadline, privateBase, privateHost, false)
+	s.OfflineNotFound.NotFoundMessage = scrubTemplateString(s.OfflineNotFound.NotFoundMessage, privateBase, privateHost, false)
+	s.OfflineNotFound.NotFoundCtaLabel = scrubTemplateString(s.OfflineNotFound.NotFoundCtaLabel, privateBase, privateHost, false)
+	s.Legal.CompanyName = ""
+	s.Legal.ContactEmail = ""
+	s.Legal.GrievanceOfficerName = ""
+	s.Legal.GrievanceOfficerEmail = ""
+	scrubLegalItem := func(item *LegalPolicyItem) {
+		item.PublicURL = scrubTemplateString(item.PublicURL, privateBase, privateHost, true)
+		item.WPPageID = 0
+		item.Body = scrubTemplateString(item.Body, privateBase, privateHost, false)
+	}
+	scrubLegalItem(&s.Legal.Privacy)
+	scrubLegalItem(&s.Legal.Terms)
+	scrubLegalItem(&s.Legal.Refunds)
+	scrubLegalItem(&s.Legal.Shipping)
+	scrubLegalItem(&s.Legal.Accessibility)
+	scrubLegalItem(&s.Legal.Imprint)
 }
 
 // ScrubProjectForTemplate builds a clean, privacy-safe CustomTemplate from an AppProject,
@@ -321,28 +378,7 @@ func ScrubProjectForTemplate(proj AppProject, slug, name, description, category 
 		if raw, err := json.Marshal(proj.SystemScreens); err == nil {
 			var s SystemScreensConfig
 			if json.Unmarshal(raw, &s) == nil {
-				for i := range s.Welcome.Slides {
-					s.Welcome.Slides[i].ImageURL = scrubTemplateString(s.Welcome.Slides[i].ImageURL, privateBase, privateHost, true)
-					s.Welcome.Slides[i].Title = scrubTemplateString(s.Welcome.Slides[i].Title, privateBase, privateHost, false)
-					s.Welcome.Slides[i].Subtitle = scrubTemplateString(s.Welcome.Slides[i].Subtitle, privateBase, privateHost, false)
-				}
-				s.Splash.Tagline = scrubTemplateString(s.Splash.Tagline, privateBase, privateHost, false)
-				// Scrub site-specific private contact/URLs from legal policies while keeping policy toggles & mode preferences.
-				s.Legal.CompanyName = ""
-				s.Legal.ContactEmail = ""
-				s.Legal.GrievanceOfficerName = ""
-				s.Legal.GrievanceOfficerEmail = ""
-				scrubLegalItem := func(item *LegalPolicyItem) {
-					item.PublicURL = scrubTemplateString(item.PublicURL, privateBase, privateHost, true)
-					item.WPPageID = 0
-					item.Body = scrubTemplateString(item.Body, privateBase, privateHost, false)
-				}
-				scrubLegalItem(&s.Legal.Privacy)
-				scrubLegalItem(&s.Legal.Terms)
-				scrubLegalItem(&s.Legal.Refunds)
-				scrubLegalItem(&s.Legal.Shipping)
-				scrubLegalItem(&s.Legal.Accessibility)
-				scrubLegalItem(&s.Legal.Imprint)
+				scrubSystemScreensForTemplate(&s, privateBase, privateHost)
 				clonedSys = &s
 			}
 		}
@@ -418,8 +454,8 @@ func validateAndScrubTemplate(tpl *CustomTemplate) error {
 		}
 		for bi := range tpl.Screens[i].Blocks {
 			b := &tpl.Screens[i].Blocks[bi]
-			if ipc.ContainsWooAdminSecret(b.Title) || ipc.ContainsWooAdminSecret(b.Action.Target) {
-				return ipc.NewError(ipc.CodeSecretRejected, "Detected private WooCommerce admin API keys inside this starter kit.", "Remove private keys before importing.", false)
+			if ipc.ContainsAnySecret(b.Title) || ipc.ContainsAnySecret(b.Action.Target) || containsAnySecretInAny(b.Props) {
+				return ipc.NewError(ipc.CodeSecretRejected, "Detected private API keys or WooCommerce admin secrets inside this starter kit.", "Remove private keys before importing.", false)
 			}
 			b.Locked = false
 			b.Title = scrubTemplateString(b.Title, "", "", false)
@@ -429,37 +465,46 @@ func validateAndScrubTemplate(tpl *CustomTemplate) error {
 					b.Props = scrubbed
 				}
 			}
+			if err := validateBlockActionAndProps(*b, tpl.Screens[i].ID); err != nil {
+				return err
+			}
+		}
+	}
+	for i := range tpl.BottomTabs {
+		if ipc.ContainsAnySecret(tpl.BottomTabs[i].Label) || ipc.ContainsAnySecret(tpl.BottomTabs[i].ActionTarget) {
+			return ipc.NewError(ipc.CodeSecretRejected, "Detected private API keys inside starter kit bottom tabs.", "Remove private keys before importing.", false)
+		}
+		tpl.BottomTabs[i].Label = scrubTemplateString(tpl.BottomTabs[i].Label, "", "", false)
+		tpl.BottomTabs[i].ActionTarget = scrubTemplateString(tpl.BottomTabs[i].ActionTarget, "", "", false)
+		if strings.EqualFold(strings.TrimSpace(tpl.BottomTabs[i].ActionType), "open_url") {
+			if err := validateSafeURL(tpl.BottomTabs[i].ActionTarget, fmt.Sprintf("bottom_tabs[%d].action_target", i), true, false); err != nil {
+				return err
+			}
 		}
 	}
 	tpl.Theme = NormalizeThemeConfig(tpl.Theme)
-	if ipc.ContainsWooAdminSecret(tpl.Theme.DrawerLogoURL) {
-		return ipc.NewError(ipc.CodeSecretRejected, "Detected private WooCommerce admin API keys inside starter kit drawer logo.", "Remove private keys before importing.", false)
+	if ipc.ContainsAnySecret(tpl.Theme.DrawerLogoURL) {
+		return ipc.NewError(ipc.CodeSecretRejected, "Detected private API keys inside starter kit drawer logo.", "Remove private keys before importing.", false)
 	}
 	tpl.Theme.DrawerLogoURL = scrubTemplateString(tpl.Theme.DrawerLogoURL, "", "", true)
+	if err := validateSafeURL(tpl.Theme.DrawerLogoURL, "theme.drawer_logo_url", false, true); err != nil {
+		return err
+	}
 	for i := range tpl.Theme.DrawerItems {
-		if ipc.ContainsWooAdminSecret(tpl.Theme.DrawerItems[i].Label) || ipc.ContainsWooAdminSecret(tpl.Theme.DrawerItems[i].Target) {
-			return ipc.NewError(ipc.CodeSecretRejected, "Detected private WooCommerce admin API keys inside starter kit menu item.", "Remove private keys before importing.", false)
+		if ipc.ContainsAnySecret(tpl.Theme.DrawerItems[i].Label) || ipc.ContainsAnySecret(tpl.Theme.DrawerItems[i].Target) {
+			return ipc.NewError(ipc.CodeSecretRejected, "Detected private API keys inside starter kit menu item.", "Remove private keys before importing.", false)
 		}
 		tpl.Theme.DrawerItems[i].Label = scrubTemplateString(tpl.Theme.DrawerItems[i].Label, "", "", false)
 		tpl.Theme.DrawerItems[i].Target = scrubTemplateString(tpl.Theme.DrawerItems[i].Target, "", "", false)
+		if err := validateSafeURL(tpl.Theme.DrawerItems[i].Target, fmt.Sprintf("theme.drawer_items[%d].target", i), true, false); err != nil {
+			return err
+		}
 	}
 	if tpl.SystemScreens != nil {
-		for i := range tpl.SystemScreens.Welcome.Slides {
-			sl := &tpl.SystemScreens.Welcome.Slides[i]
-			sl.ImageURL = scrubTemplateString(sl.ImageURL, "", "", true)
-			sl.Title = scrubTemplateString(sl.Title, "", "", false)
-			sl.Subtitle = scrubTemplateString(sl.Subtitle, "", "", false)
+		scrubSystemScreensForTemplate(tpl.SystemScreens, "", "")
+		if err := validateSystemScreensURLs(tpl.SystemScreens); err != nil {
+			return err
 		}
-		scrubImportedLegal := func(item *LegalPolicyItem) {
-			item.PublicURL = scrubTemplateString(item.PublicURL, "", "", false)
-			item.Body = scrubTemplateString(item.Body, "", "", false)
-		}
-		scrubImportedLegal(&tpl.SystemScreens.Legal.Privacy)
-		scrubImportedLegal(&tpl.SystemScreens.Legal.Terms)
-		scrubImportedLegal(&tpl.SystemScreens.Legal.Refunds)
-		scrubImportedLegal(&tpl.SystemScreens.Legal.Shipping)
-		scrubImportedLegal(&tpl.SystemScreens.Legal.Accessibility)
-		scrubImportedLegal(&tpl.SystemScreens.Legal.Imprint)
 	}
 	tpl.Category = normalizeTemplateCategory(tpl.Category)
 	if tpl.Format == "" {
@@ -656,27 +701,24 @@ func (m *Manager) ExportTemplateFile(slug, outputPath string) (TemplateExportRes
 
 // ImportTemplateFile validates, scrubs, and installs a shared .p2akit.json file into <HOME>/templates/.
 func (m *Manager) ImportTemplateFile(sourcePath string) (CustomTemplateMeta, error) {
-	trimmed := strings.TrimSpace(sourcePath)
-	if trimmed == "" || strings.ContainsAny(trimmed, "\r\n\x00") {
-		return CustomTemplateMeta{}, ipc.NewError(ipc.CodeInvalidArgument, "Starter kit file path is empty.", "Choose a saved starter kit file to import.", false)
+	cleanedPath, err := config.ValidateLocalFilePath(sourcePath, ".json")
+	if err != nil {
+		return CustomTemplateMeta{}, err
 	}
-	if strings.HasPrefix(trimmed, `\\`) || strings.HasPrefix(trimmed, `//`) {
-		return CustomTemplateMeta{}, ipc.NewError(ipc.CodeInvalidArgument, "Network drive paths are not supported for starter kit import.", "Copy the starter kit file to a local folder on your PC first.", false)
-	}
-	fi, err := os.Stat(trimmed)
+	fi, err := os.Lstat(cleanedPath)
 	if err != nil || fi.IsDir() {
 		return CustomTemplateMeta{}, ipc.NewError(ipc.CodeInvalidArgument, "Selected starter kit file could not be opened.", "Choose a valid starter kit file exported from Press2App.", false)
 	}
 	if fi.Size() <= 0 || fi.Size() > maxTemplateFileBytes {
 		return CustomTemplateMeta{}, ipc.NewError(ipc.CodeInvalidArgument, "Starter kit file must be a non-empty file under 4 MB.", "", false)
 	}
-	raw, err := os.ReadFile(trimmed)
+	raw, err := os.ReadFile(cleanedPath)
 	if err != nil {
 		return CustomTemplateMeta{}, err
 	}
 	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
-	if ipc.ContainsWooAdminSecret(string(raw)) {
-		return CustomTemplateMeta{}, ipc.NewError(ipc.CodeSecretRejected, "Starter kit file contains private WooCommerce admin API keys and was rejected.", "", false)
+	if ipc.ContainsAnySecret(string(raw)) {
+		return CustomTemplateMeta{}, ipc.NewError(ipc.CodeSecretRejected, "Starter kit file contains private API keys or WooCommerce admin secrets and was rejected.", "", false)
 	}
 	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 	var tpl CustomTemplate

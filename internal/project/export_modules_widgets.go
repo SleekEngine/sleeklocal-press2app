@@ -3,9 +3,11 @@ package project
 func buildOfflineBannerTSX() string {
 	return `import React from "react";
 import { Pressable, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import schema from "../../config/app-schema.json";
 
 export function OfflineBanner({ offline, onRetry }: { offline: boolean; onRetry?: () => void }) {
+  const insets = useSafeAreaInsets();
   if (!offline) return null;
   const cfg = (schema.system_screens as {
     offline_not_found?: {
@@ -21,7 +23,8 @@ export function OfflineBanner({ offline, onRetry }: { offline: boolean; onRetry?
     <View
       style={{
         backgroundColor: "#111318",
-        paddingVertical: 8,
+        paddingTop: Math.max(insets.top, 8),
+        paddingBottom: 9,
         paddingHorizontal: 14,
         flexDirection: "row",
         alignItems: "center",
@@ -221,6 +224,8 @@ func buildSupportFabTSX() string {
 	return `// SleekLocal Press2App — Optional Floating Support / WhatsApp FAB (0 extra deps)
 import React, { useState } from "react";
 import { Linking, Modal, Pressable, Text, View } from "react-native";
+import * as WebBrowser from "expo-web-browser";
+import Feather from "@expo/vector-icons/Feather";
 import { useThemeTokens } from "../../hooks/useThemeTokens";
 
 export interface SupportFabProps {
@@ -229,16 +234,19 @@ export interface SupportFabProps {
   whatsapp?: string;
   phone?: string;
   email?: string;
+  chatUrl?: string;
 }
 
-export function SupportFab({ hidden = false, bottomOffset = 24, whatsapp = "", phone = "", email = "" }: SupportFabProps) {
+export function SupportFab({ hidden = false, bottomOffset = 24, whatsapp = "", phone = "", email = "", chatUrl = "" }: SupportFabProps) {
   const tokens = useThemeTokens();
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const cleanWa = whatsapp.replace(/[^0-9]/g, "");
   const cleanPhone = phone.trim();
   const cleanEmail = email.trim();
-  if (!cleanWa && !cleanPhone && !cleanEmail) {
+  const rawChat = chatUrl.trim();
+  const cleanChatUrl = /^https?:\/\//i.test(rawChat) ? rawChat : "";
+  if (!cleanWa && !cleanPhone && !cleanEmail && !cleanChatUrl) {
     return null;
   }
 
@@ -255,20 +263,20 @@ export function SupportFab({ hidden = false, bottomOffset = 24, whatsapp = "", p
             position: "absolute",
             right: 16,
             bottom: bottomOffset,
-            height: 48,
-            paddingHorizontal: 16,
-            borderRadius: 999,
+            width: 52,
+            height: 52,
+            borderRadius: 26,
             backgroundColor: "#16A34A",
             justifyContent: "center",
             alignItems: "center",
             shadowColor: "#000000",
-            shadowOpacity: 0.24,
+            shadowOpacity: 0.28,
             shadowRadius: 10,
             shadowOffset: { width: 0, height: 4 },
             elevation: 6,
           }}
         >
-          <Text style={{ color: "#FFFFFF", fontSize: 13.5, fontWeight: "800" }}>Help</Text>
+          <Feather name="message-circle" size={22} color="#FFFFFF" />
         </Pressable>
 )}
 
@@ -290,6 +298,18 @@ export function SupportFab({ hidden = false, bottomOffset = 24, whatsapp = "", p
             }}
           >
             <Text style={{ fontSize: 16, fontWeight: "800", color: tokens.text }}>Contact Support</Text>
+            {cleanChatUrl !== "" && (
+              <Pressable
+                onPress={() => {
+                  setSheetOpen(false);
+                  void WebBrowser.openBrowserAsync(cleanChatUrl).catch(() => {});
+                }}
+                style={{ backgroundColor: tokens.accent, paddingVertical: 12, borderRadius: 12, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 }}
+              >
+                <Feather name="message-square" size={16} color={tokens.accentInk} />
+                <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 14 }}>Live Chat</Text>
+              </Pressable>
+)}
             {cleanWa !== "" && (
               <Pressable
                 onPress={() => {

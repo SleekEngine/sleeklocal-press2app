@@ -14,6 +14,7 @@ import type {
 } from '../../types';
 import { desktopAPI } from '../../api/bridge';
 import { applyAppRename, computeMonogram } from '../../utils/projectNaming';
+import { contrastRatio, deriveDarkHex, pickContrastInk } from '../../utils/themeColor';
 
 const BUNDLE_ID_RE = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -35,6 +36,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
 }) => {
   const [customIcon, setCustomIcon] = useState<CustomIconInfo | null>(null);
   const [iconBusy, setIconBusy] = useState(false);
+  const [confirmResetIcon, setConfirmResetIcon] = useState(false);
   const [shotBusy, setShotBusy] = useState(false);
   const [shotPack, setShotPack] = useState<StoreScreenshotPackResult | null>(null);
   const [bundleIdDraft, setBundleIdDraft] = useState(project.publish.bundle_id || '');
@@ -49,12 +51,20 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
   }, [project.slug, project.publish.splash_bg]);
 
   useEffect(() => {
+    setCustomIcon(null);
+    setShotPack(null);
     if (!desktopAPI.isDesktop()) return;
+    let active = true;
     void desktopAPI
       .getCustomIcon(project.slug)
-      .then((info) => setCustomIcon(info))
+      .then((info) => {
+        if (active) setCustomIcon(info);
+      })
       .catch(() => {});
-  }, [project.slug]);
+    return () => {
+      active = false;
+    };
+  }, [project.slug, project.publish.custom_icon_path]);
 
   const bundleIdInvalid = bundleIdDraft.trim() === '' || !BUNDLE_ID_RE.test(bundleIdDraft.trim());
   const bundleIdDefaultWarn = !bundleIdInvalid && bundleIdDraft.trim().toLowerCase().startsWith('com.sleeklocal.');
@@ -63,6 +73,15 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
   const splashBg = HEX_COLOR_RE.test((project.publish.splash_bg || '').trim())
     ? (project.publish.splash_bg || '#0A0B0E').trim()
     : '#0A0B0E';
+  const splashIsDark = pickContrastInk(splashBg) === '#FFFFFF';
+  const splashMonogramColor =
+    splashIsDark && contrastRatio(accent, splashBg) < 4.5
+      ? (project.theme.dark_hex && contrastRatio(project.theme.dark_hex, splashBg) >= 4.5
+          ? project.theme.dark_hex
+          : deriveDarkHex(accent))
+      : accent;
+  const splashCaptionColor = splashIsDark ? 'rgba(241,242,244,0.72)' : 'rgba(15,23,42,0.68)';
+  const splashNameColor = splashIsDark ? '#F1F2F4' : '#0F172A';
   const rawInitials = (project.publish.icon_initials || '').trim();
   const initials =
     rawInitials && !/^\d+$/.test(rawInitials) ? rawInitials.toUpperCase() : computeMonogram(project.name);
@@ -149,7 +168,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="field-label" htmlFor="publish-bundle-id-input">Unique App ID (Bundle ID)</label>
+                    <label className="field-label" htmlFor="publish-bundle-id-input">Store App ID (e.g. com.yourstore.app)</label>
                     <input
                       id="publish-bundle-id-input"
                       className="input mono"
@@ -294,10 +313,41 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                         <span className="badge badge-ok mono" style={{ fontSize: 10 }}>
                           {customIcon.width}×{customIcon.height} Ready
                         </span>
-                        <button className="btn btn-ghost btn-sm" disabled={iconBusy} onClick={() => void handleClearCustomIcon()} title="Reset to letter icon">
-                          <Trash2 size={11} />
-                          <span>Reset</span>
-                        </button>
+                        {confirmResetIcon ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ background: 'var(--danger)', borderColor: 'var(--danger)', color: '#FFFFFF' }}
+                              disabled={iconBusy}
+                              onClick={() => {
+                                setConfirmResetIcon(false);
+                                void handleClearCustomIcon();
+                              }}
+                            >
+                              Confirm Reset
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              disabled={iconBusy}
+                              onClick={() => setConfirmResetIcon(false)}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            disabled={iconBusy}
+                            onClick={() => setConfirmResetIcon(true)}
+                            title="Reset to letter icon"
+                          >
+                            <Trash2 size={11} />
+                            <span>Reset</span>
+                          </button>
+                        )}
                       </>
 )}
                   </div>
@@ -333,7 +383,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                         borderRadius: 18,
                         padding: '10px 10px 8px',
                         background: 'linear-gradient(155deg, #1b1f2a 0%, #101218 65%, #161b24 100%)',
-                        border: '1px solid rgba(255,255,255,0.1)',
+                        border: '1px solid rgba(255,255,255,0.18)',
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'space-between',
@@ -367,10 +417,10 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                                 height: 34,
                                 borderRadius: 9,
                                 background: splashBg,
-                                border: `1.5px solid ${accent}`,
+                                border: `1.5px solid ${splashMonogramColor}`,
                                 display: 'grid',
                                 placeItems: 'center',
-                                color: accent,
+                                color: splashMonogramColor,
                                 fontWeight: 800,
                                 fontSize: 11.5,
                                 boxShadow: '0 4px 10px rgba(0,0,0,0.4)'
@@ -426,7 +476,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                         height: 210,
                         borderRadius: 18,
                         background: splashBg,
-                        border: '1px solid rgba(255,255,255,0.1)',
+                        border: '1px solid rgba(255,255,255,0.18)',
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'center',
@@ -453,11 +503,11 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                             width: 48,
                             height: 48,
                             borderRadius: 14,
-                            border: `2px solid ${accent}`,
-                            background: `${accent}18`,
+                            border: `2px solid ${splashMonogramColor}`,
+                            background: `${splashMonogramColor}1F`,
                             display: 'grid',
                             placeItems: 'center',
-                            color: accent,
+                            color: splashMonogramColor,
                             fontWeight: 800,
                             fontSize: 16
                           }}
@@ -469,7 +519,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                         style={{
                           fontSize: 11.5,
                           fontWeight: 600,
-                          color: '#f1f2f4',
+                          color: splashNameColor,
                           textAlign: 'center',
                           maxWidth: '100%',
                           overflow: 'hidden',
@@ -479,12 +529,12 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                       >
                         {project.name}
                       </div>
-                      <span style={{ fontSize: 8.5, color: 'rgba(241,242,244,0.45)', letterSpacing: '0.07em', textTransform: 'uppercase' }}>
+                      <span style={{ fontSize: 8.5, color: splashCaptionColor, letterSpacing: '0.07em', textTransform: 'uppercase' }}>
                         Loading Screen
                       </span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-                      <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Launch Splash</span>
+                      <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Loading Screen</span>
                       {onOpenSplashDesigner && (
                         <button
                           type="button"
@@ -520,7 +570,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                           height: 112,
                           borderRadius: 28,
                           background: splashBg,
-                          border: '1px solid rgba(255,255,255,0.12)',
+                          border: '1px solid rgba(255,255,255,0.18)',
                           position: 'relative',
                           display: 'grid',
                           placeItems: 'center',
@@ -556,11 +606,11 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
                                 width: 52,
                                 height: 52,
                                 borderRadius: 14,
-                                border: `2px solid ${accent}`,
-                                background: `${accent}22`,
+                                border: `2px solid ${splashMonogramColor}`,
+                                background: `${splashMonogramColor}24`,
                                 display: 'grid',
                                 placeItems: 'center',
-                                color: accent,
+                                color: splashMonogramColor,
                                 fontWeight: 800,
                                 fontSize: 16
                               }}
@@ -657,7 +707,7 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
 ))}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-soft)' }}>
-                      iPhone 16 / 17 / 18 Pro Max primary listing screenshots (all tab screens)
+                      iPhone 16 / 17 / 18 Pro Max primary listing screenshots (all main pages)
                     </div>
                   </div>
 
@@ -700,14 +750,14 @@ export const PublishIdentityTab: React.FC<PublishIdentityTabProps> = ({
 ))}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-soft)' }}>
-                      Crisp 9:16 Android phone store listing images across every tab screen
+                      Crisp 9:16 Android phone store listing images across every main page
                     </div>
                   </div>
 
                   {/* Format 3: Google Play Feature Graphic */}
                   <div className="bento-subtile" style={{ padding: 13, gap: 10 }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <span style={{ fontWeight: 600, fontSize: 12.5 }}>Play Feature Graphic</span>
+                      <span style={{ fontWeight: 600, fontSize: 12.5 }}>Google Play Banner</span>
                       <span className="badge badge-ok mono" style={{ fontSize: 10 }}>1024 × 500</span>
                     </div>
                     <div

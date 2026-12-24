@@ -23,18 +23,22 @@ func buildPostDetailRouteTSX(enableTTS, enableAudio bool) string {
 
 	return fmt.Sprintf(`// SleekLocal Press2App — Live WordPress Article Reader (Gutenberg Parser, Comments, Related Posts, Offline Save)
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import Feather from "@expo/vector-icons/Feather";
+import schema from "../../config/app-schema.json";
 import { GutenbergRenderer } from "../../core/components/GutenbergRenderer";%s%s
 import { useThemeTokens } from "../../hooks/useThemeTokens";
 import { useStore } from "../../core/state/StoreContext";
 import {
+  SAMPLE_POSTS,
   WordPressComment,
   WordPressPost,
   fetchPostComments,
   fetchWordPressPost,
   fetchWordPressPostsPage,
+  findSamplePost,
   isOfflineSource,
   blockAuthorName,
   getBlockedAuthors,
@@ -44,7 +48,7 @@ import { parseHtmlToGutenbergNodes } from "../../core/utils/gutenbergParser";
 import { estimateReadingMinutes, stripHtml } from "../../core/utils/html";
 import { resolveDeepLinkTargetAsync } from "../../core/utils/deepLinks";
 import { shareContent } from "../../core/utils/share";
-import { cacheArticleOffline, getCachedArticle, hydrateOfflineArticles } from "../../core/storage/offlineReader";
+import { cacheArticleOffline, getCachedArticle, hydrateOfflineArticles, removeCachedArticle } from "../../core/storage/offlineReader";
 
 export default function PostDetailRoute() {
   const router = useRouter();
@@ -104,6 +108,11 @@ export default function PostDetailRoute() {
               content: { rendered: cached.body },
             });
             setSavedOffline(true);
+          } else {
+            const samplePost = findSamplePost(targetId > 0 ? targetId : rawId);
+            setPost(samplePost);
+            setRelated(SAMPLE_POSTS.filter((rp) => rp.id !== samplePost.id));
+            setSavedOffline(false);
           }
           return;
         }
@@ -183,8 +192,24 @@ export default function PostDetailRoute() {
   const plainBody = useMemo(() => stripHtml(rawHtml), [rawHtml]);
   const readMins = useMemo(() => estimateReadingMinutes(rawHtml), [rawHtml]);%s
 
-  const handleSaveOffline = async () => {
+  const postDetailProps = useMemo(() => {
+    const screens = (schema.screens || []) as Array<{ id?: string; blocks?: Array<{ type?: string; props?: Record<string, unknown> }> }>;
+    for (const sc of screens) {
+      const blk = (sc.blocks || []).find((b) => b.type === "post_detail");
+      if (blk?.props) return blk.props;
+    }
+    return {} as Record<string, unknown>;
+  }, []);
+  const showFontControls = postDetailProps.show_font_controls !== false;
+  const showUgcReport = postDetailProps.show_ugc_report !== false;
+
+  const handleToggleOffline = async () => {
     if (!post) return;
+    if (savedOffline) {
+      await removeCachedArticle(String(post.id));
+      setSavedOffline(false);
+      return;
+    }
     await cacheArticleOffline({
       id: String(post.id),
       title: post.title.rendered,
@@ -197,7 +222,15 @@ export default function PostDetailRoute() {
   };
 
   const handleSubmitComment = async () => {
-    if (!post || !commentBody.trim() || submittingComment) return;
+    if (!post || submittingComment) return;
+    if (!commentBody.trim()) {
+      setCommentFeedback("Please write a comment before posting.");
+      return;
+    }
+    if (isOfflineSource()) {
+      setCommentFeedback("Connect your live WordPress site to post comments.");
+      return;
+    }
     setSubmittingComment(true);
     setCommentFeedback("");
     try {
@@ -267,7 +300,53 @@ export default function PostDetailRoute() {
   const dateLabel = post.date ? post.date.slice(0, 10): "";
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: 40 }} style={{ flex: 1, backgroundColor: tokens.bg }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: tokens.bg }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+    <Stack.Screen
+      options={{
+        title: "",
+        headerRight: () => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={savedOffline ? "Remove offline bookmark" : "Bookmark article offline"}
+              hitSlop={8}
+              onPress={() => void handleToggleOffline()}
+              style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}
+            >
+              <Feather name="bookmark" size={18} color={savedOffline ? "#059669" : tokens.text} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Share article"
+              hitSlop={8}
+              onPress={() => void shareContent({ title: post.title.rendered, message: post.title.rendered, url: post.link || undefined })}
+              style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}
+            >
+              <Feather name="share-2" size={18} color={tokens.text} />
+            </Pressable>
+            {showUgcReport && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Report article"
+                hitSlop={8}
+                onPress={() => router.push({ pathname: "/report-content", params: { targetId: String(post.id), targetType: "post" } } as never)}
+                style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" }}
+              >
+                <Feather name="flag" size={16} color={tokens.muted} />
+              </Pressable>
+            )}
+          </View>
+        ),
+      }}
+    />
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ paddingBottom: 40 }}
+      style={{ flex: 1, backgroundColor: tokens.bg }}
+    >
       {hero !== "" && (
         <Image source={{ uri: hero }} recyclingKey={"art-hero-" + post.id} cachePolicy="memory-disk" contentFit="cover" style={{ width: "100%%", height: 220 }} />
 )}
@@ -275,47 +354,52 @@ export default function PostDetailRoute() {
         <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.accent }}>
           {author} · {dateLabel} · {readMins} min read
         </Text>
-        <Text style={{ fontSize: 22, fontWeight: "800", color: tokens.text, lineHeight: 30, fontFamily: tokens.headingFont }}>{post.title.rendered}</Text>
+        <Text style={{ fontSize: 22, fontWeight: "800", color: tokens.text, lineHeight: 30, fontFamily: tokens.headingFont }}>{post.title.rendered}</Text>%s%s
 
-        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          <Pressable
-            onPress={() => void handleSaveOffline()}
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, borderWidth: 1, borderColor: borderCol, backgroundColor: tokens.card }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: "700", color: savedOffline ? "#059669": tokens.text }}>
-              {savedOffline ? "Saved Offline": "Save Offline"}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => void shareContent({ title: post.title.rendered, message: post.title.rendered, url: post.link || undefined })}
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, borderWidth: 1, borderColor: borderCol, backgroundColor: tokens.card }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.text }}>Share</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => router.push({ pathname: "/report-content", params: { targetId: String(post.id), targetType: "post" } } as never)}
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, borderWidth: 1, borderColor: borderCol, backgroundColor: tokens.card }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.muted }}>Report Content</Text>
-          </Pressable>
-        </View>%s%s
+        <GutenbergRenderer accentHex={tokens.accent} dark={tokens.isDark} showFontControls={showFontControls} nodes={nodes} />
 
-        <GutenbergRenderer accentHex={tokens.accent} dark={tokens.isDark} nodes={nodes} />
-
-        {/* Related Posts (exclude current post ID) */}
+        {/* Related Posts (exclude current post ID, with thumbnails) */}
         {related.length > 0 && (
           <View style={{ gap: 8, marginTop: 12 }}>
             <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.text }}>Related Articles</Text>
-            {related.map((rp) => (
-              <Pressable
-                key={rp.id}
-                onPress={() => router.push(("/post/" + rp.id) as never)}
-                style={{ backgroundColor: tokens.card, borderRadius: 12, borderWidth: 1, borderColor: borderCol, padding: 12, gap: 4 }}
-              >
-                <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.text }}>{rp.title.rendered}</Text>
-                <Text style={{ fontSize: 12, color: tokens.muted }} numberOfLines={2}>{rp.excerpt.rendered}</Text>
-              </Pressable>
-))}
+            {related.map((rp) => {
+              const rpFm = rp._embedded?.["wp:featuredmedia"]?.[0];
+              const rpThumb = rpFm?.media_details?.sizes?.medium?.source_url || rpFm?.source_url || "";
+              return (
+                <Pressable
+                  key={rp.id}
+                  onPress={() => router.push(("/post/" + rp.id) as never)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                    backgroundColor: tokens.card,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: borderCol,
+                    padding: 10,
+                  }}
+                >
+                  {rpThumb !== "" ? (
+                    <Image
+                      source={{ uri: rpThumb }}
+                      recyclingKey={"rel-post-" + rp.id}
+                      cachePolicy="memory-disk"
+                      contentFit="cover"
+                      style={{ width: 64, height: 64, borderRadius: 9 }}
+                    />
+                  ) : (
+                    <View style={{ width: 64, height: 64, borderRadius: 9, backgroundColor: borderCol, alignItems: "center", justifyContent: "center" }}>
+                      <Feather name="book-open" size={18} color={tokens.muted} />
+                    </View>
+                  )}
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.text }} numberOfLines={2}>{rp.title.rendered}</Text>
+                    <Text style={{ fontSize: 12, color: tokens.muted }} numberOfLines={2}>{rp.excerpt.rendered}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
 )}
 
@@ -367,7 +451,7 @@ export default function PostDetailRoute() {
               </Text>
               {replyToId > 0 && (
                 <Pressable onPress={() => setReplyToId(0)}>
-                  <Text style={{ fontSize: 12, color: "#DC2626" }}>Cancel Reply</Text>
+                  <Text style={{ fontSize: 12, color: tokens.errorText }}>Cancel Reply</Text>
                 </Pressable>
 )}
             </View>
@@ -378,7 +462,7 @@ export default function PostDetailRoute() {
                   onChangeText={setGuestName}
                   placeholder="Name"
                   placeholderTextColor={tokens.muted}
-                  style={{ flex: 1, color: tokens.text, borderWidth: 1, borderColor: borderCol, borderRadius: 10, padding: 10, fontSize: 13 }}
+                  style={{ flex: 1, minWidth: 0, color: tokens.text, borderWidth: 1, borderColor: borderCol, borderRadius: 10, padding: 10, fontSize: 13 }}
                 />
                 <TextInput
                   value={guestEmail}
@@ -387,7 +471,7 @@ export default function PostDetailRoute() {
                   placeholderTextColor={tokens.muted}
                   keyboardType="email-address"
                   autoCapitalize="none"
-                  style={{ flex: 1, color: tokens.text, borderWidth: 1, borderColor: borderCol, borderRadius: 10, padding: 10, fontSize: 13 }}
+                  style={{ flex: 1, minWidth: 0, color: tokens.text, borderWidth: 1, borderColor: borderCol, borderRadius: 10, padding: 10, fontSize: 13 }}
                 />
               </View>
 )}
@@ -403,7 +487,14 @@ export default function PostDetailRoute() {
             <Pressable
               disabled={submittingComment || !commentBody.trim()}
               onPress={() => void handleSubmitComment()}
-              style={{ backgroundColor: tokens.accent, paddingVertical: 11, borderRadius: 10, borderCurve: "continuous", alignItems: "center" }}
+              style={{
+                backgroundColor: tokens.accent,
+                opacity: submittingComment || !commentBody.trim() ? 0.45 : 1,
+                paddingVertical: 11,
+                borderRadius: 10,
+                borderCurve: "continuous",
+                alignItems: "center",
+              }}
             >
               <Text style={{ color: tokens.accentInk, fontWeight: "700", fontSize: 13.5 }}>
                 {submittingComment ? "Posting...": "Post Comment"}
@@ -413,6 +504,7 @@ export default function PostDetailRoute() {
         </View>
       </View>
     </ScrollView>
+    </KeyboardAvoidingView>
 );
 }
 `, ttsImport, audioImport, audioHook, ttsJSX, audioJSX)
@@ -467,9 +559,10 @@ interface GutenbergRendererProps {
   nodes: GutenbergNode[];
   accentHex?: string;
   dark?: boolean;
+  showFontControls?: boolean;
 }
 
-export function GutenbergRenderer({ nodes, accentHex = "#0284C7", dark = false }: GutenbergRendererProps) {
+export function GutenbergRenderer({ nodes, accentHex = "#0284C7", dark = false, showFontControls = true }: GutenbergRendererProps) {
   const { width } = useWindowDimensions();
   const [fontScale, setFontScale] = useState(1);
   const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
@@ -480,6 +573,7 @@ export function GutenbergRenderer({ nodes, accentHex = "#0284C7", dark = false }
 
   return (
     <View style={{ gap: 14 }}>
+      {showFontControls && (
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
         <Pressable
           onPress={() => setFontScale((s) => Math.max(0.85, Number((s - 0.1).toFixed(2))))}
@@ -494,6 +588,7 @@ export function GutenbergRenderer({ nodes, accentHex = "#0284C7", dark = false }
           <Text style={{ color: fg, fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] }}>A+</Text>
         </Pressable>
       </View>
+      )}
 
       {nodes.map((node) => {
         switch (node.kind) {

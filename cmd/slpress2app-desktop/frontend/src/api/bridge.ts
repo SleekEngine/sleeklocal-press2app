@@ -189,6 +189,7 @@ export const desktopAPI = {
   pickAndSetCustomIcon: (slug: string) => invoke<CustomIconInfo>('PickAndSetCustomIcon', slug),
   getCustomIcon: (slug: string) => invoke<CustomIconInfo>('GetCustomIcon', slug),
   clearCustomIcon: (slug: string) => invoke<CustomIconInfo>('ClearCustomIcon', slug),
+  pickKeystoreFile: () => invoke<{ cancelled: boolean; path: string }>('PickKeystoreFile'),
   pickAndImportProjectMedia: (slug: string) => invoke<ProjectMediaItem>('PickAndImportProjectMedia', slug),
   listProjectMedia: (slug: string) => invoke<ProjectMediaItem[]>('ListProjectMedia', slug),
   deleteProjectMedia: (slug: string, filename: string) =>

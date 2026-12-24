@@ -59,23 +59,32 @@ func validatePatchOps(proj project.AppProject, ops []PatchOp, enforceLock bool) 
 		validPresets[p.ID] = true
 	}
 
+	// Deep-clone proj so multi-op batches are validated sequentially against the mutating state
+	// (prevents batch lock bypasses such as delete_block + reorder_blocks or add_block before a locked block).
+	var working project.AppProject
+	if rawProj, err := json.Marshal(proj); err != nil {
+		return nil, err
+	} else if err := json.Unmarshal(rawProj, &working); err != nil {
+		return nil, err
+	}
+
 	resolvedScreenIDs := make([]string, len(ops))
 	for i, op := range ops {
 		targetScreenID := ""
 		switch op.Op {
 		case "add_block", "update_block", "delete_block", "reorder_blocks", "apply_preset":
-			targetScreenID = resolveTargetScreenID(proj, op)
+			targetScreenID = resolveTargetScreenID(working, op)
 		default:
 			targetScreenID = strings.TrimSpace(op.ScreenID)
 		}
 		resolvedScreenIDs[i] = targetScreenID
 
 		if enforceLock {
-			if err := project.CheckAgentWriteAllowed(proj, targetScreenID, op.BlockID, true); err != nil {
+			if err := project.CheckAgentWriteAllowed(working, targetScreenID, op.BlockID, true); err != nil {
 				return nil, err
 			}
 			if op.Op == "reorder_blocks" && targetScreenID != "" {
-				for _, scr := range proj.Screens {
+				for _, scr := range working.Screens {
 					if scr.ID == targetScreenID {
 						byID := map[string]project.Block{}
 						for _, b := range scr.Blocks {
@@ -96,6 +105,24 @@ func validatePatchOps(proj project.AppProject, ops []PatchOp, enforceLock bool) 
 						}
 						if err := project.CheckReorderRespectsBlockLocks(scr.Blocks, reordered, scr.ID, true); err != nil {
 							return nil, err
+						}
+						break
+					}
+				}
+			}
+			if op.Op == "add_block" && op.Position != nil && targetScreenID != "" {
+				for _, scr := range working.Screens {
+					if scr.ID == targetScreenID {
+						blocks := scr.Blocks
+						pos := *op.Position
+						if pos >= 0 && pos < len(blocks) {
+							candidate := make([]project.Block, 0, len(blocks)+1)
+							candidate = append(candidate, blocks[:pos]...)
+							candidate = append(candidate, project.Block{ID: "__pending_insert__"})
+							candidate = append(candidate, blocks[pos:]...)
+							if err := project.CheckReorderRespectsBlockLocks(blocks, candidate, scr.ID, true); err != nil {
+								return nil, err
+							}
 						}
 						break
 					}
@@ -214,6 +241,18 @@ func validatePatchOps(proj project.AppProject, ops []PatchOp, enforceLock bool) 
 			}
 		default:
 			return nil, ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Unsupported AI patch op %q.", op.Op), "", false)
+		}
+
+		// Apply each op sequentially to the cloned working copy so subsequent ops in the batch
+		// validate against the updated project state.
+		if _, applyErr := applySingleOp(&working, op, targetScreenID); applyErr != nil {
+			return nil, applyErr
+		}
+	}
+
+	if enforceLock {
+		if err := project.CheckProjectDiffRespectsLocks(proj, working); err != nil {
+			return nil, err
 		}
 	}
 	return resolvedScreenIDs, nil
@@ -582,10 +621,17 @@ Theme fields for update_theme: primary_hex, dark_hex, theme_mode (light|dark|sys
 Key layout & block presets inside props:
 - header: props.header_style ("standard"|"search"|"editorial"), props.logo_display ("text"|"logo_text"|"logo_only"), props.logo_url (optional local-asset: or https:// URL), props.subtitle, props.right_badge, props.search_placeholder
 - hero_slider: props.hero_style ("card"|"full_bleed"|"split_promo"), props.badge, props.subtitle, props.cta_label, props.photo
-- product_grid / posts_feed: props.pagination_style ("infinite"|"load_more"|"numbered"), props.per_page (4-40)
+- product_grid / posts_feed: props.pagination_style ("infinite"|"load_more"|"numbered"), props.per_page (4-40), product_grid props.show_filter_sheet (bool — multi-attribute filter bottom sheet)
+- product_detail: props.pdp_preset ("classic"|"editorial"|"compact"), props.details_style ("tabs"|"accordion"), props.show_size_guide (bool), props.size_guide_slug (WP page slug e.g. "size-guide")
+- category_grid: data_binding ("woo:categories"|"wp:categories"), props.columns (2|3), props.card_style ("photo_overlay"|"clean_tile"), props.show_count (bool), props.show_subcategories (bool)
+- image_gallery: props.layout ("grid_2"|"grid_3"|"strip"), props.aspect ("square"|"portrait"|"wide"), props.items ([{photo, image_url, caption}])
+- menu_list: data_binding ("custom"|"woo:all"), props.show_photos (bool), props.button_action ("quick_add"|"book"), props.items ([{title, price, tag, desc, photo, image_url}])
+- newsletter_card: props.incentive, props.button_label, props.card_style ("soft_tint"|"brand_gradient")
+- order_status_card: data_binding ("woo:orders"), props.show_on_home (bool), props.label, props.preview_state ("processing"|"shipped"|"hidden")
+- before_after: props.before_photo, props.after_photo, props.before_label, props.after_label, props.caption
 - quick_action_grid: props.columns (3|4), props.items ([{label, icon, target, color}])
 - listing_cards: data_binding ("custom"|"woo:all"|"woo:featured"|"wp:latest_posts"|"wp:cpt"), props.cpt_slug (REST slug e.g. "properties" when wp:cpt), props.limit, props.layout ("stack"|"compact"), props.subtitle, props.items ([{badge, price, title, location, specs[], photo}])
-- loyalty_card: data_binding ("custom"|"woo:orders"), props.sync_orders (bool — counts completed WooCommerce orders live), props.program_name, props.tier, props.stamps_total, props.reward_label, props.code
+- loyalty_card: data_binding ("custom"|"woo:orders"), props.sync_orders (bool), props.points_source ("custom"|"orders"|"woo_points"), props.program_name, props.tier, props.stamps_total, props.reward_label, props.code
 - props.style: {"bg_color":"#RRGGBB"|"transparent", "text_color":"#RRGGBB", "font_preset":"inter"|"serif"|"geometric", "font_size":"sm"|"md"|"lg", "text_align":"left"|"center", "radius":"sharp"|"soft"|"pill", "card_style":"flat"|"soft"|"elevated"|"outlined"}
 - props.spacing: {"preset":"tight"|"normal"|"roomy", "full_bleed":true|false, "mt":0, "mb":0, "py":0, "px":0}
 Strict rules:

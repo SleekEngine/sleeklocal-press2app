@@ -1,9 +1,13 @@
 package project
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/url"
+	"os"
 	"strings"
 
+	"github.com/SleekEngine/sleeklocal-press2app/internal/config"
 	"github.com/SleekEngine/sleeklocal-press2app/internal/ipc"
 	"github.com/SleekEngine/sleeklocal-press2app/internal/wpbridge"
 )
@@ -96,6 +100,9 @@ type AuthScreenConfig struct {
 	Subtitle         string `json:"subtitle,omitempty"`
 	RegisterHeadline string `json:"register_headline,omitempty"`
 	RegisterSubtitle string `json:"register_subtitle,omitempty"`
+	ResetHeadline    string `json:"reset_headline,omitempty"`
+	ResetSubtitle    string `json:"reset_subtitle,omitempty"`
+	ResetButton      string `json:"reset_button,omitempty"`
 	AllowGuestBrowse *bool  `json:"allow_guest_browse,omitempty"`
 }
 
@@ -495,6 +502,9 @@ func NormalizeSystemScreensConfig(src *SystemScreensConfig, proj AppProject) Sys
 	out.Auth.Subtitle = nonEmptyStr(out.Auth.Subtitle, "Sign in to sync your cart, track orders, and manage saved items.")
 	out.Auth.RegisterHeadline = nonEmptyStr(out.Auth.RegisterHeadline, "Create your account")
 	out.Auth.RegisterSubtitle = nonEmptyStr(out.Auth.RegisterSubtitle, "Enjoy faster checkout, order tracking, and saved favorites.")
+	out.Auth.ResetHeadline = nonEmptyStr(out.Auth.ResetHeadline, "Reset Password")
+	out.Auth.ResetSubtitle = nonEmptyStr(out.Auth.ResetSubtitle, "Enter your account email to receive reset instructions.")
+	out.Auth.ResetButton = nonEmptyStr(out.Auth.ResetButton, "Send Reset Link")
 
 	// 4. Empty States
 	switch strings.ToLower(strings.TrimSpace(out.EmptyStates.IllustrationStyle)) {
@@ -516,7 +526,7 @@ func NormalizeSystemScreensConfig(src *SystemScreensConfig, proj AppProject) Sys
 	out.EmptyStates.Orders.CtaLabel = nonEmptyStr(out.EmptyStates.Orders.CtaLabel, "Start Shopping")
 
 	out.EmptyStates.Wishlist.Headline = nonEmptyStr(out.EmptyStates.Wishlist.Headline, "Nothing saved yet")
-	out.EmptyStates.Wishlist.Message = nonEmptyStr(out.EmptyStates.Wishlist.Message, "Tap Save on any item to keep it handy for later.")
+	out.EmptyStates.Wishlist.Message = nonEmptyStr(out.EmptyStates.Wishlist.Message, "Tap the heart icon on any item to save it for later.")
 	out.EmptyStates.Wishlist.CtaLabel = nonEmptyStr(out.EmptyStates.Wishlist.CtaLabel, "Explore Picks")
 
 	// 5. Offline & 404 Not Found
@@ -524,7 +534,7 @@ func NormalizeSystemScreensConfig(src *SystemScreensConfig, proj AppProject) Sys
 	out.OfflineNotFound.OfflineMessage = nonEmptyStr(out.OfflineNotFound.OfflineMessage, "Viewing cached products & articles. Reconnect to refresh.")
 	out.OfflineNotFound.OfflineRetryLabel = nonEmptyStr(out.OfflineNotFound.OfflineRetryLabel, "Retry")
 	out.OfflineNotFound.NotFoundHeadline = nonEmptyStr(out.OfflineNotFound.NotFoundHeadline, "Page not found")
-	out.OfflineNotFound.NotFoundMessage = nonEmptyStr(out.OfflineNotFound.NotFoundMessage, "The screen or link you opened isn't available in this app.")
+	out.OfflineNotFound.NotFoundMessage = nonEmptyStr(out.OfflineNotFound.NotFoundMessage, "The page or link you opened isn't available in this app.")
 	out.OfflineNotFound.NotFoundCtaLabel = nonEmptyStr(out.OfflineNotFound.NotFoundCtaLabel, "Back to Home")
 
 	// 6. Native Legal Pages & Policies Hub
@@ -663,6 +673,7 @@ type PublishConfig struct {
 	SupportWhatsApp        string  `json:"support_whatsapp,omitempty"`
 	SupportPhone           string  `json:"support_phone,omitempty"`
 	SupportEmail           string  `json:"support_email,omitempty"`
+	SupportChatURL         string  `json:"support_chat_url,omitempty"`
 	LastExportedDir        string  `json:"last_exported_dir,omitempty"`
 	LastExportedAt         string  `json:"last_exported_at,omitempty"`
 }
@@ -690,12 +701,14 @@ type AppProject struct {
 
 // SnapshotMeta describes a saved project snapshot for 1-click Undo / Restore.
 type SnapshotMeta struct {
-	ID        string `json:"id"`
-	AppSlug   string `json:"app_slug"`
-	Label     string `json:"label"`
-	Auto      bool   `json:"auto"`
-	CreatedAt string `json:"created_at"`
-	SizeBytes int64  `json:"size_bytes"`
+	ID          string `json:"id"`
+	AppSlug     string `json:"app_slug"`
+	Label       string `json:"label"`
+	Auto        bool   `json:"auto"`
+	CreatedAt   string `json:"created_at"`
+	SizeBytes   int64  `json:"size_bytes"`
+	ScreenCount int    `json:"screen_count,omitempty"`
+	BlockCount  int    `json:"block_count,omitempty"`
 }
 
 // BlockCatalogItem describes a built-in draggable offline visual block.
@@ -707,31 +720,37 @@ type BlockCatalogItem struct {
 	DefaultBind string `json:"default_bind"`
 }
 
-// BuiltInBlockCatalog returns all 39 pure-JSON offline visual blocks organized across 4 calm categories.
+// BuiltInBlockCatalog returns all 45 pure-JSON offline visual blocks organized across 4 calm categories.
 func BuiltInBlockCatalog() []BlockCatalogItem {
 	return []BlockCatalogItem{
-		// A. Commerce (12)
-		{Type: "hero_slider", Label: "Hero Banner", Category: "Commerce", Description: "Editorial spotlight card with call-to-action", DefaultBind: "custom"},
-		{Type: "bento_grid", Label: "Bento Collection Grid", Category: "Commerce", Description: "1 tall primary feature tile + 2 stacked tiles (3-across on Tablet/Fold)", DefaultBind: "woo:featured"},
+		// A. Commerce (15)
+		{Type: "hero_slider", Label: "Top Spotlight Banner", Category: "Commerce", Description: "Spotlight banner card with customizable headline and button link", DefaultBind: "custom"},
+		{Type: "bento_grid", Label: "Featured Showcase Grid", Category: "Commerce", Description: "1 main featured card + 2 stacked collection cards (3-across on tablets)", DefaultBind: "woo:featured"},
 		{Type: "category_strip", Label: "Category Strip", Category: "Commerce", Description: "Thumb-scrollable category filter pills", DefaultBind: "woo:categories"},
+		{Type: "category_grid", Label: "Category Grid", Category: "Commerce", Description: "2- or 3-column visual category photo cards with item counts and subcategory drill-down", DefaultBind: "woo:categories"},
 		{Type: "product_grid", Label: "Product Grid", Category: "Commerce", Description: "2-column native product cards with Quick Add", DefaultBind: "woo:featured"},
 		{Type: "product_carousel", Label: "Product Carousel", Category: "Commerce", Description: "Horizontal swipeable product row (featured, newest, on sale, or recently viewed)", DefaultBind: "woo:featured"},
 		{Type: "tabbed_feed", Label: "Tabbed Feed", Category: "Commerce", Description: "Inline category filter tabs switching live products or posts in place", DefaultBind: "woo:featured"},
 		{Type: "flash_sale_countdown", Label: "Flash Sale Countdown", Category: "Commerce", Description: "Live countdown timer strip with promo badge and tap action", DefaultBind: "woo:on_sale"},
+		{Type: "menu_list", Label: "Menu & Service List", Category: "Commerce", Description: "Compact photo rows with dietary or duration pill, price, and Quick Add or Book button", DefaultBind: "custom"},
 		{Type: "pricing_tiers", Label: "Pricing & Plan Tiers", Category: "Commerce", Description: "Structured plan or package cards with price, billing badge, feature bullets, and action button", DefaultBind: "custom"},
 		{Type: "loyalty_card", Label: "Loyalty & Member Pass", Category: "Commerce", Description: "Branded digital member pass with stamp progress bar and copyable reward code", DefaultBind: "custom"},
+		{Type: "order_status_card", Label: "Active Order Tracker", Category: "Commerce", Description: "Compact active order status banner on Home that hides automatically when empty", DefaultBind: "woo:orders"},
 		{Type: "product_detail", Label: "Product Detail", Category: "Commerce", Description: "Gallery, price, description, and sticky Add to Cart", DefaultBind: "woo:product_current"},
 		{Type: "cart_summary", Label: "Cart & Totals", Category: "Commerce", Description: "Line items, free-shipping bar, quantity stepper, and subtotal", DefaultBind: "woo:cart"},
 		{Type: "checkout_handoff", Label: "Safe Checkout", Category: "Commerce", Description: "Secure WooCommerce checkout button", DefaultBind: "woo:checkout"},
 
-		// B. Conversion & Media (9)
+		// B. Conversion & Media (12)
 		{Type: "announcement_bar", Label: "Announcement Bar", Category: "Conversion & Media", Description: "Compact top promo or free-shipping ticker bar with optional code", DefaultBind: "custom"},
 		{Type: "stories_bar", Label: "Stories Bar", Category: "Conversion & Media", Description: "Circular highlight bubbles opening a tap-through promo story modal", DefaultBind: "custom"},
 		{Type: "promo_banner_grid", Label: "Promo Banner Grid", Category: "Conversion & Media", Description: "1 or 2 promo banners or sponsor cards", DefaultBind: "custom"},
+		{Type: "image_gallery", Label: "Image Gallery & Lightbox", Category: "Conversion & Media", Description: "2-col, 3-col, or horizontal photo showcase opening a swipeable fullscreen lightbox", DefaultBind: "custom"},
+		{Type: "before_after", Label: "Before & After Slider", Category: "Conversion & Media", Description: "Interactive draggable split-image comparison slider for transformations and portfolios", DefaultBind: "custom"},
+		{Type: "newsletter_card", Label: "Newsletter Sign-Up", Category: "Conversion & Media", Description: "Compact 1-line email signup card with incentive copy and instant confirmation", DefaultBind: "custom"},
 		{Type: "brand_strip", Label: "Brand Strip", Category: "Conversion & Media", Description: "Horizontal Shop by Brand or partner logo pill scroller", DefaultBind: "custom"},
 		{Type: "stats_counter", Label: "Stats Counter", Category: "Conversion & Media", Description: "Crisp 3-column metrics strip for trust, impact, members, or progress", DefaultBind: "custom"},
 		{Type: "reviews_carousel", Label: "Reviews Carousel", Category: "Conversion & Media", Description: "Horizontal customer review and star-rating cards (verified badges shown only from WooCommerce)", DefaultBind: "woo:reviews"},
-		{Type: "video_spotlight", Label: "Video Spotlight", Category: "Conversion & Media", Description: "Poster thumbnail with play badge opening YouTube or hosted MP4 safely", DefaultBind: "custom"},
+		{Type: "video_spotlight", Label: "Video Spotlight", Category: "Conversion & Media", Description: "Poster thumbnail with play badge opening YouTube, Vimeo, or hosted video safely", DefaultBind: "custom"},
 		{Type: "search_bar", Label: "Live Search", Category: "Conversion & Media", Description: "Instant product and post search bar with optional barcode scanner", DefaultBind: "woo:search"},
 		{Type: "cta_banner", Label: "Promo Card", Category: "Conversion & Media", Description: "Focused announcement or offer banner", DefaultBind: "custom"},
 
@@ -739,14 +758,14 @@ func BuiltInBlockCatalog() []BlockCatalogItem {
 		{Type: "posts_feed", Label: "Blog / News Feed", Category: "Content & Forms", Description: "WordPress articles feed with category badges", DefaultBind: "wp:latest_posts"},
 		{Type: "post_detail", Label: "Article Reader", Category: "Content & Forms", Description: "Distraction-free reading layout with Read Aloud audio and offline save", DefaultBind: "wp:post_current"},
 		{Type: "profile_card", Label: "Customer Profile", Category: "Content & Forms", Description: "Account card, saved orders, wishlist, and preferences", DefaultBind: "wp:account"},
-		{Type: "rich_text", Label: "Rich Text", Category: "Content & Forms", Description: "Formatted heading and body copy", DefaultBind: "custom"},
+		{Type: "rich_text", Label: "Text & Paragraph", Category: "Content & Forms", Description: "Formatted heading and body copy", DefaultBind: "custom"},
 		{Type: "feature_cards", Label: "Service / Feature Cards", Category: "Content & Forms", Description: "Structured service tiers or highlights", DefaultBind: "custom"},
 		{Type: "booking_slots", Label: "Booking & Time Slots", Category: "Content & Forms", Description: "Interactive date strip, time-slot pills, and instant booking confirmation", DefaultBind: "custom"},
 		{Type: "team_grid", Label: "Team / Experts Grid", Category: "Content & Forms", Description: "2-column or scrollable cards for stylists, doctors, coaches, speakers, or agents", DefaultBind: "custom"},
 		{Type: "schedule_timeline", Label: "Schedule / Timeline", Category: "Content & Forms", Description: "Chronological vertical agenda for classes, conferences, syllabi, or process steps", DefaultBind: "custom"},
-		{Type: "listing_cards", Label: "Listing & Property Cards", Category: "Content & Forms", Description: "Photo cards with price badge, save heart, location, and 3 spec chips for homes, autos, hotels, or services", DefaultBind: "custom"},
+		{Type: "listing_cards", Label: "Listing & Property Cards", Category: "Content & Forms", Description: "Photo cards with price badge, save heart, location, and 3 key details for homes, autos, hotels, or services", DefaultBind: "custom"},
 		{Type: "contact_form", Label: "Contact / Lead Form", Category: "Content & Forms", Description: "Clean mobile inquiry form with instant confirmation", DefaultBind: "custom"},
-		{Type: "faq_accordion", Label: "FAQ Accordion", Category: "Content & Forms", Description: "Expandable plain-English Q&A items", DefaultBind: "custom"},
+		{Type: "faq_accordion", Label: "Questions & Answers (FAQ)", Category: "Content & Forms", Description: "Expandable plain-English Q&A items", DefaultBind: "custom"},
 
 		// D. Layout (7)
 		{Type: "header", Label: "App Header", Category: "Layout", Description: "Clean mobile top bar with Standard, Search Header, and Editorial Masthead presets", DefaultBind: "custom"},
@@ -754,12 +773,12 @@ func BuiltInBlockCatalog() []BlockCatalogItem {
 		{Type: "location_hours", Label: "Location & Hours", Category: "Layout", Description: "Address card, Open/Closed badge, hours table, Tap-to-Call, and Open in Maps", DefaultBind: "custom"},
 		{Type: "trust_strip", Label: "Trust Strip", Category: "Layout", Description: "Compact shipping, returns, support hours, or guarantee icon row", DefaultBind: "custom"},
 		{Type: "legal_links", Label: "Legal & Privacy Links", Category: "Layout", Description: "Store-compliant links to Privacy Policy, Terms, Refunds, Cookie Settings, and Delete Account", DefaultBind: "custom"},
-		{Type: "spacer_divider", Label: "Spacer / Divider", Category: "Layout", Description: "Clean vertical breathing room (S / M / L) with optional hairline divider", DefaultBind: "custom"},
-		{Type: "web_embed", Label: "Clean Web Page Block", Category: "Layout", Description: "Renders static Elementor/Divi pages without site header/footer", DefaultBind: "wp:page_url"},
+		{Type: "spacer_divider", Label: "Thin Line & Space", Category: "Layout", Description: "Clean vertical breathing room (S / M / L) with optional thin divider line", DefaultBind: "custom"},
+		{Type: "web_embed", Label: "Embed a WordPress Page", Category: "Layout", Description: "Displays a WordPress page (Elementor, Divi, or Block Editor) without website header or footer", DefaultBind: "wp:page_url"},
 	}
 }
 
-// SectionPresetMeta describes one of the 7 zero-bloat 1-click ready-made Section Presets.
+// SectionPresetMeta describes one of the 18 zero-bloat 1-click ready-made Section Presets.
 type SectionPresetMeta struct {
 	ID          string  `json:"id"`
 	Name        string  `json:"name"`
@@ -768,14 +787,14 @@ type SectionPresetMeta struct {
 	Blocks      []Block `json:"blocks"`
 }
 
-// BuiltInSectionPresets returns 7 pure-JSON 1-click ready-made native sections for "+ Add Block -> Section Presets".
+// BuiltInSectionPresets returns 18 pure-JSON 1-click ready-made native sections for "+ Add Section -> Ready-Made Packs".
 func BuiltInSectionPresets() []SectionPresetMeta {
 	return []SectionPresetMeta{
 		{
 			ID:          "hero-trust-bar",
 			Name:        "Hero + Trust Bar",
 			Category:    "Conversion",
-			Description: "Editorial spotlight hero paired with shipping, warranty, and native speed guarantees",
+			Description: "Editorial spotlight hero paired with shipping, warranty, and secure checkout guarantees",
 			Blocks: []Block{
 				{
 					Type:        "hero_slider",
@@ -787,15 +806,16 @@ func BuiltInSectionPresets() []SectionPresetMeta {
 					Props:       map[string]any{"subtitle": "Curated products & stories synced natively from WordPress.", "cta_label": "Explore Collection", "badge": "Featured"},
 				},
 				{
-					Type:        "feature_cards",
-					Title:       "Why Shop With Us",
+					Type:        "trust_strip",
+					Title:       "Store Guarantees",
 					DataBinding: "custom",
-					StylePreset: "compact",
+					StylePreset: "minimal",
 					Visible:     true,
 					Action:      TapAction{Type: "none"},
-					Props: map[string]any{"items": []map[string]string{
-						{"title": "Same-Day Dispatch", "meta": "Verified", "desc": "Orders placed before 2 PM ship the same business day."},
-						{"title": "Direct Secure Checkout", "meta": "Encrypted", "desc": "100% authentic WooCommerce checkout with all local gateways."},
+					Props: map[string]any{"items": []map[string]any{
+						{"icon": "truck", "label": "Fast Shipping", "sub": "Same-day dispatch"},
+						{"icon": "shield", "label": "2-Year Warranty", "sub": "Easy returns"},
+						{"icon": "lock", "label": "Secure Checkout", "sub": "Encrypted pay"},
 					}},
 				},
 			},
@@ -903,7 +923,7 @@ func BuiltInSectionPresets() []SectionPresetMeta {
 		},
 		{
 			ID:          "faq-contact-block",
-			Name:        "FAQ + Contact Block",
+			Name:        "FAQ + Contact Form",
 			Category:    "Support",
 			Description: "Plain-English accordion answers followed by a direct support inquiry form",
 			Blocks: []Block{
@@ -932,9 +952,9 @@ func BuiltInSectionPresets() []SectionPresetMeta {
 		},
 		{
 			ID:          "bento-collection-grid",
-			Name:        "Bento Collection Grid",
+			Name:        "Featured Showcase Grid",
 			Category:    "Featured Layout",
-			Description: "Apple/Shop-style 1 tall primary feature tile paired with 2 stacked collection tiles (adapts to 3-across on Tablet/Fold)",
+			Description: "1 main featured card paired with 2 stacked collection cards (adapts to 3-across on tablets)",
 			Blocks: []Block{
 				{
 					Type:        "bento_grid",
@@ -1055,6 +1075,52 @@ func BuiltInSectionPresets() []SectionPresetMeta {
 				},
 			},
 		},
+		{
+			ID:          "categories-showcase",
+			Name:        "Categories Showcase",
+			Category:    "Commerce",
+			Description: "Clean page header paired with a 2-column visual category photo grid and subcategory drill-down",
+			Blocks: []Block{
+				{
+					Type:        "header",
+					Title:       "Collections",
+					DataBinding: "custom",
+					StylePreset: "minimal",
+					Visible:     true,
+					Action:      TapAction{Type: "none"},
+					Props:       map[string]any{"subtitle": "Browse by department"},
+				},
+				DefaultBlockForType("", "category_grid", "Shop by Category"),
+			},
+		},
+		{
+			ID:          "lookbook-gallery",
+			Name:        "Lookbook & Gallery",
+			Category:    "Media",
+			Description: "Swipeable photo gallery with fullscreen lightbox paired with a focused promo card",
+			Blocks: []Block{
+				DefaultBlockForType("", "image_gallery", "Season Lookbook"),
+				{
+					Type:        "cta_banner",
+					Title:       "Shop the Featured Edit",
+					DataBinding: "custom",
+					StylePreset: "elevated",
+					Visible:     true,
+					Action:      TapAction{Type: "open_screen", Target: "shop"},
+					Props:       map[string]any{"subtitle": "Every look photographed in-studio and stocked for fast dispatch.", "cta_label": "Browse Catalog"},
+				},
+			},
+		},
+		{
+			ID:          "menu-booking-pack",
+			Name:        "Menu & Booking Pack",
+			Category:    "Services",
+			Description: "Compact photo menu or treatment price list paired with a 1-line newsletter signup card",
+			Blocks: []Block{
+				DefaultBlockForType("", "menu_list", "Signature Menu & Treatments"),
+				DefaultBlockForType("", "newsletter_card", "Weekly Specials & Priority Slots"),
+			},
+		},
 	}
 }
 
@@ -1160,13 +1226,26 @@ func validatePropsValueURLs(key string, val any, pathLabel string) error {
 	switch typed := val.(type) {
 	case string:
 		switch kl {
-		case "image_url", "video_url", "poster_url", "avatar_url", "logo_url":
+		case "image_url", "video_url", "poster_url", "avatar_url", "logo_url", "before_image_url", "after_image_url":
 			return validateSafeURL(typed, pathLabel, false, true)
-		case "booking_url", "embed_url", "url", "href", "link_url", "cta_url", "action_target", "target":
+		case "booking_url", "embed_url", "url", "href", "link_url", "cta_url", "cta_target", "path", "action_target", "target":
 			return validateSafeURL(typed, pathLabel, true, false)
+		}
+		if strings.HasSuffix(kl, "_url") {
+			return validateSafeURL(typed, pathLabel, false, true)
 		}
 		return nil
 	case map[string]any:
+		if kl == "brand_logos" {
+			for subK, subV := range typed {
+				if strVal, ok := subV.(string); ok {
+					if err := validateSafeURL(strVal, pathLabel+"."+subK, false, true); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}
 		for subK, subV := range typed {
 			if err := validatePropsValueURLs(subK, subV, pathLabel+"."+subK); err != nil {
 				return err
@@ -1174,6 +1253,14 @@ func validatePropsValueURLs(key string, val any, pathLabel string) error {
 		}
 		return nil
 	case map[string]string:
+		if kl == "brand_logos" {
+			for subK, subV := range typed {
+				if err := validateSafeURL(subV, pathLabel+"."+subK, false, true); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 		for subK, subV := range typed {
 			if err := validatePropsValueURLs(subK, subV, pathLabel+"."+subK); err != nil {
 				return err
@@ -1206,9 +1293,135 @@ func validatePropsValueURLs(key string, val any, pathLabel string) error {
 	}
 }
 
+func containsAnySecretInAny(v any) bool {
+	if v == nil {
+		return false
+	}
+	switch typed := v.(type) {
+	case string:
+		return ipc.ContainsAnySecret(typed)
+	case map[string]any:
+		for _, sub := range typed {
+			if containsAnySecretInAny(sub) {
+				return true
+			}
+		}
+		return false
+	case map[string]string:
+		for _, sub := range typed {
+			if ipc.ContainsAnySecret(sub) {
+				return true
+			}
+		}
+		return false
+	case []any:
+		for _, item := range typed {
+			if containsAnySecretInAny(item) {
+				return true
+			}
+		}
+		return false
+	case []string:
+		for _, item := range typed {
+			if ipc.ContainsAnySecret(item) {
+				return true
+			}
+		}
+		return false
+	default:
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return false
+		}
+		return ipc.ContainsAnySecret(string(raw))
+	}
+}
+
+func projectContainsAnySecret(p AppProject) bool {
+	if ipc.ContainsAnySecret(p.Name) || ipc.ContainsAnySecret(p.Source.WPURL) || ipc.ContainsAnySecret(p.Source.SiteName) {
+		return true
+	}
+	if containsAnySecretInAny(p.Theme) || containsAnySecretInAny(p.BottomTabs) || containsAnySecretInAny(p.Publish) {
+		return true
+	}
+	if p.SystemScreens != nil && containsAnySecretInAny(p.SystemScreens) {
+		return true
+	}
+	for _, scr := range p.Screens {
+		if ipc.ContainsAnySecret(scr.Title) {
+			return true
+		}
+		for _, blk := range scr.Blocks {
+			if ipc.ContainsAnySecret(blk.Title) || ipc.ContainsAnySecret(blk.Action.Target) || containsAnySecretInAny(blk.Props) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+const maxGoogleServicesJSONBytes = 256 * 1024 // 256 KiB
+
+// ValidateGoogleServicesJSONFile validates that rawPath points to a local, non-symlink Firebase
+// Android google-services.json file (<= 256 KiB, valid project_info + client JSON, zero private keys).
+func ValidateGoogleServicesJSONFile(rawPath string) ([]byte, error) {
+	cleaned, err := config.ValidateLocalFilePath(rawPath, ".json")
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Lstat(cleaned)
+	if err != nil {
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Could not read google-services.json: %v", err), "Choose a valid Firebase google-services.json file.", false)
+	}
+	if fi.Size() <= 0 || fi.Size() > maxGoogleServicesJSONBytes {
+		return nil, ipc.NewError(
+			ipc.CodeInvalidArgument,
+			fmt.Sprintf("google-services.json must be non-empty and at most 256 KB (got %d bytes).", fi.Size()),
+			"Download the standard Firebase Android google-services.json file.",
+			false,
+		)
+	}
+	rawBytes, err := os.ReadFile(cleaned)
+	if err != nil {
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, fmt.Sprintf("Could not read google-services.json: %v", err), "", false)
+	}
+	rawText := string(rawBytes)
+	if ipc.ContainsWooAdminSecret(rawText) || strings.Contains(rawText, "-----BEGIN ") {
+		return nil, ipc.NewError(
+			ipc.CodeSecretRejected,
+			"google-services.json contains a private key or WooCommerce admin secret and was blocked.",
+			"Use only the Firebase Android client config (google-services.json), never a service-account private key.",
+			false,
+		)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(rawBytes, &obj); err != nil || obj == nil {
+		return nil, ipc.NewError(ipc.CodeInvalidArgument, "google-services.json must be a valid JSON object.", "Download a fresh google-services.json from Firebase Console.", false)
+	}
+	projInfo, okInfo := obj["project_info"].(map[string]any)
+	clients, okClients := obj["client"].([]any)
+	if !okInfo || len(projInfo) == 0 || !okClients || len(clients) == 0 {
+		return nil, ipc.NewError(
+			ipc.CodeInvalidArgument,
+			"google-services.json does not look like a valid Firebase Android config (missing project_info or client).",
+			"Download google-services.json from Firebase Console → Project Settings → Your Android App.",
+			false,
+		)
+	}
+	return rawBytes, nil
+}
+
 func validateBlockActionAndProps(b Block, screenID string) error {
-	if ipc.ContainsWooAdminSecret(b.Title) || ipc.ContainsWooAdminSecret(b.Action.Target) {
-		return ipc.NewError(ipc.CodeSecretRejected, "Detected WooCommerce ck_/cs_ secret inside a block.", "Never place WooCommerce admin secrets inside app blocks.", false)
+	if ipc.ContainsAnySecret(b.Title) || ipc.ContainsAnySecret(b.Action.Target) || containsAnySecretInAny(b.Props) {
+		return ipc.NewError(ipc.CodeSecretRejected, "Detected a private API key, token, or WooCommerce secret inside a block.", "Never place private keys or admin credentials inside app blocks.", false)
+	}
+	if isDangerousURLScheme(b.Action.Target) {
+		return ipc.NewError(
+			ipc.CodeInvalidArgument,
+			fmt.Sprintf("Unsupported or unsafe URL scheme in screen %q block %q action.target.", screenID, b.ID),
+			"Use a safe https:// URL or valid screen/product target.",
+			false,
+		)
 	}
 	if strings.EqualFold(strings.TrimSpace(b.Action.Type), "open_url") {
 		if err := validateSafeURL(b.Action.Target, fmt.Sprintf("screen %q block %q action.target", screenID, b.ID), true, false); err != nil {
@@ -1339,6 +1552,75 @@ func ValidateProject(p *AppProject) error {
 	if err := validateSystemScreensURLs(p.SystemScreens); err != nil {
 		return err
 	}
+	if err := validateSafeOptionalURL(p.Publish.SupportChatURL, "publish.support_chat_url"); err != nil {
+		return err
+	}
+	if err := validateSafeOptionalURL(p.Publish.IOSAppStoreURL, "publish.ios_app_store_url"); err != nil {
+		return err
+	}
+	if gsPath := strings.TrimSpace(p.Publish.GoogleServicesJSONPath); gsPath != "" {
+		if _, err := ValidateGoogleServicesJSONFile(gsPath); err != nil {
+			return err
+		}
+	}
+	if projectContainsAnySecret(*p) {
+		return ipc.NewError(ipc.CodeSecretRejected, "Detected a private API key, token, or WooCommerce admin secret in app settings.", "Remove private keys, tokens, and admin credentials before saving.", false)
+	}
+	return nil
+}
+
+// validateSafeOptionalURL validates an optional external http(s) URL (blocking javascript:/data:/vbscript:/file:,
+// embedded userinfo credentials, and sensitive query-string credentials).
+func validateSafeOptionalURL(raw, fieldLabel string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	if err := validateSafeURL(trimmed, fieldLabel, false, false); err != nil {
+		return err
+	}
+	scheme, hasScheme := extractURLScheme(trimmed)
+	if !hasScheme || (scheme != "http" && scheme != "https") {
+		return ipc.NewError(
+			ipc.CodeInvalidArgument,
+			fmt.Sprintf("%s must start with https:// or http://.", fieldLabel),
+			"Enter a full https:// URL (e.g. https://tawk.to/chat/...).",
+			false,
+		)
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u == nil || strings.TrimSpace(u.Hostname()) == "" {
+		return ipc.NewError(
+			ipc.CodeInvalidArgument,
+			fmt.Sprintf("%s is not a valid URL.", fieldLabel),
+			"Enter a full https:// URL.",
+			false,
+		)
+	}
+	if u.User != nil {
+		return ipc.NewError(
+			ipc.CodeSecretRejected,
+			fmt.Sprintf("%s must not include embedded username/password credentials.", fieldLabel),
+			"Remove user:pass@ credentials from the URL.",
+			false,
+		)
+	}
+	sensitiveQueryKeys := map[string]bool{
+		"api_key": true, "apikey": true, "token": true, "secret": true,
+		"password": true, "auth": true, "key": true,
+		"consumer_key": true, "consumer_secret": true,
+		"access_token": true, "refresh_token": true,
+	}
+	for qk := range u.Query() {
+		if sensitiveQueryKeys[strings.ToLower(strings.TrimSpace(qk))] {
+			return ipc.NewError(
+				ipc.CodeSecretRejected,
+				fmt.Sprintf("%s contains a sensitive query parameter (%s).", fieldLabel, qk),
+				"Remove API keys, tokens, or secrets from the URL query string.",
+				false,
+			)
+		}
+	}
 	return nil
 }
 
@@ -1366,6 +1648,8 @@ func DefaultBlockForType(id, blockType, title string) Block {
 		Props:       map[string]any{},
 	}
 	switch blockType {
+	case "cart_summary":
+		b.DataBinding = "woo:cart"
 	case "hero_slider":
 		b.Props = map[string]any{"subtitle": "Curated native mobile experience synced from WordPress", "cta_label": "Explore Now", "badge": "Featured"}
 		b.Action = TapAction{Type: "open_screen", Target: "shop"}
@@ -1393,6 +1677,67 @@ func DefaultBlockForType(id, blockType, title string) Block {
 	case "category_strip":
 		b.DataBinding = "woo:categories"
 		b.Action = TapAction{Type: "open_screen", Target: "shop"}
+	case "category_grid":
+		b.DataBinding = "woo:categories"
+		b.Action = TapAction{Type: "open_screen", Target: "shop"}
+		b.Props = map[string]any{
+			"columns":            2,
+			"card_style":         "photo_overlay",
+			"show_count":         true,
+			"show_subcategories": true,
+		}
+	case "image_gallery":
+		b.DataBinding = "custom"
+		b.StylePreset = "minimal"
+		b.Props = map[string]any{
+			"layout": "grid_2",
+			"aspect": "square",
+			"items": []map[string]any{
+				{"photo": "hero-desk", "caption": "Studio Desk Collection"},
+				{"photo": "keyboard", "caption": "Precision Tactile Craft"},
+				{"photo": "headphones", "caption": "Acoustic Focus Series"},
+				{"photo": "pourover", "caption": "Morning Ritual Pieces"},
+			},
+		}
+	case "menu_list":
+		b.DataBinding = "custom"
+		b.StylePreset = "minimal"
+		b.Props = map[string]any{
+			"show_photos":   true,
+			"button_action": "quick_add",
+			"items": []map[string]any{
+				{"title": "Signature Pour-Over Flight", "price": "$14", "tag": "15 min", "desc": "Three single-origin seasonal roasts brewed tableside.", "photo": "pourover"},
+				{"title": "Artisan Sourdough Tartine", "price": "$16", "tag": "Vegan", "desc": "Whipped cashew ricotta, roasted figs, and thyme honey.", "photo": "restaurant"},
+				{"title": "Botanical Scalp & Glow Ritual", "price": "$85", "tag": "45 min", "desc": "Deep steam infusion with cold-pressed rosemary oil.", "photo": "salon"},
+			},
+		}
+	case "newsletter_card":
+		b.DataBinding = "custom"
+		b.StylePreset = "elevated"
+		b.Action = TapAction{Type: "submit_form", Target: "newsletter"}
+		b.Props = map[string]any{
+			"incentive":    "Get 10% off your first order & early access to new drops.",
+			"button_label": "Subscribe",
+			"card_style":   "soft_tint",
+		}
+	case "order_status_card":
+		b.DataBinding = "woo:orders"
+		b.StylePreset = "elevated"
+		b.Props = map[string]any{
+			"show_on_home":  true,
+			"label":         "Active Order",
+			"preview_state": "processing",
+		}
+	case "before_after":
+		b.DataBinding = "custom"
+		b.StylePreset = "elevated"
+		b.Props = map[string]any{
+			"before_photo": "salon",
+			"after_photo":  "editorial",
+			"before_label": "Before",
+			"after_label":  "After",
+			"caption":      "Drag the handle left or right to compare results.",
+		}
 	case "product_grid":
 		b.DataBinding = "woo:featured"
 		b.Props = map[string]any{"columns": 2, "limit": 4, "show_quick_add": true}

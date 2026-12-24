@@ -1,7 +1,7 @@
 package project
 
 const blockRendererTmplTail = `    if (block.type === "profile_card") {
-      return <ProfileHubBlock key={block.id} block={block} accent={accent} />;
+      return <ProfileHubBlock key={block.id} block={block} accent={accent} hasLegalLinksBlock={hasLegalLinksBlock} />;
     }
 
     if (block.type === "header") {
@@ -44,8 +44,12 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
           <Feather name="menu" size={21} color={tokens.text} />
         </Pressable>
       ) : null;
+      const rawRightBadge = typeof block.props?.right_badge === "string" ? block.props.right_badge.trim() : "";
+      const isCartHeaderBadge =
+        block.action?.target === "cart" ||
+        /\b(cart|bag|order)\b/i.test(rawRightBadge);
       const rightBadgeEl =
-        typeof block.props?.right_badge === "string" && block.props.right_badge.trim() !== "" ? (
+        rawRightBadge !== "" ? (
           <Pressable
             onPress={() => void handleAction(block.action)}
             style={{
@@ -58,7 +62,7 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
             }}
           >
             <Text style={{ fontSize: 12, fontWeight: "700", color: accent, fontVariant: ["tabular-nums"] }}>
-              {block.props.right_badge}{block.action?.target === "cart" && itemCount > 0 ? " (" + itemCount + ")" : ""}
+              {rawRightBadge}{isCartHeaderBadge && itemCount > 0 ? " (" + itemCount + ")" : ""}
             </Text>
           </Pressable>
         ) : null;
@@ -111,7 +115,24 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
       }
 
       if (headerStyle === "search") {
-        const searchRoute = resolveTabRoute(schema.screens.some((s) => s.id === "search") ? "search" : "shop");
+        const searchScreens = (schema.screens || []) as Array<{ id: string; blocks?: Array<{ visible?: boolean; type?: string }> }>;
+        const targetScreenId =
+          searchScreens.find((s) => s.id === "search")?.id ||
+          searchScreens.find((s) => Array.isArray(s.blocks) && s.blocks.some((b) => b.visible !== false && b.type === "search_bar"))?.id ||
+          searchScreens.find((s) => s.id === "shop")?.id ||
+          searchScreens.find(
+            (s) =>
+              s.id !== "home" &&
+              s.id !== "profile" &&
+              s.id !== "product_detail" &&
+              s.id !== "post_detail" &&
+              Array.isArray(s.blocks) &&
+              s.blocks.some((b) => b.visible !== false && (b.type === "listing_cards" || b.type === "product_grid" || b.type === "posts_feed" || b.type === "feature_cards"))
+          )?.id ||
+          searchScreens[1]?.id ||
+          searchScreens[0]?.id ||
+          "home";
+        const searchRoute = resolveTabRoute(targetScreenId);
         return (
           <View key={block.id} style={{ paddingVertical: 4, gap: 10 }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
@@ -260,12 +281,16 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
   };
 
   const hasSupportFab = Boolean(
-    schema.widgets.support_whatsapp || schema.widgets.support_phone || schema.widgets.support_email
+    schema.widgets.support_whatsapp ||
+      schema.widgets.support_phone ||
+      schema.widgets.support_email ||
+      (schema.widgets as { support_chat_url?: string }).support_chat_url
   );
   const floatingPillTab = tokens.navigationMode !== "drawer_only" && tokens.tabBarStyle === "floating_pill";
-  const bottomScrollPad = hasSupportFab
-    ? (floatingPillTab ? 156 : 96)
-    : (floatingPillTab ? 104 : 28);
+  const centerActionTab = tokens.navigationMode !== "drawer_only" && tokens.tabBarStyle === "center_action";
+  const bottomScrollPad =
+    (hasSupportFab ? (floatingPillTab ? 156 : 96) : (floatingPillTab ? 104 : 28)) +
+    (centerActionTab ? 36 : 0);
 
   const renderPaginationFooter = (
     page: number,
@@ -419,14 +444,26 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
   };
 
   if (isProductList && primaryListBlock) {
-    const numCols = isTablet ? 3: 2;
+    const baseCols = isTablet ? 3 : 2;
+    const numCols = gridViewMode === "list" ? 1 : baseCols;
     const accent = primaryListBlock.accent || tokens.accent;
+    const showSortBar = primaryListBlock.props?.show_sort !== false;
+    const showFilterSheet =
+      typeof primaryListBlock.props?.show_filter_sheet === "boolean"
+        ? primaryListBlock.props.show_filter_sheet
+        : primaryListBlock.data_binding === "woo:all" || primaryListBlock.data_binding === "woo:featured";
+    const activeFilterCount =
+      (pricePreset !== "all" || minPriceText.trim() !== "" || maxPriceText.trim() !== "" ? 1 : 0) +
+      (onSaleOnly ? 1 : 0) +
+      (inStockOnly ? 1 : 0) +
+      Object.values(selectedAttrFilters).filter(Boolean).length;
     return (
+      <>
       <%s
         ref={listRef as never}
         key={"grid-cols-" + numCols}
         style={{ flex: 1, backgroundColor: tokens.bg }}
-        contentContainerStyle={{ padding: isTablet ? 24 : 16, gap: tokens.spacing.sectionGap }}
+        contentContainerStyle={{ padding: isTablet ? 24 : 16, paddingBottom: bottomScrollPad, gap: tokens.spacing.sectionGap }}
         onScroll={handleScroll}
         scrollEventThrottle={32}
         data={products}
@@ -456,16 +493,62 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
           <View style={{ gap: tokens.spacing.sectionGap, marginBottom: tokens.spacing.sectionGap }}>
             {headerBlocks.map(renderStaticBlock)}
             <View style={[{ gap: 8 }, getBlockSpacingStyle(primaryListBlock)]}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.text }}>{primaryListBlock.title}</Text>
-                {prodTotal > 0 && (
-                  <Text style={{ fontSize: 12, color: tokens.muted, fontVariant: ["tabular-nums"] }}>
-                    {prodTotal} items
-                  </Text>
-)}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  {prodTotal > 0 && (
+                    <Text style={{ fontSize: 12, color: tokens.muted, fontVariant: ["tabular-nums"] }}>
+                      {prodTotal} items
+                    </Text>
+                  )}
+                  {showSortBar && (
+                    <View style={{ flexDirection: "row", borderWidth: 1, borderColor: borderCol, borderRadius: 8, overflow: "hidden", backgroundColor: tokens.card }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Grid view"
+                        onPress={() => setGridViewMode("grid")}
+                        style={{ paddingHorizontal: 8, paddingVertical: 5, backgroundColor: gridViewMode === "grid" ? accent : "transparent" }}
+                      >
+                        <Feather name="grid" size={14} color={gridViewMode === "grid" ? pickContrastInk(accent) : tokens.muted} />
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="List view"
+                        onPress={() => setGridViewMode("list")}
+                        style={{ paddingHorizontal: 8, paddingVertical: 5, backgroundColor: gridViewMode === "list" ? accent : "transparent" }}
+                      >
+                        <Feather name="list" size={14} color={gridViewMode === "list" ? pickContrastInk(accent) : tokens.muted} />
+                      </Pressable>
+                    </View>
+                  )}
+                </View>
               </View>
+              {(showSortBar || showFilterSheet) && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {SORT_OPTIONS.map((opt, idx) => (
+                {showFilterSheet && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Open filters"
+                    onPress={() => setFilterSheetOpen(true)}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 5,
+                      paddingHorizontal: 11,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      backgroundColor: activeFilterCount > 0 ? accent : tokens.card,
+                      borderWidth: 1,
+                      borderColor: activeFilterCount > 0 ? accent : borderCol,
+                    }}
+                  >
+                    <Feather name="sliders" size={12} color={activeFilterCount > 0 ? pickContrastInk(accent) : tokens.text} />
+                    <Text style={{ fontSize: 11.5, fontWeight: "700", color: activeFilterCount > 0 ? pickContrastInk(accent) : tokens.text }}>
+                      {activeFilterCount > 0 ? "Filters (" + activeFilterCount + ")" : "Filters"}
+                    </Text>
+                  </Pressable>
+                )}
+                {showSortBar && SORT_OPTIONS.map((opt, idx) => (
                   <Pressable
                     key={opt.id}
                     onPress={() => setSortIdx(idx)}
@@ -510,9 +593,15 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
                   <Text style={{ fontSize: 11.5, fontWeight: "600", color: inStockOnly ? "#FFFFFF": tokens.text }}>In Stock</Text>
                 </Pressable>
               </ScrollView>
+              )}
+              {cartError !== "" && (
+                <View style={{ backgroundColor: tokens.card, borderWidth: 1, borderColor: "rgba(220,38,38,0.3)", borderRadius: 12, padding: 10 }}>
+                  <Text style={{ fontSize: 12.5, color: tokens.errorText, fontWeight: "600" }}>{cartError}</Text>
+                </View>
+              )}
               {prodError !== "" && (
                 <View style={{ backgroundColor: tokens.card, borderWidth: 1, borderColor: "rgba(220,38,38,0.3)", borderRadius: 12, padding: 12, gap: 8 }}>
-                  <Text style={{ fontSize: 12.5, color: "#DC2626", fontWeight: "600" }}>{prodError}</Text>
+                  <Text style={{ fontSize: 12.5, color: tokens.errorText, fontWeight: "600" }}>{prodError}</Text>
                   <Pressable
                     onPress={() => void loadProducts(1, true)}
                     style={{ alignSelf: "flex-start", backgroundColor: accent, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }}
@@ -524,97 +613,17 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
             </View>
           </View>
         }
-        renderItem={({ item }: { item: StoreProduct }) => {
-          const regular = parseInt(item.prices.regular_price || "0", 10);
-          const current = parseInt(item.prices.price || "0", 10);
-          const pct = item.on_sale ? computeSalePercent(regular, current): 0;
-          const wished = isWishlisted(item.id);
-          const canQuickAdd = (item.type === "simple" || !item.type) && (item.is_in_stock || item.is_on_backorder);
-          return (
-            <Pressable
-              onPress={() => router.push(("/product/" + item.id) as never)}
-              style={({ pressed }) => ({
-                flex: 1,
-                margin: 5,
-                opacity: pressed ? 0.92: 1,
-                backgroundColor: tokens.card,
-                borderRadius: tokens.radius,
-                borderCurve: "continuous",
-                borderWidth: 1,
-                borderColor: borderCol,
-                overflow: "hidden",
-              })}
-            >
-              <View style={{ position: "relative" }}>
-                {(() => {
-                  const cardSrc = resolveBlockImageSource(item.images?.[0]?.src, item.slug, "hero-desk");
-                  return cardSrc ? (
-                    <Image
-                      source={cardSrc}
-                      recyclingKey={"prod-" + item.id}
-                      cachePolicy="memory-disk"
-                      transition={140}
-                      contentFit="cover"
-                      style={{ width: "100%%", height: 152 }}
-                    />
-                  ) : (
-                    <View style={{ width: "100%%", height: 152, backgroundColor: borderCol, justifyContent: "center", alignItems: "center" }}>
-                      <Text style={{ fontSize: 11, color: tokens.muted }}>No Image</Text>
-                    </View>
-                  );
-                })()}
-                {pct > 0 && (
-                  <View style={{ position: "absolute", top: 8, left: 8, backgroundColor: "#DC2626", paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6 }}>
-                    <Text style={{ color: "#FFFFFF", fontSize: 10.5, fontWeight: "800", fontVariant: ["tabular-nums"] }}>-{pct}%%</Text>
-                  </View>
-)}
-                <Pressable
-                  onPress={() => toggleWishlist(item.id)}
-                  style={{ position: "absolute", top: 8, right: 8, backgroundColor: "rgba(15,23,42,0.65)", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 }}
-                >
-                  <Text style={{ color: wished ? "#F43F5E": "#FFFFFF", fontSize: 11, fontWeight: "700" }}>
-                    {wished ? "Saved": "Save"}
-                  </Text>
-                </Pressable>
-              </View>
-              <View style={{ padding: 10, gap: 5 }}>
-                <Text style={{ fontSize: 13.5, fontWeight: "700", color: tokens.text }} numberOfLines={2}>
-                  {item.name}
-                </Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Text style={{ fontSize: 14, fontWeight: "800", color: accent, fontVariant: ["tabular-nums"] }}>
-                    {formatMinorPrice(item.prices.price, item.prices.currency_minor_unit, item.prices.currency_symbol, item.prices.currency_prefix, item.prices.currency_suffix)}
-                  </Text>
-                  {item.on_sale && regular > current && (
-                    <Text style={{ fontSize: 11.5, color: tokens.muted, textDecorationLine: "line-through", fontVariant: ["tabular-nums"] }}>
-                      {formatMinorPrice(item.prices.regular_price, item.prices.currency_minor_unit, item.prices.currency_symbol, item.prices.currency_prefix, item.prices.currency_suffix)}
-                    </Text>
-)}
-                </View>
-                {!item.is_in_stock && !item.is_on_backorder ? (
-                  <Text style={{ fontSize: 11, fontWeight: "700", color: "#DC2626" }}>Out of Stock</Text>
-): item.is_on_backorder ? (
-                  <Text style={{ fontSize: 11, fontWeight: "700", color: "#D97706" }}>Backorder</Text>
-): null}
-                {canQuickAdd && primaryListBlock.props?.show_quick_add !== false && (
-                  <Pressable
-                    onPress={() => void addToCart(item.id, 1).catch(() => {})}
-                    style={{
-                      marginTop: 4,
-                      backgroundColor: accent,
-                      paddingVertical: 7,
-                      borderRadius: 9,
-                      borderCurve: "continuous",
-                      alignItems: "center",
-                    }}
-                  >
-                    <Text style={{ color: pickContrastInk(accent), fontSize: 12, fontWeight: "700" }}>Add to Cart</Text>
-                  </Pressable>
-)}
-              </View>
-            </Pressable>
-);
-        }}
+        renderItem={({ item }: { item: StoreProduct }) => (
+          <UnifiedProductCard
+            item={item}
+            accent={accent}
+            showQuickAdd={primaryListBlock.props?.show_quick_add !== false}
+            horizontal={gridViewMode === "list"}
+            imageHeight={isTablet ? 180 : 152}
+            recyclingPrefix="prod"
+            cardStyle={gridViewMode === "list" ? { marginBottom: 8 } : { flex: 1, margin: 5 }}
+          />
+        )}
         ListEmptyComponent={
           prodLoading ? (
             <View style={{ flexDirection: "row", gap: 10 }}>
@@ -629,7 +638,7 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
 )
         }
         ListFooterComponent={
-          <View style={{ gap: 12, marginTop: 12, paddingBottom: bottomScrollPad }}>
+          <View style={{ gap: 12, marginTop: 12 }}>
             {renderPaginationFooter(
               prodPage,
               prodTotalPages,
@@ -649,6 +658,190 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
           </View>
         }
       />
+      <Modal visible={filterSheetOpen} transparent animationType="slide" onRequestClose={() => setFilterSheetOpen(false)}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.5)" }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close filter sheet"
+            onPress={() => setFilterSheetOpen(false)}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={{
+              backgroundColor: tokens.bg,
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              borderCurve: "continuous",
+              maxHeight: "82%%",
+              padding: 18,
+              gap: 14,
+            }}
+          >
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <Text style={{ fontSize: 17, fontWeight: "800", color: tokens.text }}>Filter Products</Text>
+              <Pressable onPress={() => setFilterSheetOpen(false)} style={{ padding: 6 }}>
+                <Feather name="x" size={20} color={tokens.muted} />
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
+              <View style={{ gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.text }}>Price Range</Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  {(
+                    [
+                      { id: "all", label: "All" },
+                      { id: "under50", label: "Under $50" },
+                      { id: "50_150", label: "$50–$150" },
+                      { id: "over150", label: "$150+" },
+                    ] as const
+                  ).map((pr) => {
+                    const active = pricePreset === pr.id && minPriceText === "" && maxPriceText === "";
+                    return (
+                      <Pressable
+                        key={pr.id}
+                        onPress={() => {
+                          setPricePreset(pr.id);
+                          setMinPriceText("");
+                          setMaxPriceText("");
+                        }}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                          borderRadius: 999,
+                          backgroundColor: active ? accent : tokens.card,
+                          borderWidth: 1,
+                          borderColor: active ? accent : borderCol,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: "700", color: active ? pickContrastInk(accent) : tokens.text }}>
+                          {pr.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <TextInput
+                    value={minPriceText}
+                    onChangeText={(t) => {
+                      setMinPriceText(t);
+                      setPricePreset("all");
+                    }}
+                    keyboardType="numeric"
+                    placeholder="Min price"
+                    placeholderTextColor={tokens.muted}
+                    style={{ flex: 1, minWidth: 0, backgroundColor: tokens.card, color: tokens.text, borderWidth: 1, borderColor: borderCol, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13 }}
+                  />
+                  <TextInput
+                    value={maxPriceText}
+                    onChangeText={(t) => {
+                      setMaxPriceText(t);
+                      setPricePreset("all");
+                    }}
+                    keyboardType="numeric"
+                    placeholder="Max price"
+                    placeholderTextColor={tokens.muted}
+                    style={{ flex: 1, minWidth: 0, backgroundColor: tokens.card, color: tokens.text, borderWidth: 1, borderColor: borderCol, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13 }}
+                  />
+                </View>
+              </View>
+
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <Pressable
+                  onPress={() => setOnSaleOnly((v) => !v)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 11,
+                    paddingHorizontal: 12,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: onSaleOnly ? "#DC2626" : borderCol,
+                    backgroundColor: onSaleOnly ? "rgba(220,38,38,0.14)" : tokens.card,
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: onSaleOnly ? "#DC2626" : tokens.text }}>On Sale Only</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setInStockOnly((v) => !v)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 11,
+                    paddingHorizontal: 12,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: inStockOnly ? "#059669" : borderCol,
+                    backgroundColor: inStockOnly ? "rgba(5,150,105,0.14)" : tokens.card,
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: inStockOnly ? "#059669" : tokens.text }}>In Stock Only</Text>
+                </Pressable>
+              </View>
+
+              {attrFacets.slice(0, 2).map((facet) => (
+                <View key={facet.taxonomy} style={{ gap: 8 }}>
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.text }}>{facet.name}</Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                    {facet.terms.map((term) => {
+                      const active = selectedAttrFilters[facet.taxonomy] === term.slug;
+                      return (
+                        <Pressable
+                          key={term.slug}
+                          onPress={() =>
+                            setSelectedAttrFilters((prev) => ({
+                              ...prev,
+                              [facet.taxonomy]: active ? "" : term.slug,
+                            }))
+                          }
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 7,
+                            borderRadius: 10,
+                            borderWidth: 1,
+                            borderColor: active ? accent : borderCol,
+                            backgroundColor: active ? accent : tokens.card,
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: active ? pickContrastInk(accent) : tokens.text }}>
+                            {term.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+
+            <View style={{ flexDirection: "row", gap: 10, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: borderCol }}>
+              <Pressable
+                onPress={() => {
+                  setPricePreset("all");
+                  setMinPriceText("");
+                  setMaxPriceText("");
+                  setOnSaleOnly(false);
+                  setInStockOnly(false);
+                  setSelectedAttrFilters({});
+                }}
+                style={{ flex: 1, paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: borderCol, alignItems: "center" }}
+              >
+                <Text style={{ fontSize: 13.5, fontWeight: "700", color: tokens.text }}>Clear All</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setFilterSheetOpen(false)}
+                style={{ flex: 1.5, paddingVertical: 12, borderRadius: 12, backgroundColor: accent, alignItems: "center" }}
+              >
+                <Text style={{ fontSize: 13.5, fontWeight: "700", color: pickContrastInk(accent) }}>Apply Filters</Text>
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+      </>
 );
   }
 
@@ -658,7 +851,7 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
       <FlatList
         ref={listRef as never}
         style={{ flex: 1, backgroundColor: tokens.bg }}
-        contentContainerStyle={{ padding: isTablet ? 24 : 16, gap: tokens.spacing.sectionGap }}
+        contentContainerStyle={{ padding: isTablet ? 24 : 16, paddingBottom: bottomScrollPad, gap: tokens.spacing.sectionGap }}
         onScroll={handleScroll}
         scrollEventThrottle={32}
         data={posts}
@@ -694,18 +887,18 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
             </View>
             {postError !== "" && (
               <View style={{ backgroundColor: tokens.card, borderWidth: 1, borderColor: "rgba(220,38,38,0.3)", borderRadius: 12, padding: 12, gap: 8 }}>
-                <Text style={{ fontSize: 12.5, color: "#DC2626", fontWeight: "600" }}>{postError}</Text>
+                <Text style={{ fontSize: 12.5, color: tokens.errorText, fontWeight: "600" }}>{postError}</Text>
                 <Pressable
                   onPress={() => void loadPosts(1, true)}
                   style={{ alignSelf: "flex-start", backgroundColor: accent, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }}
                 >
-                  <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700" }}>Retry</Text>
+                  <Text style={{ color: pickContrastInk(accent), fontSize: 12, fontWeight: "700" }}>Retry</Text>
                 </Pressable>
               </View>
             )}
           </View>
         }
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
           const fm = item._embedded?.["wp:featuredmedia"]?.[0];
           const hero =
             fm?.media_details?.sizes?.medium_large?.source_url ||
@@ -714,12 +907,15 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
             "";
           const author = item._embedded?.author?.[0]?.name || "Editorial";
           const readMin = estimateReadingMinutes(item.content?.rendered || item.excerpt.rendered);
-          const dateLabel = item.date ? item.date.slice(0, 10): "";
+          const dateLabel = item.date ? item.date.slice(0, 10) : "";
+          const showExcerpt = primaryListBlock.props?.show_excerpt !== false;
+          const isLead = index === 0;
+          const menuOpen = postMenuId === item.id;
           return (
             <Pressable
               onPress={() => router.push(("/post/" + item.id) as never)}
               style={({ pressed }) => ({
-                opacity: pressed ? 0.92: 1,
+                opacity: pressed ? 0.92 : 1,
                 backgroundColor: tokens.card,
                 borderRadius: tokens.radius,
                 borderCurve: "continuous",
@@ -729,46 +925,82 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
                 marginBottom: 10,
               })}
             >
-              {hero !== "" && (
+              {isLead && hero !== "" && (
                 <Image
                   source={{ uri: hero }}
                   recyclingKey={"post-" + item.id}
                   cachePolicy="memory-disk"
                   transition={140}
                   contentFit="cover"
-                  style={{ width: "100%%", height: 170 }}
+                  style={{ width: "100%%", height: 176 }}
                 />
-)}
-              <View style={{ padding: 14, gap: 6 }}>
-                <Text style={{ fontSize: 11.5, fontWeight: "600", color: accent }}>
-                  {author} · {dateLabel} · {readMin} min read
-                </Text>
-                <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.text }} numberOfLines={2}>
-                  {item.title.rendered}
-                </Text>
-                {item.excerpt.rendered !== "" && (
-                  <Text style={{ fontSize: 13, color: tokens.muted, lineHeight: 19 }} numberOfLines={3}>
-                    {item.excerpt.rendered}
+              )}
+              <View style={{ padding: 14, flexDirection: isLead ? "column" : "row", gap: 12, alignItems: isLead ? "stretch" : "flex-start" }}>
+                <View style={{ flex: 1, gap: 5 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <Text style={{ flex: 1, fontSize: 11.5, fontWeight: "600", color: accent }} numberOfLines={1}>
+                      {author} · {dateLabel} · {readMin} min
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="More article actions"
+                      hitSlop={8}
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        setPostMenuId(menuOpen ? null : item.id);
+                      }}
+                      style={{ width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center" }}
+                    >
+                      <Feather name="more-horizontal" size={16} color={tokens.muted} />
+                    </Pressable>
+                  </View>
+                  <Text style={{ fontSize: isLead ? 17 : 15, fontWeight: "700", color: tokens.text, fontFamily: tokens.headingFont }} numberOfLines={2}>
+                    {item.title.rendered}
                   </Text>
-)}
-                <Pressable
-                  onPress={() => router.push({ pathname: "/report-content", params: { targetId: String(item.id), targetType: "post" } } as never)}
-                  style={{
-                    marginTop: 4,
-                    alignSelf: "flex-start",
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
-                    borderRadius: 8,
-                    borderCurve: "continuous",
-                    borderWidth: 1,
-                    borderColor: borderCol,
-                  }}
-                >
-                  <Text style={{ fontSize: 11.5, fontWeight: "600", color: tokens.muted }}>Report</Text>
-                </Pressable>
+                  {showExcerpt && item.excerpt.rendered !== "" && (
+                    <Text style={{ fontSize: 13, color: tokens.muted, lineHeight: 19 }} numberOfLines={isLead ? 3 : 2}>
+                      {item.excerpt.rendered}
+                    </Text>
+                  )}
+                  {menuOpen && (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4 }}>
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          setPostMenuId(null);
+                          router.push({ pathname: "/report-content", params: { targetId: String(item.id), targetType: "post" } } as never);
+                        }}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 5,
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          borderColor: borderCol,
+                          backgroundColor: tokens.bg,
+                        }}
+                      >
+                        <Feather name="flag" size={12} color={tokens.muted} />
+                        <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.muted }}>Report Content</Text>
+                      </Pressable>
+                    </View>
+                  )}
+                </View>
+                {!isLead && hero !== "" && (
+                  <Image
+                    source={{ uri: hero }}
+                    recyclingKey={"post-thumb-" + item.id}
+                    cachePolicy="memory-disk"
+                    transition={140}
+                    contentFit="cover"
+                    style={{ width: 78, height: 78, borderRadius: Math.max(8, tokens.radius - 3) }}
+                  />
+                )}
               </View>
             </Pressable>
-);
+          );
         }}
         ListEmptyComponent={
           postLoading ? (
@@ -778,7 +1010,7 @@ const blockRendererTmplTail = `    if (block.type === "profile_card") {
 )
         }
         ListFooterComponent={
-          <View style={{ gap: 12, paddingBottom: bottomScrollPad }}>
+          <View style={{ gap: 12 }}>
             {renderPaginationFooter(
               postPage,
               postTotalPages,

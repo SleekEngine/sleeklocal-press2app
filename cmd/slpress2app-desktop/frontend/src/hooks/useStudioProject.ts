@@ -76,7 +76,7 @@ export function useStudioProject() {
   const [activeDeviceId, setActiveDeviceId] = useState<string>(DEFAULT_DEVICE_ID);
   const [initialDevicePickerOpen, setInitialDevicePickerOpen] = useState(false);
   const [initialRightTab, setInitialRightTab] = useState<'design' | 'ai'>('design');
-  const [initialLeftSection, setInitialLeftSection] = useState<'screens' | 'blocks' | 'tabs' | 'backups'>('screens');
+  const [initialLeftSection, setInitialLeftSection] = useState<'screens' | 'blocks' | 'tabs' | 'theme' | 'site' | 'backups'>('screens');
   const [initialAddTab, setInitialAddTab] = useState<'blocks' | 'presets'>('blocks');
   const [initialPublishTab, setInitialPublishTab] = useState<PublishTab>('identity');
   const [initialAIPlanPrompt, setInitialAIPlanPrompt] = useState<string>('');
@@ -88,9 +88,14 @@ export function useStudioProject() {
     [allDevices, activeDeviceId]
 );
 
-  // Undo / Redo stacks
-  const [undoStack, setUndoStack] = useState<AppProject[]>([]);
-  const [redoStack, setRedoStack] = useState<AppProject[]>([]);
+  // Undo / Redo stacks (with human-readable labels & 600ms typing coalescing)
+  const [undoStack, setUndoStack] = useState<Array<{ project: AppProject; label: string }>>([]);
+  const [redoStack, setRedoStack] = useState<Array<{ project: AppProject; label: string }>>([]);
+  const lastUndoCoalesceRef = useRef<{ at: number; targetKey: string; structSig: string }>({
+    at: 0,
+    targetKey: '',
+    structSig: ''
+  });
 
   // Modals & notifications
   const [qrOpen, setQrOpen] = useState(false);
@@ -107,6 +112,7 @@ export function useStudioProject() {
   const snapshotCooldownTimer = useRef<number | null>(null);
   const previewReqSeqRef = useRef<number>(0);
   const openAppReqSeqRef = useRef<number>(0);
+  const saveSeqRef = useRef<number>(0);
   const [savingSnapshot, setSavingSnapshot] = useState(false);
   const searchReturnFocusRef = useRef<HTMLElement | null>(null);
 
@@ -126,11 +132,12 @@ export function useStudioProject() {
     const pending = pendingSaveProjectRef.current;
     pendingSaveProjectRef.current = null;
     if (pending && desktopAPI.isDesktop()) {
+      const seq = ++saveSeqRef.current;
       try {
         await desktopAPI.saveApp(pending);
-        setSaveStatus('saved');
+        if (seq === saveSeqRef.current) setSaveStatus('saved');
       } catch {
-        setSaveStatus('error');
+        if (seq === saveSeqRef.current) setSaveStatus('error');
       }
     } else {
       setSaveStatus('saved');
@@ -283,8 +290,12 @@ export function useStudioProject() {
   const openAppBySlug = useCallback(
     async (slug: string, targetStep: StudioStep = 'design', targetScreenId?: string): Promise<boolean> => {
       const openSeq = ++openAppReqSeqRef.current;
+      ++saveSeqRef.current;
       await flushPendingAutosave();
       setProjectMedia([]);
+      setSnapshots([]);
+      setPreviewData(EMPTY_PREVIEW);
+      setActiveSystemScreen(null);
       try {
         const proj = await desktopAPI.getApp(slug);
         if (openSeq !== openAppReqSeqRef.current) return false;
@@ -480,6 +491,10 @@ export function useStudioProject() {
               setInitialLeftSection('backups');
             } else if (modeHint === 'tabs') {
               setInitialLeftSection('tabs');
+            } else if (modeHint === 'theme') {
+              setInitialLeftSection('theme');
+            } else if (modeHint === 'site') {
+              setInitialLeftSection('site');
             } else if (modeHint === 'blocks') {
               setInitialLeftSection('blocks');
               setInitialAddTab('blocks');
@@ -595,57 +610,74 @@ export function useStudioProject() {
   const handleUndo = useCallback(() => {
     if (!activeProject || undoStack.length === 0) return;
     clearPendingAutosave();
+    const seq = ++saveSeqRef.current;
+    lastUndoCoalesceRef.current = { at: 0, targetKey: '', structSig: '' };
     const current = activeProject;
-    const prev = undoStack[undoStack.length - 1];
+    const entry = undoStack[undoStack.length - 1];
+    const prev = entry.project;
     setUndoStack((s) => s.slice(0, -1));
-    setRedoStack((s) => [...s, current]);
+    setRedoStack((s) => [...s.slice(-14), { project: current, label: entry.label }]);
     setActiveProject(prev);
     setSaveStatus('saving');
     if (prev.theme.mode === 'dark' || prev.theme.mode === 'light') {
       setPhoneDark(prev.theme.mode === 'dark');
     }
     void desktopAPI
-.saveApp(prev)
-.then((saved) => {
+      .saveApp(prev)
+      .then((saved) => {
+        if (seq !== saveSeqRef.current) return;
         setSaveStatus('saved');
-        setActiveProject((cur) => (cur && cur.slug === saved.slug ? saved: cur));
+        setActiveProject((cur) => (cur && cur.slug === saved.slug ? saved : cur));
         return refreshApps();
       })
-.then(() => notify('Reverted last change.'))
-.catch((err) => {
+      .then(() => {
+        if (seq !== saveSeqRef.current) return;
+        notify(entry.label ? `Undid: ${entry.label}` : 'Reverted last change.');
+      })
+      .catch((err) => {
+        if (seq !== saveSeqRef.current) return;
         setSaveStatus('error');
         setActiveProject(current);
-        setUndoStack((s) => [...s, prev]);
+        setUndoStack((s) => [...s.slice(-14), entry]);
         setRedoStack((s) => s.slice(0, -1));
-        notify(err instanceof Error ? err.message: 'Could not save undo state');
+        notify(err instanceof Error ? err.message : 'Could not save undo state');
       });
   }, [activeProject, clearPendingAutosave, notify, refreshApps, undoStack]);
 
   const handleRedo = useCallback(() => {
     if (!activeProject || redoStack.length === 0) return;
     clearPendingAutosave();
+    const seq = ++saveSeqRef.current;
+    lastUndoCoalesceRef.current = { at: 0, targetKey: '', structSig: '' };
     const current = activeProject;
-    const next = redoStack[redoStack.length - 1];
+    const entry = redoStack[redoStack.length - 1];
+    const next = entry.project;
     setRedoStack((s) => s.slice(0, -1));
-    setUndoStack((s) => [...s, current]);
+    setUndoStack((s) => [...s.slice(-14), { project: current, label: entry.label }]);
     setActiveProject(next);
     setSaveStatus('saving');
     if (next.theme.mode === 'dark' || next.theme.mode === 'light') {
       setPhoneDark(next.theme.mode === 'dark');
     }
     void desktopAPI
-.saveApp(next)
-.then((saved) => {
+      .saveApp(next)
+      .then((saved) => {
+        if (seq !== saveSeqRef.current) return;
         setSaveStatus('saved');
-        setActiveProject((cur) => (cur && cur.slug === saved.slug ? saved: cur));
+        setActiveProject((cur) => (cur && cur.slug === saved.slug ? saved : cur));
         return refreshApps();
       })
-.catch((err) => {
+      .then(() => {
+        if (seq !== saveSeqRef.current) return;
+        notify(entry.label ? `Redid: ${entry.label}` : 'Redid last change.');
+      })
+      .catch((err) => {
+        if (seq !== saveSeqRef.current) return;
         setSaveStatus('error');
         setActiveProject(current);
-        setRedoStack((s) => [...s, next]);
+        setRedoStack((s) => [...s.slice(-14), entry]);
         setUndoStack((s) => s.slice(0, -1));
-        notify(err instanceof Error ? err.message: 'Could not save redo state');
+        notify(err instanceof Error ? err.message : 'Could not save redo state');
       });
   }, [activeProject, clearPendingAutosave, notify, redoStack, refreshApps]);
 
@@ -661,8 +693,32 @@ export function useStudioProject() {
 
   const openCommandSearch = useCallback(() => {
     searchReturnFocusRef.current = document.activeElement as HTMLElement | null;
+    if (apps.length === 0) {
+      void refreshApps();
+    }
     setSearchOpen(true);
-  }, []);
+  }, [apps.length, refreshApps]);
+
+  const handleRetrySave = useCallback(() => {
+    if (!activeProject) return;
+    clearPendingAutosave();
+    const seq = ++saveSeqRef.current;
+    setSaveStatus('saving');
+    void desktopAPI
+      .saveApp(activeProject)
+      .then((saved) => {
+        if (seq !== saveSeqRef.current) return;
+        setSaveStatus('saved');
+        setActiveProject((cur) => (cur && cur.slug === saved.slug ? saved : cur));
+        notify('Saved changes.');
+        return refreshApps();
+      })
+      .catch((err) => {
+        if (seq !== saveSeqRef.current) return;
+        setSaveStatus('error');
+        notify(err instanceof Error ? err.message : 'Save failed — try again.');
+      });
+  }, [activeProject, clearPendingAutosave, notify, refreshApps]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -684,7 +740,7 @@ export function useStudioProject() {
         }
         return;
       }
-      // Do not hijack native text undo/redo inside editable form fields
+      // Do not hijack native text undo/redo inside editable form fields or behind open modals/popovers
       const activeEl = document.activeElement as HTMLElement | null;
       const tag = activeEl?.tagName?.toLowerCase() || '';
       const isEditable =
@@ -692,7 +748,18 @@ export function useStudioProject() {
         tag === 'textarea' ||
         tag === 'select' ||
         Boolean(activeEl?.isContentEditable);
-      if (isEditable || !activeProject) return;
+      const modalOrPopoverOpen =
+        playMode ||
+        searchOpen ||
+        qrOpen ||
+        updateModalOpen ||
+        onboardingOpen ||
+        Boolean(
+          document.querySelector(
+            '[role="dialog"][aria-modal="true"], .modal-backdrop, .photo-picker-popover, .device-popover, .studio-select-menu, [data-nav-icon-picker="true"]'
+          )
+        );
+      if (isEditable || modalOrPopoverOpen || step !== 'design' || !activeProject) return;
 
       const key = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && key === 'z' && !e.shiftKey && undoStack.length > 0) {
@@ -702,14 +769,28 @@ export function useStudioProject() {
         (e.ctrlKey || e.metaKey) &&
         (key === 'y' || (e.shiftKey && key === 'z')) &&
         redoStack.length > 0
-) {
+      ) {
         e.preventDefault();
         handleRedo();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeProject, closeCommandSearch, handleRedo, handleUndo, openCommandSearch, redoStack.length, searchOpen, undoStack.length]);
+  }, [
+    activeProject,
+    closeCommandSearch,
+    handleRedo,
+    handleUndo,
+    onboardingOpen,
+    openCommandSearch,
+    playMode,
+    qrOpen,
+    redoStack.length,
+    searchOpen,
+    step,
+    undoStack.length,
+    updateModalOpen
+  ]);
 
   const toggleTheme = () => {
     const next: 'light' | 'dark' = resolvedTheme === 'dark' ? 'light': 'dark';
@@ -720,14 +801,37 @@ export function useStudioProject() {
   };
 
   const handleUpdateProject = useCallback(
-    (updated: AppProject) => {
+    (updated: AppProject, label?: string) => {
       if (activeProject) {
-        setUndoStack((prev) => [...prev.slice(-24), activeProject]);
+        const now = Date.now();
+        const editLabel = (label || '').trim();
+        const structSig = updated.screens
+          .map((s) => `${s.id}:${s.blocks.map((b) => b.id).join(',')}`)
+          .join('|');
+        const prevStructSig = activeProject.screens
+          .map((s) => `${s.id}:${s.blocks.map((b) => b.id).join(',')}`)
+          .join('|');
+        const targetKey = `${editLabel}|${activeScreenId}|${selectedBlockId || activeSystemScreen || ''}`;
+        const prev = lastUndoCoalesceRef.current;
+        const canCoalesce =
+          now - prev.at <= 600 &&
+          prev.targetKey === targetKey &&
+          prev.structSig === structSig &&
+          prevStructSig === structSig &&
+          undoStack.length > 0;
+        lastUndoCoalesceRef.current = { at: now, targetKey, structSig };
+        if (!canCoalesce) {
+          setUndoStack((prevStack) => [
+            ...prevStack.slice(-14),
+            { project: activeProject, label: editLabel || 'Edit' }
+          ]);
+        }
         setRedoStack([]);
       }
       setActiveProject(updated);
       setSaveStatus('saving');
       clearPendingAutosave();
+      const seq = ++saveSeqRef.current;
       pendingSaveProjectRef.current = updated;
       saveTimer.current = window.setTimeout(() => {
         saveTimer.current = null;
@@ -736,17 +840,28 @@ export function useStudioProject() {
         void desktopAPI
           .saveApp(toSave)
           .then(() => {
+            if (seq !== saveSeqRef.current) return;
             setSaveStatus('saved');
             return refreshApps();
           })
           .catch((err) => {
+            if (seq !== saveSeqRef.current) return;
             setSaveStatus('error');
             notify(err instanceof Error ? err.message : 'Save failed');
           });
       }, 220);
     },
-    [activeProject, clearPendingAutosave, notify, refreshApps]
-);
+    [
+      activeProject,
+      activeScreenId,
+      activeSystemScreen,
+      clearPendingAutosave,
+      notify,
+      refreshApps,
+      selectedBlockId,
+      undoStack.length
+    ]
+  );
 
   const handleSkipOnboarding = useCallback(() => {
     try {
@@ -1177,6 +1292,7 @@ export function useStudioProject() {
     handleRedo,
     closeCommandSearch,
     openCommandSearch,
+    handleRetrySave,
     toggleTheme,
     handleUpdateProject,
     handleCreateFromStarter,

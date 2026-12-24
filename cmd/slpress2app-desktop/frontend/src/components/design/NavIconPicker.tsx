@@ -1,15 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Award,
   Bell,
   Bookmark,
   BookOpen,
+  Briefcase,
   Calendar,
+  Car,
   Compass,
+  Dumbbell,
   FileText,
   Gift,
   Globe,
+  GraduationCap,
   Grid,
   Headphones,
   Heart,
@@ -20,6 +24,7 @@ import {
   MapPin,
   Menu,
   MessageCircle,
+  Music,
   Newspaper,
   Package,
   Phone,
@@ -35,7 +40,8 @@ import {
   Tag,
   Truck,
   User,
-  Users
+  Users,
+  Utensils
 } from 'lucide-react';
 
 export interface NavIconOption {
@@ -73,7 +79,13 @@ export const NAV_ICON_OPTIONS: NavIconOption[] = [
   { id: 'globe', label: 'Website' },
   { id: 'layers', label: 'Pages' },
   { id: 'users', label: 'Team / Pros' },
-  { id: 'settings', label: 'Settings' }
+  { id: 'settings', label: 'Settings' },
+  { id: 'utensils', label: 'Food & Dining' },
+  { id: 'dumbbell', label: 'Fitness & Gym' },
+  { id: 'music', label: 'Music & Shows' },
+  { id: 'car', label: 'Auto & Motors' },
+  { id: 'graduation-cap', label: 'Courses & LMS' },
+  { id: 'briefcase', label: 'Services & Work' }
 ];
 
 export const NavGlyph: React.FC<{ name: string; size?: number; color?: string }> = ({
@@ -156,6 +168,18 @@ export const NavGlyph: React.FC<{ name: string; size?: number; color?: string }>
       return <Info {...props} />;
     case 'settings':
       return <Settings {...props} />;
+    case 'utensils':
+      return <Utensils {...props} />;
+    case 'dumbbell':
+      return <Dumbbell {...props} />;
+    case 'music':
+      return <Music {...props} />;
+    case 'car':
+      return <Car {...props} />;
+    case 'graduation-cap':
+      return <GraduationCap {...props} />;
+    case 'briefcase':
+      return <Briefcase {...props} />;
     default:
       return <Home {...props} />;
   }
@@ -168,6 +192,8 @@ export interface NavIconPickerProps {
   compact?: boolean;
 }
 
+const COLS = 6;
+
 export const NavIconPicker: React.FC<NavIconPickerProps> = ({
   value,
   onChange,
@@ -175,23 +201,45 @@ export const NavIconPicker: React.FC<NavIconPickerProps> = ({
   compact = false
 }) => {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [focusedIdx, setFocusedIdx] = useState(0);
+  const [hoveredOpt, setHoveredOpt] = useState<NavIconOption | null>(null);
   const [popoverPos, setPopoverPos] = useState<{ top: number; left: number } | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+
+  const filteredIcons = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return NAV_ICON_OPTIONS;
+    return NAV_ICON_OPTIONS.filter(
+      (opt) => opt.label.toLowerCase().includes(q) || opt.id.toLowerCase().includes(q)
+    );
+  }, [query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const activeIdx = Math.max(
+      0,
+      filteredIcons.findIndex((o) => o.id === (value || 'home'))
+    );
+    setFocusedIdx(activeIdx);
+  }, [open, filteredIcons, value]);
 
   useEffect(() => {
     if (!open) return;
     const updatePosition = () => {
       const rect = wrapRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const menuW = 220;
-      const menuH = 156;
+      const menuW = 222;
+      const menuH = 264;
       const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuW - 8));
       const preferBelow = rect.bottom + 4 + menuH <= window.innerHeight - 8;
       const top = preferBelow ? rect.bottom + 4 : Math.max(8, rect.top - menuH - 4);
       setPopoverPos({ top, left });
     };
     updatePosition();
+    const raf = window.requestAnimationFrame(() => searchRef.current?.focus());
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (wrapRef.current?.contains(target) || menuRef.current?.contains(target)) {
@@ -201,17 +249,19 @@ export const NavIconPicker: React.FC<NavIconPickerProps> = ({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         setOpen(false);
       }
     };
     document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', updatePosition);
     window.addEventListener('scroll', updatePosition, true);
     return () => {
+      window.cancelAnimationFrame(raf);
       document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
@@ -233,6 +283,36 @@ export const NavIconPicker: React.FC<NavIconPickerProps> = ({
     label: EXTRA_ICON_LABELS[(value || '').toLowerCase()] || 'Icon'
   };
 
+  const activeFooterOpt = hoveredOpt || filteredIcons[focusedIdx] || currentOpt;
+
+  const handleGridKeyDown = (e: React.KeyboardEvent) => {
+    if (filteredIcons.length === 0) return;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setFocusedIdx((prev) => (prev + 1) % filteredIcons.length);
+      setHoveredOpt(null);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setFocusedIdx((prev) => (prev - 1 + filteredIcons.length) % filteredIcons.length);
+      setHoveredOpt(null);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setFocusedIdx((prev) => Math.min(filteredIcons.length - 1, prev + COLS));
+      setHoveredOpt(null);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setFocusedIdx((prev) => Math.max(0, prev - COLS));
+      setHoveredOpt(null);
+    } else if (e.key === 'Enter') {
+      const picked = filteredIcons[focusedIdx];
+      if (picked) {
+        e.preventDefault();
+        onChange(picked.id);
+        setOpen(false);
+      }
+    }
+  };
+
   return (
     <div ref={wrapRef} style={{ position: 'relative', flexShrink: 0 }}>
       <button
@@ -240,7 +320,11 @@ export const NavIconPicker: React.FC<NavIconPickerProps> = ({
         aria-label={ariaLabel}
         aria-expanded={open}
         title={`Icon: ${currentOpt.label} (click to change)`}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setQuery('');
+          setHoveredOpt(null);
+          setOpen((prev) => !prev);
+        }}
         style={{
           width: compact ? 24 : 28,
           height: compact ? 22 : 26,
@@ -263,54 +347,123 @@ export const NavIconPicker: React.FC<NavIconPickerProps> = ({
         createPortal(
           <div
             ref={menuRef}
-            role="listbox"
-            aria-label="Choose navigation icon"
+            data-nav-icon-picker="true"
+            onKeyDown={handleGridKeyDown}
             style={{
               position: 'fixed',
               top: popoverPos.top,
               left: popoverPos.left,
               zIndex: 280,
-              width: 220,
-              padding: 7,
-              borderRadius: 11,
+              width: 222,
+              padding: 8,
+              borderRadius: 12,
               background: 'var(--glass-bg-strong)',
               border: '1px solid var(--glass-border-strong)',
               boxShadow: 'var(--glass-shadow)',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-              gap: 3
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 7
             }}
           >
-            {NAV_ICON_OPTIONS.map((opt) => {
-              const active = (value || 'home') === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  title={opt.label}
-                  onClick={() => {
-                    onChange(opt.id);
-                    setOpen(false);
-                  }}
-                  style={{
-                    width: 26,
-                    height: 26,
-                    borderRadius: 7,
-                    border: `1px solid ${active ? 'var(--accent)' : 'transparent'}`,
-                    background: active ? 'var(--accent-soft)' : 'transparent',
-                    color: active ? 'var(--accent-text)' : 'var(--text-muted)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    cursor: 'pointer',
-                    padding: 0
-                  }}
-                >
-                  <NavGlyph name={opt.id} size={13} />
-                </button>
-              );
-            })}
+            <input
+              ref={searchRef}
+              className="input"
+              aria-label="Filter navigation icons"
+              placeholder="Filter icons..."
+              style={{ height: 25, fontSize: 11, padding: '2px 8px' }}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setFocusedIdx(0);
+                setHoveredOpt(null);
+              }}
+            />
+
+            {filteredIcons.length === 0 ? (
+              <div style={{ padding: '14px 6px', textAlign: 'center', fontSize: 11, color: 'var(--text-soft)' }}>
+                No icons match &ldquo;{query.trim()}&rdquo;
+              </div>
+            ) : (
+              <div
+                role="listbox"
+                aria-label="Choose navigation icon"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+                  gap: 3
+                }}
+              >
+                {filteredIcons.map((opt, idx) => {
+                  const active = (value || 'home') === opt.id;
+                  const isFocused = idx === focusedIdx;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      title={opt.label}
+                      onMouseEnter={() => {
+                        setHoveredOpt(opt);
+                        setFocusedIdx(idx);
+                      }}
+                      onFocus={() => {
+                        setHoveredOpt(opt);
+                        setFocusedIdx(idx);
+                      }}
+                      onClick={() => {
+                        onChange(opt.id);
+                        setOpen(false);
+                      }}
+                      style={{
+                        width: 31,
+                        height: 28,
+                        borderRadius: 7,
+                        border: `1px solid ${
+                          active
+                            ? 'var(--accent)'
+                            : isFocused
+                              ? 'var(--glass-border-strong)'
+                              : 'transparent'
+                        }`,
+                        background: active
+                          ? 'var(--accent-soft)'
+                          : isFocused
+                            ? 'var(--hover-bg)'
+                            : 'transparent',
+                        color: active ? 'var(--accent-text)' : 'var(--text-muted)',
+                        display: 'grid',
+                        placeItems: 'center',
+                        cursor: 'pointer',
+                        padding: 0
+                      }}
+                    >
+                      <NavGlyph name={opt.id} size={13.5} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+                paddingTop: 5,
+                borderTop: '1px solid var(--glass-border)',
+                fontSize: 10.5,
+                color: 'var(--text-muted)'
+              }}
+            >
+              <span style={{ fontWeight: 600, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {activeFooterOpt.label}
+              </span>
+              <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-soft)', flexShrink: 0 }}>
+                {filteredIcons.length} {filteredIcons.length === 1 ? 'icon' : 'icons'}
+              </span>
+            </div>
           </div>,
           document.body
         )}

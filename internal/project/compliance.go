@@ -30,7 +30,7 @@ func CheckCompliance(proj AppProject, exportDir string) ComplianceReport {
 	hasDeleteAccount := false
 	hasEmoji := false
 	overrideAccents := map[string]bool{}
-	hasSecret := ipc.ContainsAnySecret(proj.Source.WPURL)
+	hasSecret := projectContainsAnySecret(proj)
 	placeholderHits := []string{}
 	firstPlaceholderScreenID := ""
 	firstPlaceholderBlockID := ""

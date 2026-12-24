@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -22,6 +24,7 @@ import type {
   AppProject
 } from '../../types';
 import { desktopAPI } from '../../api/bridge';
+import { isLocalOrSampleSource } from '../../utils/siteMigration';
 import { ToggleSwitch } from '../StudioControls';
 import { ExpoCloudBuildCard } from './ExpoCloudBuildCard';
 
@@ -63,6 +66,7 @@ export interface PublishAndroidTabProps {
   onSetIncludeEAS: (v: boolean) => void;
   onRunExport: () => Promise<void>;
   onUpdateProject: (updated: AppProject, label?: string) => void;
+  onGoConnect?: () => void;
   onSetLogs: React.Dispatch<React.SetStateAction<string[]>>;
   onSetCloudLogs?: React.Dispatch<React.SetStateAction<string[]>>;
   onOpenLogs: () => void;
@@ -79,6 +83,7 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
   onSetIncludeEAS,
   onRunExport,
   onUpdateProject,
+  onGoConnect,
   onSetLogs,
   onSetCloudLogs,
   onOpenLogs,
@@ -92,15 +97,62 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
   const [keystoreStorePass, setKeystoreStorePass] = useState('');
   const [keystoreKeyPass, setKeystoreKeyPass] = useState('');
   const [savingKeystoreSecrets, setSavingKeystoreSecrets] = useState(false);
+  const [keystorePasswordsSaved, setKeystorePasswordsSaved] = useState(false);
+  const [keystoreJustSaved, setKeystoreJustSaved] = useState(false);
+  const [pickingKeystore, setPickingKeystore] = useState(false);
+  const keystoreSavedTimerRef = useRef<number | null>(null);
 
   // Power-user tools tucked cleanly behind closed accordions so beginners see Free Cloud Build first!
   const [localBuilderOpen, setLocalBuilderOpen] = useState(false);
   const [exportOptionsOpen, setExportOptionsOpen] = useState(false);
 
+  const sourceStatus = isLocalOrSampleSource(project);
   const releaseKeystoreConfigured = Boolean(
     (project.publish.android_keystore_path || '').trim() && (project.publish.android_key_alias || '').trim()
   );
   const needsReleaseKeystore = androidPreset !== 'debug_apk' && !releaseKeystoreConfigured;
+
+  const refreshKeystoreSecretStatus = useCallback(async () => {
+    if (!desktopAPI.isDesktop()) return;
+    try {
+      const st = await desktopAPI.getSecretStatus();
+      const providers = st?.providers || [];
+      const hasStore = providers.some(
+        (p) => p.provider === `android_keystore_store_pass:${project.slug}` && p.configured
+      );
+      const hasKey = providers.some(
+        (p) => p.provider === `android_keystore_key_pass:${project.slug}` && p.configured
+      );
+      setKeystorePasswordsSaved(hasStore || hasKey);
+    } catch {
+      // ignore
+    }
+  }, [project.slug]);
+
+  useEffect(() => {
+    void refreshKeystoreSecretStatus();
+    return () => {
+      if (keystoreSavedTimerRef.current) window.clearTimeout(keystoreSavedTimerRef.current);
+    };
+  }, [refreshKeystoreSecretStatus]);
+
+  const handleBrowseKeystore = async () => {
+    if (!desktopAPI.isDesktop() || pickingKeystore) return;
+    setPickingKeystore(true);
+    try {
+      const res = await desktopAPI.pickKeystoreFile();
+      if (res && !res.cancelled && res.path) {
+        onUpdateProject(
+          { ...project, publish: { ...project.publish, android_keystore_path: res.path } },
+          'Selected Android keystore file'
+        );
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not open file picker.');
+    } finally {
+      setPickingKeystore(false);
+    }
+  };
 
   const checkAndroidToolchain = useCallback(
     async (announce = false) => {
@@ -137,7 +189,7 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
     } catch {
       // ignore transient poll errors
     }
-  }, [onSetLogs]);
+  }, [onSetLogs, project.slug]);
 
   useEffect(() => {
     if (!desktopAPI.isDesktop()) return;
@@ -171,6 +223,11 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
       }
       setKeystoreStorePass('');
       setKeystoreKeyPass('');
+      setKeystorePasswordsSaved(true);
+      setKeystoreJustSaved(true);
+      if (keystoreSavedTimerRef.current) window.clearTimeout(keystoreSavedTimerRef.current);
+      keystoreSavedTimerRef.current = window.setTimeout(() => setKeystoreJustSaved(false), 1600);
+      void refreshKeystoreSecretStatus();
       notify('Saved Android keystore passwords encrypted locally on Windows.');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to save keystore passwords');
@@ -222,6 +279,7 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
       <ExpoCloudBuildCard
         project={project}
         platform="both"
+        onGoConnect={onGoConnect}
         onSetLogs={onSetCloudLogs || onSetLogs}
         onOpenLogs={onOpenLogs}
         notify={notify}
@@ -241,7 +299,7 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
               <QrCode size={14} color="var(--accent)" style={{ flexShrink: 0, marginTop: 2 }} />
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
                 <strong style={{ color: 'var(--text)' }}>Just want to test right now?</strong> Click{' '}
-                <strong>QR</strong> in the top bar and scan with the free Expo Go app on your Android or iPhone over Wi-Fi — takes 10 seconds with no build needed.
+                <strong>QR</strong> in the top bar and scan with the free Expo Go preview app on your Android or iPhone over Wi-Fi — takes 10 seconds with no build needed.
               </div>
             </div>
 
@@ -259,8 +317,7 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
               <Users size={14} color="var(--warn)" style={{ flexShrink: 0, marginTop: 2 }} />
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
                 <strong style={{ color: 'var(--text)' }}>Google Play Reminder:</strong> Personal Google Play accounts need{' '}
-                <strong>12 testers for 14 days</strong> before going live in the store. You can share your test{' '}
-                <code>.apk</code> anytime without waiting.
+                <strong>12 testers for 14 days</strong> before going live in the store. You can share your Android App File (<code>.apk</code>) anytime without waiting.
               </div>
             </div>
           </div>
@@ -321,7 +378,7 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
                   disabled={Boolean(androidBuild?.running)}
                   onClick={() => setAndroidPreset('debug_apk')}
                 >
-                  Test APK
+                  Android App File (.apk)
                 </button>
                 <button
                   type="button"
@@ -329,7 +386,7 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
                   disabled={Boolean(androidBuild?.running)}
                   onClick={() => setAndroidPreset('release_apk')}
                 >
-                  Release APK
+                  Release File (.apk)
                 </button>
                 <button
                   type="button"
@@ -337,35 +394,54 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
                   disabled={Boolean(androidBuild?.running)}
                   onClick={() => setAndroidPreset('play_aab')}
                 >
-                  Play AAB
+                  Google Play File (.aab)
                 </button>
               </div>
             </div>
 
             {androidPreset !== 'debug_apk' && (
               <div className="bento-subtile" style={{ padding: '10px 12px', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 11.5, fontWeight: 600 }}>Release Signing Keystore</span>
-                  <span className={`badge ${releaseKeystoreConfigured ? 'badge-ok' : 'badge-warn'}`} style={{ fontSize: 9.5 }}>
-                    {releaseKeystoreConfigured ? 'Configured' : 'Required for Release'}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {keystorePasswordsSaved && (
+                      <span className="badge badge-ok" style={{ fontSize: 9.5 }}>
+                        <Check size={9.5} /> Passwords Saved ✓
+                      </span>
+                    )}
+                    <span className={`badge ${releaseKeystoreConfigured ? 'badge-ok' : 'badge-warn'}`} style={{ fontSize: 9.5 }}>
+                      {releaseKeystoreConfigured ? 'Configured' : 'Required for Release'}
+                    </span>
+                  </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 7 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1.45fr 1fr', gap: 7 }}>
                   <div>
                     <label className="field-label" htmlFor="android-keystore-path-input" style={{ fontSize: 10 }}>Keystore Path (.jks / .keystore)</label>
-                    <input
-                      id="android-keystore-path-input"
-                      className="input mono"
-                      style={{ height: 27, fontSize: 11 }}
-                      placeholder="D:\keys\upload-keystore.jks"
-                      value={project.publish.android_keystore_path || ''}
-                      onChange={(e) =>
-                        onUpdateProject(
-                          { ...project, publish: { ...project.publish, android_keystore_path: e.target.value } },
-                          'Updated Android keystore path'
-                        )
-                      }
-                    />
+                    <div style={{ display: 'flex', gap: 5 }}>
+                      <input
+                        id="android-keystore-path-input"
+                        className="input mono"
+                        style={{ height: 27, fontSize: 11, flex: 1, minWidth: 0 }}
+                        placeholder="D:\keys\upload-keystore.jks"
+                        value={project.publish.android_keystore_path || ''}
+                        onChange={(e) =>
+                          onUpdateProject(
+                            { ...project, publish: { ...project.publish, android_keystore_path: e.target.value } },
+                            'Updated Android keystore path'
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ height: 27, flexShrink: 0 }}
+                        disabled={pickingKeystore}
+                        onClick={() => void handleBrowseKeystore()}
+                      >
+                        <FolderOpen size={11} />
+                        <span>{pickingKeystore ? 'Opening…' : 'Browse...'}</span>
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label className="field-label" htmlFor="android-key-alias-input" style={{ fontSize: 10 }}>Key Alias</label>
@@ -392,7 +468,7 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
                       type="password"
                       className="input"
                       style={{ height: 27, fontSize: 11 }}
-                      placeholder="Encrypted locally..."
+                      placeholder={keystorePasswordsSaved ? 'Saved securely (enter to replace)' : 'Encrypted locally...'}
                       value={keystoreStorePass}
                       onChange={(e) => setKeystoreStorePass(e.target.value)}
                     />
@@ -404,7 +480,7 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
                       type="password"
                       className="input"
                       style={{ height: 27, fontSize: 11 }}
-                      placeholder="Encrypted locally..."
+                      placeholder={keystorePasswordsSaved ? 'Saved securely (enter to replace)' : 'Encrypted locally...'}
                       value={keystoreKeyPass}
                       onChange={(e) => setKeystoreKeyPass(e.target.value)}
                     />
@@ -412,11 +488,23 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
                   <button
                     type="button"
                     className="btn btn-sm"
-                    style={{ height: 27 }}
+                    style={{
+                      height: 27,
+                      ...(keystoreJustSaved
+                        ? { background: '#059669', borderColor: '#059669', color: '#FFFFFF' }
+                        : null)
+                    }}
                     disabled={savingKeystoreSecrets || (!keystoreStorePass.trim() && !keystoreKeyPass.trim())}
                     onClick={() => void handleSaveKeystoreSecrets()}
                   >
-                    {savingKeystoreSecrets ? 'Saving...' : 'Save Pass'}
+                    {keystoreJustSaved ? (
+                      <>
+                        <Check size={11} />
+                        <span>Saved</span>
+                      </>
+                    ) : (
+                      <span>{savingKeystoreSecrets ? 'Saving...' : 'Save Passwords'}</span>
+                    )}
                   </button>
                 </div>
               </div>
@@ -454,6 +542,32 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
               </div>
             ) : null}
 
+            {sourceStatus.isTestSource && (
+              <div
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: 10,
+                  background: 'var(--warn-soft)',
+                  border: '1px solid rgba(217, 119, 6, 0.3)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  flexWrap: 'wrap'
+                }}
+              >
+                <span style={{ fontSize: 11.2, color: 'var(--text-muted)', flex: 1, minWidth: 200 }}>
+                  <strong style={{ color: 'var(--text)' }}>Testing Mode ({sourceStatus.label}):</strong> Fine for local device testing; connect your live <code className="mono">https://</code> WordPress URL in <strong>1. Connect</strong> before store submission.
+                </span>
+                {onGoConnect && (
+                  <button type="button" className="btn btn-sm" style={{ height: 25 }} onClick={onGoConnect}>
+                    <span>Go to 1. Connect</span>
+                    <ArrowRight size={10} />
+                  </button>
+                )}
+              </div>
+            )}
+
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button className="btn btn-sm" disabled={checkingToolchain || Boolean(androidBuild?.running)} onClick={() => void checkAndroidToolchain(true)}>
                 <RefreshCw size={12} />
@@ -468,6 +582,13 @@ export const PublishAndroidTab: React.FC<PublishAndroidTabProps> = ({
                 <button
                   className="btn btn-soft btn-sm"
                   disabled={androidActionBusy || needsReleaseKeystore || (androidToolchain !== null && !androidToolchain.ready)}
+                  title={
+                    needsReleaseKeystore
+                      ? 'Select a Release Signing Keystore file and Key Alias above first'
+                      : androidToolchain !== null && !androidToolchain.ready
+                        ? 'Install JDK 17+ and Android SDK (or use Free Cloud Build above with zero local setup)'
+                        : 'Compile Android build offline on this PC'
+                  }
                   onClick={() => void handleStartAndroidBuild()}
                 >
                   <Hammer size={12} />
