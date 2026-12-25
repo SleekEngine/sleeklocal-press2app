@@ -38,7 +38,7 @@
 </p>
 
 <details>
-<summary><strong>Explore all 16 flagship screenshots (Visual Studio Light &amp; Dark, 45 Sections &amp; 18 Packs, Play Mode Quick-Add Stepper, Flagship Product Detail Page &amp; Size Guide, Brand Logo &amp; Slide-Out Drawer, Restaurant Menu &amp; Center Action Bar, 14 Phone &amp; Tablet Previews, 20 Starter Kits, Built-In App Screens &amp; Legal Pages, WordPress Connect, Custom Icons, Free Cloud Builds, 22-Point Store Checklist &amp; Optional AI Assistants)</strong></summary>
+<summary><strong>Explore all 16 flagship screenshots (Visual Studio Light &amp; Dark, 45 Sections &amp; 18 Packs, Play Mode Quick-Add Stepper, Flagship Product Detail Page &amp; Size Guide, Brand Logo &amp; Slide-Out Drawer, Restaurant Menu &amp; Center Action Bar, 14 Phone &amp; Tablet Previews, 20 Starter Kits, Built-In App Screens &amp; Legal Pages, WordPress Connect, Custom Icons, Expo Free Cloud Builds, 22-Point Store Checklist &amp; Optional AI Assistants)</strong></summary>
 
 #### 1. Visual Design Studio — Light &amp; Dark Mode (Brand Logo, Theme Moods &amp; Gradients)
 <p align="center">
@@ -103,9 +103,9 @@
   <img src="docs/images/studio-publish-identity-light.png" alt="App Name, Unique App ID, live iOS Home Screen, Launch Splash, Android Adaptive Icon crop guide, and Store Preview Graphics generator" width="100%" />
 </p>
 
-#### 13. 3. Publish — 2-Click Free Cloud Build (15 Android + 15 iOS/mo) &amp; Local Android Builder
+#### 13. 3. Publish — 2-Click Expo Free Cloud Build &amp; Local Android Builder
 <p align="center">
-  <img src="docs/images/studio-publish-builds-light.png" alt="Free Cloud Build for Android and iPhone with 15 Android and 15 iOS free monthly builds, plus optional PC-Safe Local Android Builder" width="100%" />
+  <img src="docs/images/studio-publish-builds-light.png" alt="Expo Free Cloud Build for Android and iPhone using your own free Expo account, plus optional PC-Safe Local Android Builder" width="100%" />
 </p>
 
 #### 14. 3. Publish — 22-Point Plain-English Store Readiness Checklist &amp; Global Privacy Controls
@@ -162,7 +162,7 @@ Download the latest release from [GitHub Releases](https://github.com/SleekEngin
 - **Start Offline, Local, or Live:** Pair offline with **My Local WordPress Sites (SleekLocal Press)** in 1 click, connect any live HTTPS WordPress or WooCommerce site, or choose **Design Offline First (Sample Data &amp; Templates)** to design and test everything offline first.
 - **1-Click Local → Live Website Switcher:** Built your app against a local WordPress site? Before building your final app for customers, Press2App detects local `.test`/localhost URLs and lets you switch your site URL, navigation links, legal URLs, and **Unique App ID** to your live domain safely in one click.
 - **Plain-English Connection Check:** Automatically checks your WordPress posts, WooCommerce products, permalinks, login gates, and firewalls, then gives clear step-by-step fix instructions if anything needs attention.
-- **Free Companion WordPress Plugin (`sleeklocal-press2app-bridge.zip`):** Browsing products and articles works with zero plugins. Install the free MIT companion plugin (1-click for local Press sites, or upload the `.zip` in **WordPress Admin → Plugins → Add New**) to unlock customer sign-in, seamless WooCommerce checkout, rich Product Detail &amp; verified Reviews, order history &amp; 1-tap re-order, barcode search, WP-Admin Contact Inquiries inbox (`Settings → Press2App Inquiries`), Back-in-Stock requests, loyalty/wallet balance display, content moderation, and **App-Only Mode** — with **zero admin API keys stored in your app**.
+- **Free Companion WordPress Plugin (`sleeklocal-press2app-bridge.zip`):** Browsing products and articles works with zero plugins. Install the free MIT companion plugin (1-click for local Press sites, or upload the `.zip` in **WordPress Admin → Plugins → Add New**) to unlock customer sign-in, seamless WooCommerce checkout, rich Product Detail &amp; verified Reviews, order history &amp; 1-tap re-order, barcode search, WP-Admin Contact Inquiries inbox (`Settings → Press2App Inquiries`), Back-in-Stock requests, loyalty/wallet balance display, **Live Layout Sync** (update banners and section layouts without App Store resubmission), content moderation, and **App-Only Mode** — with **zero admin API keys stored in your app**.
 
 ### 2. Flagship WooCommerce Shopping Experience
 - **Complete Native Product Detail Page (PDP):** Swipeable image gallery with thumbnail strip &amp; full-screen lightbox, visual **Color &amp; Image Swatches**, instant tap-to-copy SKU, customizable **Tabs or Accordion** layout (Description, Specifications Table, Verified Reviews), native **Write a Review** modal, smart **Size Guide** (Apparel &amp; Footwear charts synced from WordPress), **Back-in-Stock "Notify Me"**, Related &amp; Recently Viewed products, and a sticky **Quantity Stepper + Add to Cart + Buy Now** bar.
@@ -179,12 +179,12 @@ Download the latest release from [GitHub Releases](https://github.com/SleekEngin
 - **Legal &amp; Policy Pages with 1-Click WordPress Sync:** Built-in Privacy Policy, Terms of Service, Refund &amp; Cancellation Policy, Shipping Policy, Accessibility Statement, and Business Info / Impressum pages — auto-detect and sync live WordPress pages in 1 click or edit offline starter drafts.
 - **Automatic App Icons &amp; Store Preview Images:** Upload one PNG/JPG logo to generate sharp iPhone icons, Android Adaptive icons, loading screens, and store preview mockups (`1320×2868` iPhone, `1080×1920` Android, and `1024×500` Google Play Feature Graphic).
 - **Build for iPhone &amp; Android Your Way:**
-  - **2-Click Free Cloud Build (Recommended for Beginners &amp; 8 GB PCs):** Sign in to a free **Expo** account directly inside Press2App to build signed **Android (`.apk` / `.aab`)** and **iPhone (`.ipa`)** apps in the cloud (**15 Android + 15 iOS builds/month for $0**, no Mac needed!). Ready-to-run GitHub Actions workflows are also included.
+  - **2-Click Expo Free Cloud Build (Recommended for Beginners &amp; 8 GB PCs):** Sign in to your own free **Expo** account directly inside Press2App to build signed **Android (`.apk` / `.aab`)** and **iPhone (`.ipa`)** apps in the cloud on Expo's free tier (currently **15 Android + 15 iOS builds/month for $0**, subject to Expo's plan limits — no Mac needed!). Ready-to-run GitHub Actions workflows are also included.
   - **Optional Local Android Builder (`.apk` / `.aab`):** Build Android installers offline directly on Windows without installing 15 GB Android Studio, running in PC-Safe Mode so your computer stays responsive.
 
 ### 5. Optional Built-In AI Helper (10 Providers + Custom) &amp; 42 MCP Tools
 - **100% Optional:** Works completely offline without any AI key or subscription.
-- **Built-In AI Helper (BYOK &amp; Local):** Connect **Google Gemini (`gemini-helium`), OpenAI (`gpt-6.2-sol`), Anthropic (`claude-sonnet-5-6`), OpenRouter, DeepSeek, xAI (Grok), Mistral AI, Qwen (regional)**, free offline **Ollama** or **LM Studio**, or any **Custom OpenAI-compatible server** — with live `/models` discovery, reasoning effort controls (`Fast` / `Balanced` / `Deep`), Plan &amp; Build modes, automatic pre-edit backups, and Windows DPAPI key encryption.
+- **Built-In AI Helper (BYOK &amp; Local):** Connect **Google Gemini (`gemini-helium`), OpenAI (`gpt-6.2-sol`), Anthropic (`claude-sonnet-5-6`), OpenRouter, DeepSeek, xAI (Grok), Mistral AI, Qwen (`International` / `US` / `China`)**, free offline **Ollama** or **LM Studio**, or any **Custom OpenAI-compatible server** (with 1-click quick-fill presets for **Groq**, **Together AI**, and **Jan**) — featuring live `/models` discovery, reasoning effort controls (`Fast` / `Balanced` / `Deep`), Plan &amp; Build modes, **1-Click Fix Error**, automatic pre-edit backups, and Windows DPAPI key encryption.
 - **1-Click AI Assistants (MCP):** Connect **Antigravity, Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Kiro, Codex, or Gemini CLI** in 1 click over local stdio (`42` typed MCP tools, zero open TCP ports, automatic `.bak` safety backup, and **AI Lock** protection).
 
 ### 6. Verified App Updates
@@ -198,7 +198,7 @@ WordPress websites vary widely, so here is a clear look at what works automatica
 
 | Support Tier | What Is Covered |
 |---|---|
-| **Native Out of the Box** | WooCommerce stores (flagship Product Detail Page, swipeable gallery &amp; lightbox, color/image swatches, simple/variable/sale/out-of-stock products, Shop Filter Sheet, inline `[ − qty + ]` quick-add stepper, categories, coupons, cart, verified customer reviews, Size Guides, Back-in-Stock notifications, Share Wishlist, order history &amp; re-order, live Loyalty Pass &amp; read-only WC Points/TeraWallet balance, barcode lookup), WordPress posts &amp; Gutenberg blocks, pages, Custom Post Type REST feeds (`Listing Cards`), configurable pagination (`Infinite Scroll`, `Load More`, `Page Numbers`), search, bookmarks, offline reading, Read Aloud audio, contact/booking/newsletter forms (saved to WP-Admin inbox), and App-Only Mode. |
+| **Native Out of the Box** | WooCommerce stores (flagship Product Detail Page, swipeable gallery &amp; lightbox, color/image swatches, simple/variable/sale/out-of-stock products, Shop Filter Sheet, inline `[ − qty + ]` quick-add stepper, categories, coupons, cart, verified customer reviews, Size Guides, Back-in-Stock notifications, Share Wishlist, order history &amp; re-order, live Loyalty Pass &amp; read-only WC Points/TeraWallet balance, barcode lookup), WordPress posts &amp; Gutenberg blocks, pages, Custom Post Type REST feeds (`Listing Cards`), configurable pagination (`Infinite Scroll`, `Load More`, `Page Numbers`), search, bookmarks, offline reading, Read Aloud audio, contact/booking/newsletter forms (saved to WP-Admin inbox), **Live Layout Sync** (instant WordPress layout updates), and App-Only Mode. |
 | **Seamless Hybrid / Extensible in Code** | **WooCommerce Checkout &amp; 100% of payment gateways** (Stripe, PayPal, WooPayments, Razorpay, COD, local gateways — hands off your shopper's cart and login straight to your real Classic or Block Checkout page), third-party booking/form embeds (`Web Embed` block), Live Chat links, and Custom Post Types / ACF / custom REST routes (customizable in the exported app project). |
 | **Not Auto-Converted Natively Yet** | Complex page-builder interactive JS widgets (Elementor/Divi/Bricks calculators or custom animations), multi-vendor marketplaces (Dokan/WCFM), membership/LMS portals, and multilingual sync plugins. Because you own 100% of the exported project, any developer or AI coding assistant can extend screens freely. |
 
@@ -247,29 +247,58 @@ For developers, agencies, and security reviewers evaluating the underlying engin
 - **Release Integrity &amp; Security:** Every release publishes `SHA256SUMS.txt` and dual-key Ed25519 Minisign signatures (`SHA256SUMS.txt.minisig`). The built-in updater enforces HTTPS-only redirects and verifies signatures prior to offering upgrades. All optional BYOK AI keys are encrypted via Windows DPAPI and redacted (`«hidden»`) across logs and tool outputs. See [SECURITY.md](SECURITY.md) for the full threat model.
 
 <details>
-<summary><strong>CLI Commands (<code>slpress2app</code> — every command supports <code>--json</code>)</strong></summary>
+<summary><strong>CLI Commands (<code>slpress2app</code> — every command supports <code>--json</code> and <code>--help</code>)</strong></summary>
 
 ```powershell
+# Workspace, health & background daemon
 slpress2app init --home D:\SleekLocal-Press2App-Data
 slpress2app doctor
+slpress2app daemon status                  # start [--tray] | stop | status
+slpress2app version
+
+# Manage apps, themes, icons & reusable starter kits (.p2akit.json)
 slpress2app apps list
-slpress2app apps create --name "Nordic Goods" --starter modern-shop
+slpress2app apps create --name "Nordic Goods" --starter modern-shop [--url https://example.com]
+slpress2app apps get modern-shop
+slpress2app apps lock modern-shop --on     # --off or `apps delete` requires interactive terminal confirmation
+slpress2app theme set modern-shop --mode light --primary "#0F766E" --tab-style floating_pill --drawer-style slide_over
+slpress2app icon set modern-shop C:\path\to\logo.png
+slpress2app kits catalog                   # list | save <app-slug> --name <name> | export <kit-slug> | import <file>
+
+# WordPress checks & free MIT companion plugin
+slpress2app wp local-press                 # discover local SleekLocal Press sites
 slpress2app wp diagnose https://example.com
-slpress2app bridge generate
-slpress2app compliance check modern-shop
-slpress2app export modern-shop
-slpress2app preview start modern-shop
-slpress2app android check
+slpress2app wp discover https://example.com
+slpress2app wp fetch-preview https://example.com
+slpress2app wp detect-legal https://example.com
+slpress2app bridge generate [--out C:\path\to\bridge.zip]
+slpress2app bridge install-local my-press-site
+
+# Store readiness, Expo SDK 58 export & live phone QR preview
+slpress2app compliance check modern-shop [--dir <export_dir>]
+slpress2app export modern-shop [--out <dir>] [--ci=true|false] [--eas=true|false]
+slpress2app preview start modern-shop      # status | restart-clean <slug> | stop
+
+# Expo Free Cloud Build (Android & iOS), local Android builder & updates
+slpress2app cloud status [--verify]        # login | logout | refresh | cancel
+slpress2app cloud build modern-shop --platform android --profile preview
+slpress2app android check                  # status | cancel
 slpress2app android build modern-shop --format apk --debug
-slpress2app update --check --channel stable
+slpress2app update --check [--force] [--channel stable|beta]
+slpress2app update --set-channel stable
+
+# Local stdio MCP server (42 typed tools for AI coding editors)
+slpress2app mcp
 ```
+
+Run `slpress2app <command> --help` for full subcommand flags. All commands accept `--json` for scripting and automation.
 </details>
 
 <details>
 <summary><strong>Built-In AI Helper &amp; 42 Typed MCP Tools (<code>slpress2app mcp</code>)</strong></summary>
 
-- **Optional Built-In AI Helper:** Bring your own API key for **Google Gemini (`gemini-helium`), OpenAI (`gpt-6.2-sol`), Anthropic (`claude-sonnet-5-6`), OpenRouter, DeepSeek, xAI (Grok), Mistral AI, Qwen (regional)**, free offline **Ollama** or **LM Studio**, or any **Custom OpenAI-compatible server** (encrypted via Windows DPAPI, with live `/models` discovery, reasoning effort control, Plan mode, Build mode with automatic pre-edit backup, and 1-Click Fix Error).
-- **1-Click Editor Auto-Connect + Custom MCP Clients:** Registers `slpress2app mcp` (**42 typed tools**, zero open TCP ports, automatic `.bak` safety backup) for **Antigravity, Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Kiro, Codex, and Gemini CLI**, plus copy-ready JSON/TOML configs for **Cline, Roo Code, Zed, JetBrains AI, Goose, Trae, or any custom MCP client** from **Home → AI Assistants**.
+- **Optional Built-In AI Helper:** Bring your own API key for **Google Gemini (`gemini-helium`), OpenAI (`gpt-6.2-sol`), Anthropic (`claude-sonnet-5-6`), OpenRouter, DeepSeek, xAI (Grok), Mistral AI, Qwen (`International` / `US` / `China`)**, free offline **Ollama** or **LM Studio**, or any **Custom OpenAI-compatible server** (with 1-click quick-fill presets for **Groq**, **Together AI**, and **Jan**) — encrypted via Windows DPAPI, with live `/models` discovery, reasoning effort control (`Fast` / `Balanced` / `Deep`), Plan mode, Build mode with automatic pre-edit backup, and 1-Click Fix Error.
+- **1-Click Editor Auto-Connect + Custom MCP Clients:** Registers `slpress2app mcp` (**42 typed tools**, including masked `secret_status` across all 11 AI providers, zero open TCP ports, automatic `.bak` safety backup) for **Antigravity, Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Kiro, Codex, and Gemini CLI**, plus copy-ready JSON/TOML configs for **Cline, Roo Code, Zed, JetBrains AI, Goose, Trae, or any custom MCP client** from **Home → AI Assistants**.
 - **Safety Guardrails:** Automatic backup points before AI edits, automatic `«hidden»` secret redaction in logs/responses, and sequential app/screen/block **AI Lock** enforcement to block unintended agent edits *(an operational guardrail for AI tools, not an OS-level security sandbox — see [SECURITY.md](SECURITY.md))*.
 - **Exported AI Context:** Every exported Expo SDK 58 project includes `AGENTS.md` and 4 lean agent skills under `.agents/skills/` plus hash-protected re-export and JSON-aware `package.json` dependency merging.
 </details>

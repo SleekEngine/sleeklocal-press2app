@@ -27,7 +27,7 @@ Keep these invariants intact in every pull request:
    - This boundary is verified automatically by unit tests and `.github/workflows/ci.yml`.
 3. **Zero-Node Design Mode:** Never launch Node.js, Metro, or Gradle during visual editing. Keep live Studio private working set RAM lean (`< 110 MB` Idle Home and `< 135 MB` Active Design even across multi-app switching, across Studio + WebView2 + daemon).
 4. **Clean `C:` Drive:** Anchor all caches, WebView2 data, logs, Gradle/Android caches, projects, and exports inside `<SLPRESS2APP_HOME>`. Only `%LOCALAPPDATA%\SleekLocal\Press2App\home.toml` belongs on `C:`.
-5. **Security Boundaries:** Never embed WooCommerce `ck_`/`cs_` admin keys in exported apps, preserve DPAPI key encryption and output redaction (`«hidden»`), and never allow MCP agents to unlock AI-Locked apps.
+5. **Security Boundaries:** Never embed WooCommerce `ck_`/`cs_` admin keys in exported apps, preserve DPAPI key encryption, Custom AI Provider HTTPS/SSRF validation (`ValidateCustomProviderURL`), strict path validation, and output redaction (`«hidden»`), and never allow MCP agents to unlock AI-Locked apps.
 6. **Modular File Discipline:** Keep production source files cohesive and cleanly modularized by responsibility across Go packages, WordPress Bridge PHP `includes/`, React/TypeScript components, and CSS stylesheets so both human contributors and AI coding agents can read, test, and maintain any module safely.
 7. **Clean Hygiene:** Never commit private signing keys, compiled binaries, `.syso` files, personal machine paths, or `.local/` files.
 
@@ -69,10 +69,11 @@ To build a full local release package (output written to gitignored `.local/rele
 
 - [ ] `npm run build` succeeds cleanly in `cmd/slpress2app-desktop/frontend`
 - [ ] `go vet ./...` and `go test -count=1 ./...` pass with `CGO_ENABLED=0`
-- [ ] All WordPress Companion Plugin PHP files under `internal/bridgegen/assets/sleeklocal-press2app-bridge/` pass `php -n -l` with 0 syntax errors
+- [ ] All WordPress Companion Plugin PHP files (`9` files) under `internal/bridgegen/assets/sleeklocal-press2app-bridge/` pass `php -n -l` with 0 syntax errors
 - [ ] `cmd/slpress2app` and `cmd/slpress2app-desktop` retain `0` `modernc.org/sqlite` or `internal/state` dependencies
 - [ ] No `.syso` files, `.exe` binaries, private keys, or `.local/` files are tracked in Git
 - [ ] UI changes have been checked in both Light Mode and Dark Mode on Windows
+- [ ] `README.md`, `CHANGELOG.md`, and `SECURITY.md` stay in sync when adding CLI commands, MCP tools, AI providers, or security boundaries
 
 ---
 

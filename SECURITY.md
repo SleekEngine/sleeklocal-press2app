@@ -39,14 +39,15 @@ Include reproduction steps, affected version (`slpress2app version`), Windows ve
 ### 2. Encrypted Local BYOK AI Key Vault (Windows DPAPI)
 - Built-in AI Helper API keys (**Google Gemini, OpenAI, Anthropic, OpenRouter, DeepSeek, xAI, Mistral AI, Qwen**, optional local **Ollama / LM Studio**, and **Custom OpenAI-compatible providers**) are completely optional. Visual app design, offline preview, and Expo SDK 58 export work 100% without any API key.
 - Any saved key or custom endpoint credential is encrypted on disk at `<SLPRESS2APP_HOME>\secrets.dpapi` using Windows DPAPI (`CryptProtectData`, bound to the current Windows user account).
-- Custom AI Provider URLs enforce `https://` for remote servers (permitting `http://` strictly for local loopback `127.0.0.1` / `localhost`), reject embedded credentials in URLs, and block link-local / cloud metadata SSRF addresses (`169.254.169.254`, `metadata.google.internal`).
-- Secret values are never returned over IPC, CLI, or MCP (`secret_status` returns masked status only).
-- CLI, MCP responses, live preview logs, and local Android build logs pass through a redaction layer replacing API keys (including `sk-`, `sk-ant-`, `sk-or-`, `xai-`, `AIza`, `gsk_`, `expo_`), bearer tokens, WooCommerce `ck_`/`cs_` keys, and password assignments with `«hidden»`.
+- Custom AI Provider URLs enforce `https://` and an API key for remote servers (permitting `http://` and optional keyless access strictly for local loopback `127.0.0.1` / `localhost` servers such as LM Studio or Jan), reject embedded credentials in URLs, and block link-local / cloud metadata SSRF addresses (`169.254.169.254`, `metadata.google.internal`).
+- Secret values are never returned over IPC, CLI, or MCP (`secret_status` returns masked status only across all 11 AI providers).
+- CLI, MCP responses, live preview logs, and local Android build logs pass through a redaction layer replacing API keys (including `sk-`, `sk-ant-`, `sk-or-`, `xai-`, `AIza`, `gsk_`, `expo_`), JWTs, bearer tokens, WooCommerce `ck_`/`cs_` keys, and password assignments with `«hidden»`.
 
-### 3. Protected Workspace ACLs & Named Pipe IPC
+### 3. Protected Workspace ACLs, Named Pipe IPC &amp; Safe File Handling
 - `slpress2app init` and `slpress2appd` enforce a user-only protected Windows DACL on `<SLPRESS2APP_HOME>` (`D:P(A;OICI;FA;;;<userSID>)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`), stripping inherited broad permissions on non-system NTFS drives.
 - The daemon Named Pipe is scoped per Windows user SID (`\\.\pipe\sleeklocal-press2app-daemon-<sid-hash>`) and uses `PIPE_REJECT_REMOTE_CLIENTS`, `FILE_FLAG_FIRST_PIPE_INSTANCE`, and a user-only DACL, accepting only a fixed allowlist of typed RPC operations (never arbitrary shell execution).
 - Export paths, media imports, keystore paths, and `google-services.json` inputs reject drive roots, UNC paths (`\\server\share`), Windows device paths (`\\?\`, `\\.\`), symlinks, control characters, and Windows system directories (`C:\Windows`, `C:\Program Files`, `C:\ProgramData`). `google-services.json` is strictly validated for `.json` extension, size cap, Firebase structure, and zero embedded secrets before export.
+- Saving or exporting a Custom Starter Kit (`.p2akit.json`) strips private WordPress URLs, credentials, and keys before writing the shareable kit file.
 
 ### 4. AI Lock & Pre-Edit Snapshots (Honest Threat Model)
 - Every AI-initiated edit (via Built-In AI Helper or MCP) creates an automatic restorable snapshot first.
