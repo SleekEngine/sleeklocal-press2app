@@ -82,6 +82,9 @@ func TestBuildAndGenerateBridgeZipSecurityInvariants(t *testing.T) {
 		if !strings.HasPrefix(body, "<?php") {
 			t.Fatalf("bridge module %s must begin with <?php", rel)
 		}
+		if strings.Contains(body, "\r\n") {
+			t.Fatalf("bridge module %s must use normalized LF line endings in generated zip", rel)
+		}
 		if !strings.Contains(mainPHP, "'"+rel+"'") {
 			t.Fatalf("main loader must require_once %s", rel)
 		}
@@ -308,7 +311,7 @@ func readBridgeMainPHP(t *testing.T) string {
 		if !ok {
 			t.Fatalf("expected %s in generated bridge zip", name)
 		}
-		out.WriteString(body)
+		out.WriteString(strings.ReplaceAll(body, "\r\n", "\n"))
 		out.WriteString("\n")
 	}
 	return out.String()

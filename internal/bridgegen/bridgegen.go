@@ -78,6 +78,11 @@ func collectEmbeddedEntries() ([]embeddedEntry, error) {
 		if err != nil {
 			return err
 		}
+		// Normalize CRLF -> LF on embedded text/PHP files so generated ZIP archives are
+		// deterministic and Linux WordPress-friendly even when checked out with Git autocrlf=true.
+		if isBridgeTextAsset(p) {
+			data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+		}
 		if ipc.ContainsWooAdminSecret(string(data)) {
 			return ipc.NewError(ipc.CodeSecretRejected, "Embedded bridge asset failed secret check.", "", false)
 		}
@@ -95,6 +100,14 @@ func collectEmbeddedEntries() ([]embeddedEntry, error) {
 		return entries[i].relPath < entries[j].relPath
 	})
 	return entries, nil
+}
+
+func isBridgeTextAsset(p string) bool {
+	lower := strings.ToLower(path.Base(p))
+	return strings.HasSuffix(lower, ".php") ||
+		strings.HasSuffix(lower, ".txt") ||
+		strings.HasSuffix(lower, ".md") ||
+		lower == "license"
 }
 
 // BuildZipBytes deterministically builds sleeklocal-press2app-bridge.zip in memory.
