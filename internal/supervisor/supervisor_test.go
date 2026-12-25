@@ -63,6 +63,42 @@ func TestDPAPISecretVaultAndRedaction(t *testing.T) {
 	if err := v.Delete("gemini"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
+	// Verify all newly expanded BYOK/local/custom provider slots save, decrypt, and stay masked in Status().
+	for _, slot := range []struct {
+		provider string
+		val      string
+	}{
+		{"openrouter", "sk-or-v1-test1234567890abcdef1234"},
+		{"deepseek", "sk-deepseek-test1234567890abcdef"},
+		{"xai", "xai-test1234567890abcdef12345678"},
+		{"mistral", "mistral-test-key-1234567890abcdef"},
+		{"qwen", "sk-qwen-test1234567890abcdef1234"},
+		{"qwen_region", "us"},
+		{"lmstudio_url", "http://127.0.0.1:1234/v1"},
+		{"custom_url", "https://api.groq.com/openai/v1"},
+		{"custom_key", "gsk_test1234567890abcdef12345678"},
+		{"custom_model", "llama-3.3-70b-versatile"},
+	} {
+		if err := v.Set(slot.provider, slot.val); err != nil {
+			t.Fatalf("Set(%s): %v", slot.provider, err)
+		}
+		got, ok, err := v.GetSecret(slot.provider)
+		if err != nil || !ok || got != slot.val {
+			t.Fatalf("GetSecret(%s) = (%q, %v, %v), want %q", slot.provider, got, ok, err, slot.val)
+		}
+	}
+	stExpanded, err := v.Status()
+	if err != nil {
+		t.Fatalf("Status expanded: %v", err)
+	}
+	if len(stExpanded.Providers) < 14 {
+		t.Fatalf("expected all 14 AI vault slots in Status(), got %d", len(stExpanded.Providers))
+	}
+	for _, entry := range stExpanded.Providers {
+		if entry.Configured && entry.Masked != ipc.RedactedPlaceholder {
+			t.Fatalf("secret slot %s exposed non-redacted masked value %q", entry.Provider, entry.Masked)
+		}
+	}
 	if mb := CurrentProcessMemoryMB(); mb <= 0 {
 		t.Fatalf("expected positive memory MB, got %v", mb)
 	}

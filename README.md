@@ -182,7 +182,12 @@ Download the latest release from [GitHub Releases](https://github.com/SleekEngin
   - **2-Click Free Cloud Build (Recommended for Beginners &amp; 8 GB PCs):** Sign in to a free **Expo** account directly inside Press2App to build signed **Android (`.apk` / `.aab`)** and **iPhone (`.ipa`)** apps in the cloud (**15 Android + 15 iOS builds/month for $0**, no Mac needed!). Ready-to-run GitHub Actions workflows are also included.
   - **Optional Local Android Builder (`.apk` / `.aab`):** Build Android installers offline directly on Windows without installing 15 GB Android Studio, running in PC-Safe Mode so your computer stays responsive.
 
-### 5. Verified App Updates
+### 5. Optional Built-In AI Helper (10 Providers + Custom) &amp; 42 MCP Tools
+- **100% Optional:** Works completely offline without any AI key or subscription.
+- **Built-In AI Helper (BYOK &amp; Local):** Connect **Google Gemini (`gemini-helium`), OpenAI (`gpt-6.2-sol`), Anthropic (`claude-sonnet-5-6`), OpenRouter, DeepSeek, xAI (Grok), Mistral AI, Qwen (regional)**, free offline **Ollama** or **LM Studio**, or any **Custom OpenAI-compatible server** — with live `/models` discovery, reasoning effort controls (`Fast` / `Balanced` / `Deep`), Plan &amp; Build modes, automatic pre-edit backups, and Windows DPAPI key encryption.
+- **1-Click AI Assistants (MCP):** Connect **Antigravity, Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Kiro, Codex, or Gemini CLI** in 1 click over local stdio (`42` typed MCP tools, zero open TCP ports, automatic `.bak` safety backup, and **AI Lock** protection).
+
+### 6. Verified App Updates
 - Checks GitHub Releases (Stable or Early Access) and verifies digital signatures before offering an update — works quietly offline too.
 
 ---
@@ -216,7 +221,7 @@ Yes! You can start offline with **Design Offline First (Sample Data &amp; Templa
 <details>
 <summary><strong>Do I need a Mac to build an iPhone app?</strong></summary>
 
-No! Press2App includes **2-Click Free Expo Cloud Build** (**15 Android + 15 iOS builds/month** for $0) plus ready-to-run GitHub Actions configs so you can build and upload iPhone apps to Apple TestFlight &amp; the App Store directly from Windows. *(Publishing publicly on the stores still requires your own Apple Developer or Google Play Console account.)*
+No! Sign in to your own free **Expo** account directly inside Press2App (or use the included GitHub Actions workflows) to build and upload iPhone and Android apps in the cloud directly from Windows — no Mac needed. *(Expo's free tier includes monthly cloud builds under your own Expo account; publishing publicly on the stores still requires your own Apple Developer or Google Play Console account.)*
 </details>
 
 <details>
@@ -228,7 +233,7 @@ Yes. When a customer taps **Proceed to Checkout**, the free companion plugin sec
 <details>
 <summary><strong>Do I need an AI subscription or API Key?</strong></summary>
 
-No. Press2App works 100% offline without any AI key. If you want AI assistance later, you can optionally add your own **API Key** (Google Gemini, OpenAI, Anthropic, or free offline Ollama) or connect popular AI apps like Antigravity, Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Kiro, Codex, or Gemini CLI in 1 click.
+No. Press2App works 100% offline without any AI key. If you want AI assistance later, you can optionally add your own **API Key** (**Google Gemini, OpenAI, Anthropic, OpenRouter, DeepSeek, xAI Grok, Mistral AI, Qwen**, free offline **Ollama** or **LM Studio**, or any **Custom OpenAI-compatible provider**) or connect popular AI apps like Antigravity, Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Kiro, Codex, or Gemini CLI in 1 click.
 </details>
 
 ---
@@ -263,7 +268,7 @@ slpress2app update --check --channel stable
 <details>
 <summary><strong>Built-In AI Helper &amp; 42 Typed MCP Tools (<code>slpress2app mcp</code>)</strong></summary>
 
-- **Optional Built-In AI Helper:** Bring your own **Google Gemini, OpenAI, Anthropic**, or local **Ollama** API Key (stored encrypted via Windows DPAPI). Includes Plan mode, Build mode (automatic pre-edit backup), and 1-Click Fix Error.
+- **Optional Built-In AI Helper:** Bring your own API key for **Google Gemini (`gemini-helium`), OpenAI (`gpt-6.2-sol`), Anthropic (`claude-sonnet-5-6`), OpenRouter, DeepSeek, xAI (Grok), Mistral AI, Qwen (regional)**, free offline **Ollama** or **LM Studio**, or any **Custom OpenAI-compatible server** (encrypted via Windows DPAPI, with live `/models` discovery, reasoning effort control, Plan mode, Build mode with automatic pre-edit backup, and 1-Click Fix Error).
 - **1-Click Editor Auto-Connect + Custom MCP Clients:** Registers `slpress2app mcp` (**42 typed tools**, zero open TCP ports, automatic `.bak` safety backup) for **Antigravity, Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Kiro, Codex, and Gemini CLI**, plus copy-ready JSON/TOML configs for **Cline, Roo Code, Zed, JetBrains AI, Goose, Trae, or any custom MCP client** from **Home → AI Assistants**.
 - **Safety Guardrails:** Automatic backup points before AI edits, automatic `«hidden»` secret redaction in logs/responses, and sequential app/screen/block **AI Lock** enforcement to block unintended agent edits *(an operational guardrail for AI tools, not an OS-level security sandbox — see [SECURITY.md](SECURITY.md))*.
 - **Exported AI Context:** Every exported Expo SDK 58 project includes `AGENTS.md` and 4 lean agent skills under `.agents/skills/` plus hash-protected re-export and JSON-aware `package.json` dependency merging.

@@ -54,8 +54,32 @@ func (e *Engine) SetEndpointsForTest(ep ProviderEndpoints) {
 	if ep.AnthropicBaseURL != "" {
 		e.endpoints.AnthropicBaseURL = ep.AnthropicBaseURL
 	}
+	if ep.OpenRouterBaseURL != "" {
+		e.endpoints.OpenRouterBaseURL = ep.OpenRouterBaseURL
+	}
+	if ep.DeepSeekBaseURL != "" {
+		e.endpoints.DeepSeekBaseURL = ep.DeepSeekBaseURL
+	}
+	if ep.XAIBaseURL != "" {
+		e.endpoints.XAIBaseURL = ep.XAIBaseURL
+	}
+	if ep.MistralBaseURL != "" {
+		e.endpoints.MistralBaseURL = ep.MistralBaseURL
+	}
+	if ep.QwenIntlBaseURL != "" {
+		e.endpoints.QwenIntlBaseURL = ep.QwenIntlBaseURL
+	}
+	if ep.QwenUSBaseURL != "" {
+		e.endpoints.QwenUSBaseURL = ep.QwenUSBaseURL
+	}
+	if ep.QwenCNBaseURL != "" {
+		e.endpoints.QwenCNBaseURL = ep.QwenCNBaseURL
+	}
 	if ep.OllamaBaseURL != "" {
 		e.endpoints.OllamaBaseURL = ep.OllamaBaseURL
+	}
+	if ep.LMStudioBaseURL != "" {
+		e.endpoints.LMStudioBaseURL = ep.LMStudioBaseURL
 	}
 }
 
@@ -136,7 +160,7 @@ func (e *Engine) Run(parentCtx context.Context, req ChatRequest) (ChatResponse, 
 	sysPrompt := buildSystemPrompt(mode)
 	userPrompt := buildUserContextPrompt(proj, screenID, prompt)
 
-	rawText, usedModel, callErr := e.callProvider(ctx, provider, req.Model, sysPrompt, userPrompt)
+	rawText, usedModel, callErr := e.callProvider(ctx, provider, req.Model, req.ReasoningEffort, sysPrompt, userPrompt)
 	if callErr != nil {
 		if errors.Is(callErr, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return ChatResponse{}, ipc.NewError(ipc.CodeNetworkError, "AI provider request timed out.", "Retry the request or choose a faster model.", true)
@@ -362,7 +386,7 @@ Return ONLY valid JSON:
 {"diagnosis":"short headline","plain_cause":"1-2 calm sentences","suggested_fix":"actionable fix","safe_action":"restart_clean|install_node|check_wp_url|manual"}`
 	userPrompt := fmt.Sprintf("Source: %s\nApp: %s\nRedacted logs:\n%s", req.Source, req.Slug, redactedLogs)
 
-	raw, _, err := e.callProvider(ctx, provider, req.Model, sysPrompt, userPrompt)
+	raw, _, err := e.callProvider(ctx, provider, req.Model, "low", sysPrompt, userPrompt)
 	if err != nil && errors.Is(err, context.Canceled) {
 		return FixErrorResponse{}, context.Canceled
 	}
@@ -395,9 +419,14 @@ Return ONLY valid JSON:
 }
 
 func (e *Engine) handleUnconfiguredFallback(ctx context.Context, proj project.AppProject, reqID, provider, model, mode, screenID, prompt string) (ChatResponse, error) {
-	setupHint := fmt.Sprintf("No %s API key saved yet. Click API Key above to add one or switch to Free Offline AI (Ollama).", provider)
-	if provider == "ollama" {
-		setupHint = "Free Offline AI (Ollama) is not running right now. Start Ollama on your PC or add a Gemini API key."
+	setupHint := fmt.Sprintf("No %s API key saved yet. Click API Key above to add one or switch to Free Offline AI (Ollama / LM Studio).", friendlyProviderTitle(provider))
+	switch provider {
+	case "ollama":
+		setupHint = "Free Offline AI (Ollama) is not running right now. Start Ollama on your PC or choose another AI provider."
+	case "lmstudio":
+		setupHint = "Free Offline AI (LM Studio) local server is not running right now. Start the Developer Server in LM Studio (localhost:1234) or choose another AI provider."
+	case "custom":
+		setupHint = "Add your Custom AI Provider Base URL (and API Key if remote) above before sending prompts."
 	}
 
 	ops, summary, matched := buildOfflineDeterministicOps(screenID, prompt)

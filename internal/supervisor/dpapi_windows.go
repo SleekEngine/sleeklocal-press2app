@@ -102,11 +102,21 @@ func NewSecretVault(path string) *SecretVault {
 }
 
 var allowedProviders = map[string]bool{
-	"gemini":     true,
-	"openai":     true,
-	"anthropic":  true,
-	"ollama_url": true,
-	"expo_token": true,
+	"gemini":       true,
+	"openai":       true,
+	"anthropic":    true,
+	"openrouter":   true,
+	"deepseek":     true,
+	"xai":          true,
+	"mistral":      true,
+	"qwen":         true,
+	"qwen_region":  true,
+	"ollama_url":   true,
+	"lmstudio_url": true,
+	"custom_url":   true,
+	"custom_key":   true,
+	"custom_model": true,
+	"expo_token":   true,
 }
 
 func normalizeProvider(p string) (string, error) {
@@ -126,7 +136,7 @@ func normalizeProvider(p string) (string, error) {
 	return "", ipc.NewError(
 		ipc.CodeInvalidArgument,
 		fmt.Sprintf("Unsupported secret provider %q.", p),
-		"Supported providers: gemini, openai, anthropic, ollama_url, expo_token, or android_keystore_*:<slug>.",
+		"Supported providers: gemini, openai, anthropic, openrouter, deepseek, xai, mistral, qwen, qwen_region, ollama_url, lmstudio_url, custom_url, custom_key, custom_model, expo_token, or android_keystore_*:<slug>.",
 		false,
 	)
 }
@@ -248,7 +258,22 @@ func (v *SecretVault) GetSecret(provider string) (string, bool, error) {
 func (v *SecretVault) Status() (ipc.SecretStatusResult, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	providers := []string{"gemini", "openai", "anthropic", "ollama_url"}
+	providers := []string{
+		"gemini",
+		"openai",
+		"anthropic",
+		"openrouter",
+		"deepseek",
+		"xai",
+		"mistral",
+		"qwen",
+		"qwen_region",
+		"ollama_url",
+		"lmstudio_url",
+		"custom_url",
+		"custom_key",
+		"custom_model",
+	}
 	sort.Strings(providers)
 
 	payload, err := v.loadLocked()

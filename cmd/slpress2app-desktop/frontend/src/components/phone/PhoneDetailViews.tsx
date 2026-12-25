@@ -282,7 +282,7 @@ const ProductDetailPreview: React.FC<{
   const regularNum = parsePriceNumber(prod.regular_price);
   const salePct = regularNum > priceNum && regularNum > 0 ? Math.round(((regularNum - priceNum) / regularNum) * 100) : 0;
 
-  const skuText = prod.sku || `SKU-${prod.id.toUpperCase()}-26`;
+  const skuText = prod.sku || `SKU-${String(prod.id || '').toUpperCase()}-26`;
   const reviewCount = (prod.rating_count || 128) + customReviews.length;
   const specRows: ProductSpecItem[] =
     prod.specs && prod.specs.length > 0
@@ -332,7 +332,7 @@ const ProductDetailPreview: React.FC<{
       ? { marginLeft: -14, marginRight: -14, marginTop: -10, borderRadius: 0 }
       : { borderRadius: radiusPx };
 
-  const rawDesc = prod.description || prod.short_description || prod.short_desc;
+  const rawDesc = String(prod.description || prod.short_description || prod.short_desc || '');
   const descLines = rawDesc.split('\n').map((l) => l.trim()).filter(Boolean);
   const descParagraphs = descLines.filter((l) => !l.startsWith('•') && !l.startsWith('- '));
   const descBullets = descLines

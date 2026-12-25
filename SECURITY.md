@@ -37,10 +37,11 @@ Include reproduction steps, affected version (`slpress2app version`), Windows ve
 - Checkout thank-you bridges validate WooCommerce `order_key` and customer ownership before emitting completion events, product review verification (`wc_customer_bought_product`) runs strictly for authenticated users (preventing forged verified-buyer flags or purchase-history probing by guests), and public cacheable catalog routes check `post_password` statelessly without depending on cookies.
 
 ### 2. Encrypted Local BYOK AI Key Vault (Windows DPAPI)
-- Built-in AI Helper API keys (Gemini, OpenAI, Anthropic) are optional. Visual app design, offline preview, and Expo SDK 58 export work 100% without any API key.
-- Any saved key is encrypted on disk at `<SLPRESS2APP_HOME>\secrets.dpapi` using Windows DPAPI (`CryptProtectData`, bound to the current Windows user account).
+- Built-in AI Helper API keys (**Google Gemini, OpenAI, Anthropic, OpenRouter, DeepSeek, xAI, Mistral AI, Qwen**, optional local **Ollama / LM Studio**, and **Custom OpenAI-compatible providers**) are completely optional. Visual app design, offline preview, and Expo SDK 58 export work 100% without any API key.
+- Any saved key or custom endpoint credential is encrypted on disk at `<SLPRESS2APP_HOME>\secrets.dpapi` using Windows DPAPI (`CryptProtectData`, bound to the current Windows user account).
+- Custom AI Provider URLs enforce `https://` for remote servers (permitting `http://` strictly for local loopback `127.0.0.1` / `localhost`), reject embedded credentials in URLs, and block link-local / cloud metadata SSRF addresses (`169.254.169.254`, `metadata.google.internal`).
 - Secret values are never returned over IPC, CLI, or MCP (`secret_status` returns masked status only).
-- CLI, MCP responses, live preview logs, and local Android build logs pass through a redaction layer replacing API keys, bearer tokens, WooCommerce `ck_`/`cs_` keys, and password assignments with `«hidden»`.
+- CLI, MCP responses, live preview logs, and local Android build logs pass through a redaction layer replacing API keys (including `sk-`, `sk-ant-`, `sk-or-`, `xai-`, `AIza`, `gsk_`, `expo_`), bearer tokens, WooCommerce `ck_`/`cs_` keys, and password assignments with `«hidden»`.
 
 ### 3. Protected Workspace ACLs & Named Pipe IPC
 - `slpress2app init` and `slpress2appd` enforce a user-only protected Windows DACL on `<SLPRESS2APP_HOME>` (`D:P(A;OICI;FA;;;<userSID>)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`), stripping inherited broad permissions on non-system NTFS drives.

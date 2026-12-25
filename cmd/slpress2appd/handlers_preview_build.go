@@ -127,6 +127,13 @@ func (s *daemonServer) handlePreviewBuildRPC(ctx context.Context, callerPID uint
 	case ipc.OpAIOllamaModels:
 		return s.aiEngine.DiscoverOllamaModels(ctx), nil
 
+	case ipc.OpAIModels:
+		var p ai.DiscoverModelsRequest
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return nil, err
+		}
+		return s.aiEngine.DiscoverModels(ctx, p.Provider), nil
+
 
 	case ipc.OpAndroidToolchain:
 		return s.android.DetectToolchain(), nil

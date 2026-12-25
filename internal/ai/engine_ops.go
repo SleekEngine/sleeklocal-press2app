@@ -692,8 +692,26 @@ func buildUserContextPrompt(proj project.AppProject, activeScreenID, userPrompt 
 	return fmt.Sprintf("Current app context:\n%s\n\nUser request:\n%s", string(b), userPrompt)
 }
 
+func stripThinkingTags(raw string) string {
+	out := raw
+	for {
+		lower := strings.ToLower(out)
+		start := strings.Index(lower, "<think>")
+		if start < 0 {
+			break
+		}
+		endRel := strings.Index(lower[start+7:], "</think>")
+		if endRel < 0 {
+			out = strings.TrimSpace(out[:start])
+			break
+		}
+		out = out[:start] + out[start+7+endRel+8:]
+	}
+	return strings.TrimSpace(out)
+}
+
 func extractJSONBlock(raw string) string {
-	s := strings.TrimSpace(raw)
+	s := stripThinkingTags(raw)
 	if s == "" {
 		return s
 	}

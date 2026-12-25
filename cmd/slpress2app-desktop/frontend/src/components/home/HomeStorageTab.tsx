@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowUpCircle,
   ChevronDown,
@@ -18,6 +18,14 @@ import type {
   UpdateCheckResult
 } from '../../types';
 import { desktopAPI } from '../../api/bridge';
+import {
+  AI_PROVIDERS,
+  CUSTOM_PROVIDER_PRESETS,
+  QWEN_REGIONS,
+  getAIProviderMeta,
+  type AIProviderID,
+  type QwenRegion
+} from '../../data/aiProviders';
 import { StudioSelect } from '../StudioControls';
 
 function toPrivacyPath(raw?: string): string {
@@ -25,21 +33,6 @@ function toPrivacyPath(raw?: string): string {
   return raw
     .replace(/^[A-Za-z]:\\Users\\[^\\]+\\/i, '~\\')
     .replace(/^\/(Users|home)\/[^/]+\//i, '~/');
-}
-
-function friendlyProviderLabel(provider: string): string {
-  switch (provider) {
-    case 'gemini':
-      return 'Google Gemini API Key';
-    case 'openai':
-      return 'OpenAI (ChatGPT) API Key';
-    case 'anthropic':
-      return 'Anthropic Claude API Key';
-    case 'ollama_url':
-      return 'Free Offline AI address';
-    default:
-      return 'AI setting';
-  }
 }
 
 export interface HomeStorageTabProps {
@@ -71,51 +64,110 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
   onRefreshSecrets,
   notify
 }) => {
-  const [secretProvider, setSecretProvider] = useState('gemini');
+  const [selectedProvider, setSelectedProvider] = useState<AIProviderID>('gemini');
   const [secretValue, setSecretValue] = useState('');
-  const [confirmDeleteProvider, setConfirmDeleteProvider] = useState<string | null>(null);
-  const [testingProvider, setTestingProvider] = useState<string | null>(null);
+  const [qwenRegion, setQwenRegion] = useState<QwenRegion>('intl');
+  const [customUrl, setCustomUrl] = useState('');
+  const [customModel, setCustomModel] = useState('');
+  const [customKey, setCustomKey] = useState('');
+
+  const [serviceFilter, setServiceFilter] = useState<'all' | 'cloud' | 'local' | 'custom'>('all');
+  const [confirmDeleteProvider, setConfirmDeleteProvider] = useState<AIProviderID | null>(null);
+  const [testingProvider, setTestingProvider] = useState<AIProviderID | null>(null);
   const [testResults, setTestResults] = useState<Record<string, AITestConnectionResponse>>({});
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
 
+  const selectedMeta = useMemo(() => getAIProviderMeta(selectedProvider), [selectedProvider]);
+
+  const secretMap = useMemo(() => {
+    const out: Record<string, { configured: boolean; masked: string }> = {};
+    for (const p of secrets?.providers || []) {
+      out[p.provider] = { configured: p.configured, masked: p.masked };
+    }
+    return out;
+  }, [secrets]);
+
+  const isConfigured = (id: AIProviderID): boolean => {
+    const meta = getAIProviderMeta(id);
+    if (meta.isCustom) return Boolean(secretMap.custom_url?.configured);
+    return Boolean(secretMap[meta.secretKey]?.configured);
+  };
+
   const handleSaveSecret = async (e: React.FormEvent) => {
     e.preventDefault();
-    const effectiveValue =
-      secretProvider === 'ollama_url' && !secretValue.trim()
-        ? 'http://127.0.0.1:11434'
-        : secretValue.trim();
-    if (!effectiveValue) return;
     try {
-      await desktopAPI.setSecret(secretProvider, effectiveValue);
-      setSecretValue('');
+      if (selectedMeta.isCustom) {
+        if (!customUrl.trim() && !secretMap.custom_url?.configured) {
+          notify('Enter your Custom AI Server URL (e.g. https://api.groq.com/openai/v1).');
+          return;
+        }
+        if (customUrl.trim()) await desktopAPI.setSecret('custom_url', customUrl.trim());
+        if (customModel.trim()) await desktopAPI.setSecret('custom_model', customModel.trim());
+        if (customKey.trim()) await desktopAPI.setSecret('custom_key', customKey.trim());
+        setCustomKey('');
+        await onRefreshSecrets();
+        notify('Saved Custom AI Provider settings securely on this PC.');
+        return;
+      }
+
+      if (selectedMeta.isLocal) {
+        const effectiveValue = secretValue.trim() || selectedMeta.defaultLocalUrl || '';
+        if (!effectiveValue) return;
+        await desktopAPI.setSecret(selectedMeta.secretKey, effectiveValue);
+        setSecretValue('');
+        await onRefreshSecrets();
+        notify(`Saved ${selectedMeta.shortLabel} address securely on this PC.`);
+        return;
+      }
+
+      if (selectedProvider === 'qwen') {
+        await desktopAPI.setSecret('qwen_region', qwenRegion);
+      }
+      if (secretValue.trim()) {
+        await desktopAPI.setSecret(selectedMeta.secretKey, secretValue.trim());
+        setSecretValue('');
+      } else if (selectedProvider !== 'qwen') {
+        return;
+      }
       await onRefreshSecrets();
-      notify(`Saved ${friendlyProviderLabel(secretProvider)} securely on this PC.`);
+      notify(`Saved ${selectedMeta.shortLabel} settings securely on this PC.`);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to save API key');
+      notify(err instanceof Error ? err.message : 'Failed to save AI settings');
     }
   };
 
-  const handleDeleteSecret = async (provider: string) => {
+  const handleDeleteProvider = async (id: AIProviderID) => {
+    const meta = getAIProviderMeta(id);
     try {
-      await desktopAPI.deleteSecret(provider);
+      if (meta.isCustom) {
+        await Promise.all([
+          desktopAPI.deleteSecret('custom_url').catch(() => {}),
+          desktopAPI.deleteSecret('custom_key').catch(() => {}),
+          desktopAPI.deleteSecret('custom_model').catch(() => {})
+        ]);
+      } else {
+        await desktopAPI.deleteSecret(meta.secretKey);
+        if (id === 'qwen') {
+          await desktopAPI.deleteSecret('qwen_region').catch(() => {});
+        }
+      }
       await onRefreshSecrets();
       setTestResults((prev) => {
         const next = { ...prev };
-        delete next[provider];
+        delete next[id];
         return next;
       });
-      notify(`Removed ${friendlyProviderLabel(provider)} from this PC.`);
+      notify(`Removed ${meta.shortLabel} settings from this PC.`);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to remove API key');
+      notify(err instanceof Error ? err.message : 'Failed to remove AI key');
     }
   };
 
-  const handleTestProvider = async (provider: string) => {
-    const norm = provider === 'ollama_url' ? 'ollama' : provider;
-    setTestingProvider(provider);
+  const handleTestProvider = async (id: AIProviderID) => {
+    setTestingProvider(id);
     try {
-      const res = await desktopAPI.testAIConnection(norm);
-      setTestResults((prev) => ({ ...prev, [provider]: res }));
+      const res = await desktopAPI.testAIConnection(id);
+      setTestResults((prev) => ({ ...prev, [id]: res }));
       notify(res.message);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Connection test failed');
@@ -124,15 +176,32 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
     }
   };
 
-  const providerList = secrets?.providers || [
-    { provider: 'gemini', configured: false, masked: '' },
-    { provider: 'openai', configured: false, masked: '' },
-    { provider: 'anthropic', configured: false, masked: '' },
-    { provider: 'ollama_url', configured: false, masked: '' }
-  ];
+  const configuredCount = useMemo(
+    () => AI_PROVIDERS.filter((p) => isConfigured(p.id)).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [secretMap]
+  );
 
-  const orderedProviders = ['gemini', 'openai', 'anthropic', 'ollama_url'].map(
-    (key) => providerList.find((p) => p.provider === key) || { provider: key, configured: false, masked: '' }
+  const visibleProviders = useMemo(() => {
+    const filtered = AI_PROVIDERS.filter((p) => {
+      if (serviceFilter === 'cloud') return !p.isLocal && !p.isCustom;
+      if (serviceFilter === 'local') return Boolean(p.isLocal);
+      if (serviceFilter === 'custom') return Boolean(p.isCustom);
+      return true;
+    });
+    // Sort configured services first so active keys are immediately visible
+    return [...filtered].sort((a, b) => Number(isConfigured(b.id)) - Number(isConfigured(a.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serviceFilter, secretMap]);
+
+  const providerOptions = useMemo(
+    () =>
+      AI_PROVIDERS.map((p) => ({
+        value: p.id,
+        label: p.label,
+        group: p.group
+      })),
+    []
   );
 
   return (
@@ -141,7 +210,7 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.025em' }}>Settings, AI Helper &amp; Updates</h1>
           <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-            Manage where Press2App saves your projects, check for app updates, and optionally add your own AI key.
+            Manage where Press2App saves your projects, check for app updates, and optionally connect your own AI service.
           </p>
         </div>
         <span className="badge badge-ok" style={{ fontSize: 11 }}>
@@ -151,7 +220,6 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
 
       {/* Top Row: 3 Clean Beginner-Friendly Cards */}
       <div className="bento-grid-12">
-        {/* Card 1: App Data Folder */}
         <div className="bento-kpi-tile bento-col-4">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <span className="micro-heading">App Data Folder</span>
@@ -193,7 +261,6 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
           </div>
         </div>
 
-        {/* Card 2: App Performance */}
         <div className="bento-kpi-tile bento-col-4">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <span className="micro-heading">App Performance</span>
@@ -218,7 +285,6 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
           </div>
         </div>
 
-        {/* Card 3: App Updates */}
         <div className="bento-kpi-tile bento-col-4">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
@@ -259,10 +325,10 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
         </div>
       </div>
 
-      {/* Bottom Row: Optional Built-In AI Helper Keys */}
+      {/* Bottom Row: Optional Built-In AI Helper Keys (10 First-Class + Custom Provider) */}
       <div className="bento-grid-12">
         <div className="bento-tile bento-col-5" style={{ justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                 <KeyRound size={15} color="var(--accent)" />
@@ -273,59 +339,136 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
               </span>
             </div>
 
-            <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Optional: add your own AI key if you want Press2App&apos;s built-in Design AI Helper to write copy or adjust pages for you. Keys stay encrypted on Windows and are never included in exported apps.
+            <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.48 }}>
+              Optional: connect any of 10 built-in AI providers (cloud or free offline) or your own custom OpenAI-compatible server. Keys stay encrypted on Windows and are never exported into apps.
             </p>
 
-            <form onSubmit={(e) => void handleSaveSecret(e)} style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <form onSubmit={(e) => void handleSaveSecret(e)} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div>
                 <label className="field-label" htmlFor="dpapi-provider-select">AI Service</label>
                 <StudioSelect
                   id="dpapi-provider-select"
                   ariaLabel="AI Service"
-                  value={secretProvider}
+                  value={selectedProvider}
                   onChange={(val) => {
-                    setSecretProvider(val);
+                    setSelectedProvider(val as AIProviderID);
                     setSecretValue('');
                   }}
-                  options={[
-                    { value: 'gemini', label: 'Google Gemini API Key' },
-                    { value: 'openai', label: 'OpenAI (ChatGPT) API Key' },
-                    { value: 'anthropic', label: 'Anthropic Claude API Key' },
-                    { value: 'ollama_url', label: 'Free Offline AI (Ollama)' }
-                  ]}
+                  options={providerOptions}
                 />
               </div>
-              <div>
-                <label className="field-label" htmlFor="dpapi-secret-input">
-                  {secretProvider === 'ollama_url' ? 'Free Offline AI (Ollama)' : 'API Key'}
-                </label>
-                <div style={{ fontSize: 10.5, color: 'var(--text-soft)', marginBottom: 4 }}>
-                  {secretProvider === 'ollama_url'
-                    ? 'Free Offline AI (Ollama) — ready on this PC, no link needed'
-                    : 'Secret pass from Gemini, OpenAI, or Claude (optional)'}
-                </div>
-                <input
-                  id="dpapi-secret-input"
-                  className="input"
-                  type={secretProvider === 'ollama_url' ? 'text' : 'password'}
-                  placeholder={
-                    secretProvider === 'ollama_url'
-                      ? 'Leave blank to use default on this PC'
-                      : 'Paste your API key (saved encrypted on this PC)...'
-                  }
-                  value={secretValue}
-                  onChange={(e) => setSecretValue(e.target.value)}
-                />
-              </div>
+
+              {selectedMeta.isCustom ? (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 10.5, color: 'var(--text-soft)' }}>Quick fill:</span>
+                    {CUSTOM_PROVIDER_PRESETS.map((pr) => (
+                      <button
+                        key={pr.label}
+                        type="button"
+                        className="filter-pill"
+                        style={{ height: 22, padding: '0 8px', fontSize: 10.2 }}
+                        onClick={() => {
+                          setCustomUrl(pr.url);
+                          setCustomModel(pr.model);
+                        }}
+                      >
+                        {pr.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor="dpapi-custom-url">API Server Address (HTTPS or localhost)</label>
+                    <input
+                      id="dpapi-custom-url"
+                      className="input mono"
+                      placeholder="https://api.groq.com/openai/v1"
+                      value={customUrl}
+                      onChange={(e) => setCustomUrl(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor="dpapi-custom-model">Model Name</label>
+                    <input
+                      id="dpapi-custom-model"
+                      className="input mono"
+                      placeholder="llama-3.3-70b-versatile"
+                      value={customModel}
+                      onChange={(e) => setCustomModel(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor="dpapi-secret-input">API Key (Optional for localhost)</label>
+                    <input
+                      id="dpapi-secret-input"
+                      className="input"
+                      type="password"
+                      placeholder="Paste API key (encrypted on this PC)..."
+                      value={customKey}
+                      onChange={(e) => setCustomKey(e.target.value)}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  {selectedProvider === 'qwen' && (
+                    <div>
+                      <span className="field-label">Alibaba Cloud Region</span>
+                      <div className="seg-control" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+                        {QWEN_REGIONS.map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            className={qwenRegion === r.id ? 'active' : ''}
+                            style={{ height: 24, fontSize: 10.5 }}
+                            title={r.hint}
+                            onClick={() => setQwenRegion(r.id)}
+                          >
+                            {r.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div>
+                    <label className="field-label" htmlFor="dpapi-secret-input">
+                      {selectedMeta.isLocal ? `${selectedMeta.shortLabel} Server Address` : 'API Key'}
+                    </label>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-soft)', marginBottom: 4 }}>
+                      {selectedMeta.isLocal
+                        ? `Leave blank to use default on this PC (${selectedMeta.defaultLocalUrl})`
+                        : `Default model: ${selectedMeta.defaultModel} · live models auto-fetched`}
+                    </div>
+                    <input
+                      id="dpapi-secret-input"
+                      className="input"
+                      type={selectedMeta.isLocal ? 'text' : 'password'}
+                      placeholder={selectedMeta.keyPlaceholder}
+                      value={secretValue}
+                      onChange={(e) => setSecretValue(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
+
               <button
                 className="btn btn-primary"
                 type="submit"
-                disabled={secretProvider !== 'ollama_url' && !secretValue.trim()}
+                disabled={
+                  selectedMeta.isCustom
+                    ? !customUrl.trim() && !customModel.trim() && !customKey.trim()
+                    : !selectedMeta.isLocal && selectedProvider !== 'qwen' && !secretValue.trim()
+                }
                 style={{ width: '100%' }}
               >
                 <Lock size={12} />
-                <span>{secretProvider === 'ollama_url' ? 'Save Offline AI Address' : 'Save API Key Securely'}</span>
+                <span>
+                  {selectedMeta.isCustom
+                    ? 'Save Custom AI Setup'
+                    : selectedMeta.isLocal
+                      ? `Save ${selectedMeta.shortLabel} Address`
+                      : 'Save API Key Securely'}
+                </span>
               </button>
             </form>
           </div>
@@ -335,55 +478,85 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
           </div>
         </div>
 
-        <div className="bento-tile bento-col-7">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <div className="bento-tile bento-col-7" style={{ gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
             <div>
-              <div style={{ fontWeight: 600, fontSize: 14 }}>Connected AI Services</div>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>Supported AI Services</div>
               <div style={{ fontSize: 12, color: 'var(--text-soft)' }}>
-                Pick any cloud AI provider or use Ollama for 100% free offline AI on your computer.
+                8 cloud providers, 2 free offline PC runners, plus Custom OpenAI-compatible servers.
               </div>
             </div>
             <span className="badge" style={{ fontSize: 10.5 }}>
-              {orderedProviders.filter((p) => p.configured).length} / 4 Saved
+              {configuredCount} / {AI_PROVIDERS.length} Saved
             </span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flex: 1 }}>
-            {orderedProviders.map((p) => {
-              const tRes = testResults[p.provider];
-              const meta =
-                p.provider === 'gemini'
-                  ? { label: 'Google Gemini', sub: 'Fast visual planning & layout ideas' }
-                  : p.provider === 'openai'
-                    ? { label: 'OpenAI (ChatGPT)', sub: 'Smart layout & text edits' }
-                    : p.provider === 'anthropic'
-                      ? { label: 'Anthropic Claude', sub: 'Detailed page design & copywriting' }
-                      : { label: 'Local Ollama', sub: '100% free offline AI on your PC' };
+          {/* Calm Filter Row */}
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            {(
+              [
+                { id: 'all', label: `All (${AI_PROVIDERS.length})` },
+                { id: 'cloud', label: 'Cloud (8)' },
+                { id: 'local', label: 'Free Offline (2)' },
+                { id: 'custom', label: 'Custom (1)' }
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`filter-pill ${serviceFilter === f.id ? 'active' : ''}`}
+                style={{ height: 24, padding: '0 10px', fontSize: 10.8 }}
+                onClick={() => setServiceFilter(f.id)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <div
+            className="blocks-scroll-list"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: 9,
+              maxHeight: 330,
+              paddingRight: 2
+            }}
+          >
+            {visibleProviders.map((meta) => {
+              const configured = isConfigured(meta.id);
+              const entry = secretMap[meta.secretKey];
+              const tRes = testResults[meta.id];
               return (
-                <div key={p.provider} className="bento-subtile" style={{ justifyContent: 'space-between', padding: '12px 13px' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div key={meta.id} className="bento-subtile" style={{ justifyContent: 'space-between', padding: '10px 12px', gap: 7 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <span style={{ fontWeight: 600, fontSize: 12.5 }}>{meta.label}</span>
-                      <span className={`badge ${p.configured ? 'badge-ok' : ''}`} style={{ fontSize: 10 }}>
-                        {p.configured ? p.masked : p.provider === 'ollama_url' ? 'Local Default' : 'Not Set'}
+                      <span style={{ fontWeight: 600, fontSize: 12 }}>{meta.shortLabel}</span>
+                      <span className={`badge ${configured ? 'badge-ok' : ''}`} style={{ fontSize: 9.5 }}>
+                        {configured ? (entry?.masked || 'Saved') : meta.isLocal ? 'Local Default' : 'Not Set'}
                       </span>
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-soft)' }}>{meta.sub}</div>
+                    <div style={{ fontSize: 10.8, color: 'var(--text-soft)', lineHeight: 1.35 }}>{meta.subtitle}</div>
+                    {meta.defaultModel && !meta.isLocal && (
+                      <div className="mono" style={{ fontSize: 9.8, color: 'var(--text-muted)' }}>
+                        Default: {meta.defaultModel}
+                      </div>
+                    )}
                     {tRes && (
-                      <div style={{ fontSize: 10.5, color: tRes.ok ? 'var(--ok)' : 'var(--warn)', marginTop: 2 }}>
+                      <div style={{ fontSize: 10.2, color: tRes.ok ? 'var(--ok)' : 'var(--warn)', marginTop: 1 }}>
                         {tRes.message}
                       </div>
                     )}
                   </div>
-                  <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                    {confirmDeleteProvider === p.provider ? (
+                  <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                    {confirmDeleteProvider === meta.id ? (
                       <>
                         <button
                           type="button"
                           className="btn btn-sm"
                           style={{
-                            height: 26,
-                            fontSize: 11,
+                            height: 25,
+                            fontSize: 10.5,
                             flex: 1,
                             background: 'var(--danger)',
                             borderColor: 'var(--danger)',
@@ -391,7 +564,7 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
                           }}
                           onClick={() => {
                             setConfirmDeleteProvider(null);
-                            void handleDeleteSecret(p.provider);
+                            void handleDeleteProvider(meta.id);
                           }}
                         >
                           Confirm Delete
@@ -399,7 +572,7 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
                         <button
                           type="button"
                           className="btn btn-sm"
-                          style={{ height: 26, fontSize: 11 }}
+                          style={{ height: 25, fontSize: 10.5 }}
                           onClick={() => setConfirmDeleteProvider(null)}
                         >
                           Cancel
@@ -407,38 +580,38 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
                       </>
                     ) : (
                       <>
-                        {!p.configured && p.provider !== 'ollama_url' ? (
+                        {!configured && !meta.isLocal ? (
                           <button
                             type="button"
                             className="btn btn-soft btn-sm"
-                            style={{ height: 26, fontSize: 11, flex: 1 }}
+                            style={{ height: 25, fontSize: 10.5, flex: 1 }}
                             onClick={() => {
-                              setSecretProvider(p.provider);
-                              document.getElementById('dpapi-secret-input')?.focus();
+                              setSelectedProvider(meta.id);
+                              document.getElementById(meta.isCustom ? 'dpapi-custom-url' : 'dpapi-secret-input')?.focus();
                             }}
                           >
                             <KeyRound size={11} />
-                            <span>Add Key</span>
+                            <span>{meta.isCustom ? 'Configure' : 'Add Key'}</span>
                           </button>
                         ) : (
                           <button
                             type="button"
                             className="btn btn-sm"
-                            style={{ height: 26, fontSize: 11, flex: 1 }}
-                            disabled={testingProvider === p.provider}
-                            onClick={() => void handleTestProvider(p.provider)}
+                            style={{ height: 25, fontSize: 10.5, flex: 1 }}
+                            disabled={testingProvider === meta.id}
+                            onClick={() => void handleTestProvider(meta.id)}
                           >
                             <Zap size={11} />
-                            <span>{testingProvider === p.provider ? 'Testing...' : 'Test Connection'}</span>
+                            <span>{testingProvider === meta.id ? 'Testing...' : 'Test Connection'}</span>
                           </button>
                         )}
-                        {p.configured && (
+                        {configured && (
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
-                            style={{ height: 26, fontSize: 11, color: 'var(--danger)' }}
-                            onClick={() => setConfirmDeleteProvider(p.provider)}
-                            title={`Remove ${meta.label} key`}
+                            style={{ height: 25, fontSize: 10.5, color: 'var(--danger)' }}
+                            onClick={() => setConfirmDeleteProvider(meta.id)}
+                            title={`Remove ${meta.shortLabel}`}
                           >
                             Remove
                           </button>
@@ -453,7 +626,7 @@ export const HomeStorageTab: React.FC<HomeStorageTabProps> = ({
         </div>
       </div>
 
-      {/* Collapsed System Diagnostics — Hidden by default so beginners aren't shown PIDs & engine versions */}
+      {/* Collapsed System Diagnostics */}
       <div className="glass-panel" style={{ padding: 0, overflow: 'hidden' }}>
         <button
           type="button"

@@ -740,6 +740,16 @@ func (a *App) DiscoverOllamaModels() UIResult {
 	return okResult(res)
 }
 
+func (a *App) DiscoverAIModels(provider string) UIResult {
+	var res any
+	if err := a.callRPC(12*time.Second, ipc.OpAIModels, map[string]any{
+		"provider": provider,
+	}, &res); err != nil {
+		return errResult(err)
+	}
+	return okResult(res)
+}
+
 func (a *App) ListMCPEditors() UIResult {
 	var res any
 	if err := a.callRPC(8*time.Second, ipc.OpMCPEditorsList, nil, &res); err != nil {

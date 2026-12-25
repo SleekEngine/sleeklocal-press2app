@@ -15,7 +15,8 @@ var (
 	// false positives on normal coupon codes, product SKUs, or prose.
 	highConfidenceSecretPatterns = []*regexp.Regexp{
 		wooSecretPattern,
-		regexp.MustCompile(`\bsk-(?:proj|live|ant)-[A-Za-z0-9_-]{16,}\b`),
+		regexp.MustCompile(`\bsk-(?:proj|live|ant|or-v1|or)-[A-Za-z0-9_-]{16,}\b`),
+		regexp.MustCompile(`\bxai-[A-Za-z0-9_-]{16,}\b`),
 		regexp.MustCompile(`\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b`),
 		regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`),
 		regexp.MustCompile(`\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gho_[A-Za-z0-9]{20,})\b`),
@@ -30,6 +31,7 @@ var (
 	secretPatterns = []*regexp.Regexp{
 		wooSecretPattern,
 		regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}\b`),
+		regexp.MustCompile(`\bxai-[A-Za-z0-9_-]{16,}\b`),
 		regexp.MustCompile(`\bsk_(live|test)_[A-Za-z0-9]{16,}\b`),
 		regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{20,}\b`),
 		regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}\b`),
@@ -84,11 +86,12 @@ func RedactString(s string) string {
 		return s
 	}
 	out := s
+	n := len(secretPatterns)
 	for i, pat := range secretPatterns {
 		switch i {
-		case 10: // Bearer <token>
+		case n - 2: // Bearer <token>
 			out = pat.ReplaceAllString(out, "${1}"+RedactedPlaceholder)
-		case 11: // key=value or header: value
+		case n - 1: // key=value or header: value
 			out = pat.ReplaceAllString(out, "${1}"+RedactedPlaceholder)
 		default:
 			out = pat.ReplaceAllString(out, RedactedPlaceholder)

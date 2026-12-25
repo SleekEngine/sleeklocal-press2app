@@ -181,7 +181,7 @@
   border-radius: 11px;
   padding: 4px;
   box-shadow: var(--glass-shadow);
-  max-height: 220px;
+  max-height: 280px;
   overflow-y: auto;
 }
 

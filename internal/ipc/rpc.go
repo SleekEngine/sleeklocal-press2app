@@ -98,6 +98,7 @@ const (
 	OpAIFixError         = "ai.fix_error"
 	OpAITestConnection   = "ai.test_connection"
 	OpAIOllamaModels     = "ai.ollama_models"
+	OpAIModels           = "ai.models"
 	OpMCPEditorsList     = "mcp.editors.list"
 	OpMCPEditorConnect   = "mcp.editors.connect"
 	OpUpdateCheck        = "update.check"
@@ -189,6 +190,7 @@ var allowedOps = map[string]struct{}{
 	OpAIFixError:         {},
 	OpAITestConnection:   {},
 	OpAIOllamaModels:     {},
+	OpAIModels:           {},
 	OpMCPEditorsList:     {},
 	OpMCPEditorConnect:   {},
 	OpUpdateCheck:        {},
@@ -284,7 +286,7 @@ type CustomDevicesSaveParams struct {
 }
 
 type SecretSetParams struct {
-	Provider string `json:"provider"` // e.g. "gemini", "openai", "anthropic", "ollama_url"
+	Provider string `json:"provider"` // e.g. "gemini", "openai", "anthropic", "openrouter", "deepseek", "xai", "mistral", "qwen", "qwen_region", "ollama_url", "lmstudio_url", "custom_url", "custom_key", "custom_model"
 	Value    string `json:"value"`
 }
 

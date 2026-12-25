@@ -752,6 +752,17 @@ export interface OllamaModelsResponse {
   message?: string;
 }
 
+export interface DiscoverAIModelsResponse {
+  provider: string;
+  url?: string;
+  default_model: string;
+  reachable: boolean;
+  configured: boolean;
+  models: string[];
+  curated_models?: string[];
+  message?: string;
+}
+
 export interface MCPEditorStatus {
   id: string;
   name: string;

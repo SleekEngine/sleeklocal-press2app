@@ -4,6 +4,7 @@ import { Check, ChevronDown, Copy } from 'lucide-react';
 export interface SelectOption {
   value: string;
   label: string;
+  group?: string;
 }
 
 interface StudioSelectProps {
@@ -72,24 +73,44 @@ export const StudioSelect: React.FC<StudioSelectProps> = ({ id, ariaLabel, value
       </button>
       {open && (
         <div className="studio-select-menu" role="listbox">
-          {options.map((opt) => {
+          {options.map((opt, idx) => {
             const sel = opt.value === value;
+            const prevGroup = idx > 0 ? options[idx - 1].group : undefined;
+            const showGroup = Boolean(opt.group && opt.group !== prevGroup);
             return (
-              <button
-                key={opt.value}
-                type="button"
-                role="option"
-                aria-selected={sel}
-                className={`studio-select-option ${sel ? 'selected' : ''}`}
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                  triggerRef.current?.focus();
-                }}
-              >
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
-                {sel && <Check size={12} color="var(--accent)" />}
-              </button>
+              <React.Fragment key={opt.value}>
+                {showGroup && (
+                  <div
+                    role="presentation"
+                    style={{
+                      fontSize: 9.5,
+                      fontWeight: 700,
+                      letterSpacing: '0.05em',
+                      textTransform: 'uppercase',
+                      color: 'var(--text-soft)',
+                      padding: idx === 0 ? '4px 8px 3px' : '8px 8px 3px',
+                      borderTop: idx > 0 ? '1px solid var(--glass-border)' : undefined,
+                      marginTop: idx > 0 ? 3 : 0
+                    }}
+                  >
+                    {opt.group}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={sel}
+                  className={`studio-select-option ${sel ? 'selected' : ''}`}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                    triggerRef.current?.focus();
+                  }}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opt.label}</span>
+                  {sel && <Check size={12} color="var(--accent)" />}
+                </button>
+              </React.Fragment>
             );
           })}
         </div>

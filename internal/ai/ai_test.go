@@ -685,3 +685,309 @@ func TestAIBatchLockBypassAndAddBlockPositionBlocked(t *testing.T) {
 		t.Fatalf("expected appending block after locked block to succeed, got %v", err)
 	}
 }
+
+func TestAIAll11ProvidersOfficialModelsReasoningAndFallbacks(t *testing.T) {
+	mgr, _ := newTestProjectManager(t)
+
+	// Verify locked latest active defaults
+	if DefaultGeminiModel != "gemini-helium" {
+		t.Fatalf("expected DefaultGeminiModel=gemini-helium, got %q", DefaultGeminiModel)
+	}
+	if DefaultOpenAIModel != "gpt-6.2-sol" {
+		t.Fatalf("expected DefaultOpenAIModel=gpt-6.2-sol, got %q", DefaultOpenAIModel)
+	}
+	if DefaultAnthropicModel != "claude-sonnet-5-6" {
+		t.Fatalf("expected DefaultAnthropicModel=claude-sonnet-5-6, got %q", DefaultAnthropicModel)
+	}
+	if DefaultDeepSeekModel != "deepseek-flash" || DefaultXAIModel != "grok-4.6" || DefaultMistralModel != "mistral-medium-latest" || DefaultQwenModel != "qwen-plus" || DefaultOpenRouterModel != "openrouter/auto" {
+		t.Fatalf("unexpected active provider default models")
+	}
+
+	// Verify <think>...</think> stripping even when thinking block contains braces!
+	cleaned := extractJSONBlock("<think>Maybe try {\"wrong\":true} first...</think>\n```json\n{\"summary\":\"Clean\",\"ops\":[]}\n```")
+	if cleaned != `{"summary":"Clean","ops":[]}` {
+		t.Fatalf("extractJSONBlock failed to strip <think> tag: got %q", cleaned)
+	}
+
+	// Verify Custom Provider URL security validation (HTTPS required remotely, loopback http allowed, metadata blocked)
+	if _, err := ValidateCustomProviderURL("https://api.groq.com/openai/v1/chat/completions"); err != nil {
+		t.Fatalf("expected valid https custom URL, got %v", err)
+	}
+	if got, err := ValidateCustomProviderURL("http://127.0.0.1:1234/v1/"); err != nil || got != "http://127.0.0.1:1234/v1" {
+		t.Fatalf("expected valid localhost custom URL, got (%q, %v)", got, err)
+	}
+	for _, bad := range []string{
+		"http://api.example.com/v1",
+		"http://169.254.169.254/latest/meta-data",
+		"https://metadata.google.internal/v1",
+		"https://user:pass@api.example.com/v1",
+		"ftp://api.example.com/v1",
+	} {
+		if _, err := ValidateCustomProviderURL(bad); err == nil {
+			t.Fatalf("expected ValidateCustomProviderURL(%q) to fail, but succeeded", bad)
+		}
+	}
+
+	// 1. Gemini Helium: verify thinkingConfig.thinkingLevel, omitted temperature, thought-part skipping, and live /v1beta/models discovery
+	var sawGeminiBody map[string]any
+	geminiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1beta/models") {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"models": []map[string]any{
+					{"name": "models/gemini-helium", "supportedGenerationMethods": []string{"generateContent"}},
+					{"name": "models/gemini-4-neon", "supportedGenerationMethods": []string{"generateContent"}},
+					{"name": "models/text-embedding-004", "supportedGenerationMethods": []string{"embedContent"}},
+				},
+			})
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&sawGeminiBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"candidates": []map[string]any{{
+				"content": map[string]any{
+					"parts": []map[string]any{
+						{"text": `{"fake":"thought"}`, "thought": true},
+						{"text": `{"summary":"Gemini Helium Plan","steps":[{"action":"update_theme","target":"theme","rationale":"Clean"}],"ops":[]}`},
+					},
+				},
+			}},
+		})
+	}))
+	defer geminiSrv.Close()
+
+	// 2. OpenAI GPT-6.2-Sol: verify max_completion_tokens, reasoning_effort, omitted temperature!
+	var sawOpenAIBody map[string]any
+	openaiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{{"id": "gpt-6.2-sol"}, {"id": "gpt-6-luna"}, {"id": "text-embedding-3-large"}},
+			})
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&sawOpenAIBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"summary":"GPT-6 Sol Plan","steps":[],"ops":[]}`}}},
+		})
+	}))
+	defer openaiSrv.Close()
+
+	// 3. Anthropic Claude 5.6: verify omitted temperature & output_config.effort!
+	var sawAnthBody map[string]any
+	anthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{{"id": "claude-sonnet-5-6"}, {"id": "claude-haiku-5-5"}},
+			})
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&sawAnthBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"stop_reason": "end_turn",
+			"content": []map[string]any{
+				{"type": "thinking", "text": `{"ignore":"thinking"}`},
+				{"type": "text", "text": `{"summary":"Claude 5.6 Plan","steps":[],"ops":[]}`},
+			},
+		})
+	}))
+	defer anthSrv.Close()
+
+	// 4. OpenRouter + DeepSeek + xAI + Mistral + Qwen (US region) + LM Studio (400 retry fallback!) + Custom
+	var sawORHeaders http.Header
+	var sawORBody, sawDSBody, sawXAIBody, sawMistralBody, sawQwenBody map[string]any
+	openRouterSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		sawORHeaders = r.Header.Clone()
+		_ = json.NewDecoder(r.Body).Decode(&sawORBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"summary":"OR Plan","steps":[],"ops":[]}`}}},
+		})
+	}))
+	defer openRouterSrv.Close()
+
+	deepseekSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewDecoder(r.Body).Decode(&sawDSBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"summary":"DS Plan","steps":[],"ops":[]}`}}},
+		})
+	}))
+	defer deepseekSrv.Close()
+
+	xaiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewDecoder(r.Body).Decode(&sawXAIBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"summary":"xAI Plan","steps":[],"ops":[]}`}}},
+		})
+	}))
+	defer xaiSrv.Close()
+
+	mistralSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewDecoder(r.Body).Decode(&sawMistralBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"summary":"Mistral Plan","steps":[],"ops":[]}`}}},
+		})
+	}))
+	defer mistralSrv.Close()
+
+	qwenUSSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewDecoder(r.Body).Decode(&sawQwenBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `<think>checking layout</think>{"summary":"Qwen US Plan","steps":[],"ops":[]}`}}},
+		})
+	}))
+	defer qwenUSSrv.Close()
+
+	// LM Studio mock: rejects response_format with 400 on first call, succeeds on relaxed retry!
+	lmAttempts := 0
+	lmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{{"id": "qwen3-8b-instruct"}, {"id": "nomic-embed-text"}},
+			})
+			return
+		}
+		lmAttempts++
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if _, hasRF := body["response_format"]; hasRF {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"response_format not supported"}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"summary":"LM Studio Fallback Plan","steps":[],"ops":[]}`}}},
+		})
+	}))
+	defer lmSrv.Close()
+
+	// Custom OpenAI-compatible mock on loopback
+	customSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"summary":"Custom Provider Plan","steps":[],"ops":[]}`}}},
+		})
+	}))
+	defer customSrv.Close()
+
+	eng := NewEngine(mgr, memSecrets{
+		"gemini":       "AIzaSyMockGeminiKey1234567890",
+		"openai":       "sk-mockopenaikey1234567890abcdef",
+		"anthropic":    "sk-ant-mockkey1234567890abcdef",
+		"openrouter":   "sk-or-v1-mock1234567890abcdef1234",
+		"deepseek":     "sk-ds-mock1234567890abcdef123456",
+		"xai":          "xai-mock1234567890abcdef12345678",
+		"mistral":      "mistral-mock-key-1234567890abcdef",
+		"qwen":         "sk-qwen-mock1234567890abcdef1234",
+		"qwen_region":  "us",
+		"custom_url":   customSrv.URL + "/v1",
+		"custom_model": "my-local-model",
+	})
+	eng.SetEndpointsForTest(ProviderEndpoints{
+		GeminiBaseURL:     geminiSrv.URL,
+		OpenAIBaseURL:     openaiSrv.URL,
+		AnthropicBaseURL:  anthSrv.URL,
+		OpenRouterBaseURL: openRouterSrv.URL,
+		DeepSeekBaseURL:   deepseekSrv.URL,
+		XAIBaseURL:        xaiSrv.URL,
+		MistralBaseURL:    mistralSrv.URL,
+		QwenUSBaseURL:     qwenUSSrv.URL,
+		LMStudioBaseURL:   lmSrv.URL + "/v1",
+	})
+
+	// Test live DiscoverModels filtering out embedding models
+	gDisc := eng.DiscoverModels(context.Background(), "gemini")
+	if !gDisc.Reachable || gDisc.DefaultModel != "gemini-helium" {
+		t.Fatalf("unexpected Gemini DiscoverModels: %+v", gDisc)
+	}
+	for _, m := range gDisc.Models {
+		if strings.Contains(m, "embedding") {
+			t.Fatalf("DiscoverModels should filter out embedding models, found %q", m)
+		}
+	}
+	lmDisc := eng.DiscoverModels(context.Background(), "lmstudio")
+	if !lmDisc.Reachable || lmDisc.DefaultModel != "qwen3-8b-instruct" || len(lmDisc.Models) != 1 {
+		t.Fatalf("unexpected LM Studio DiscoverModels: %+v", lmDisc)
+	}
+
+	// Execute Plan calls across all providers and assert official parameter contracts!
+	if res, err := eng.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "gemini", ReasoningEffort: "high", Mode: "plan", Prompt: "Plan"}); err != nil || res.Model != "gemini-helium" || res.Summary != "Gemini Helium Plan" {
+		t.Fatalf("Gemini Helium failed: res=%+v err=%v", res, err)
+	}
+	genCfg, _ := sawGeminiBody["generationConfig"].(map[string]any)
+	if _, hasTemp := genCfg["temperature"]; hasTemp {
+		t.Fatalf("Gemini Helium must omit temperature, got %+v", genCfg)
+	}
+	if tc, _ := genCfg["thinkingConfig"].(map[string]any); tc["thinkingLevel"] != "HIGH" {
+		t.Fatalf("expected Gemini thinkingLevel=HIGH, got %+v", genCfg)
+	}
+
+	if res, err := eng.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "openai", ReasoningEffort: "medium", Mode: "plan", Prompt: "Plan"}); err != nil || res.Model != "gpt-6.2-sol" {
+		t.Fatalf("OpenAI gpt-6.2-sol failed: res=%+v err=%v", res, err)
+	}
+	if _, hasTemp := sawOpenAIBody["temperature"]; hasTemp {
+		t.Fatalf("OpenAI gpt-6.2-sol must omit temperature, got %+v", sawOpenAIBody)
+	}
+	if sawOpenAIBody["reasoning_effort"] != "medium" || sawOpenAIBody["max_completion_tokens"] == nil {
+		t.Fatalf("expected OpenAI reasoning_effort=medium and max_completion_tokens, got %+v", sawOpenAIBody)
+	}
+
+	if res, err := eng.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "anthropic", ReasoningEffort: "low", Mode: "plan", Prompt: "Plan"}); err != nil || res.Model != "claude-sonnet-5-6" {
+		t.Fatalf("Anthropic claude-sonnet-5-6 failed: res=%+v err=%v", res, err)
+	}
+	if _, hasTemp := sawAnthBody["temperature"]; hasTemp {
+		t.Fatalf("Anthropic Claude 5.6 must omit temperature, got %+v", sawAnthBody)
+	}
+	if oc, _ := sawAnthBody["output_config"].(map[string]any); oc["effort"] != "low" {
+		t.Fatalf("expected Anthropic output_config.effort=low, got %+v", sawAnthBody)
+	}
+
+	if _, err := eng.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "openrouter", Mode: "plan", Prompt: "Plan"}); err != nil {
+		t.Fatalf("OpenRouter failed: %v", err)
+	}
+	if sawORHeaders.Get("X-Title") != OpenRouterTitle || sawORHeaders.Get("HTTP-Referer") != OpenRouterReferer {
+		t.Fatalf("missing OpenRouter attribution headers: %+v", sawORHeaders)
+	}
+
+	if _, err := eng.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "deepseek", ReasoningEffort: "high", Mode: "plan", Prompt: "Plan"}); err != nil {
+		t.Fatalf("DeepSeek failed: %v", err)
+	}
+	if _, hasTemp := sawDSBody["temperature"]; hasTemp || sawDSBody["reasoning_effort"] != "high" {
+		t.Fatalf("unexpected DeepSeek payload: %+v", sawDSBody)
+	}
+
+	if _, err := eng.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "xai", ReasoningEffort: "medium", Mode: "plan", Prompt: "Plan"}); err != nil {
+		t.Fatalf("xAI failed: %v", err)
+	}
+	if sawXAIBody["model"] != "grok-4.6" || sawXAIBody["reasoning_effort"] != "medium" {
+		t.Fatalf("unexpected xAI payload: %+v", sawXAIBody)
+	}
+
+	if _, err := eng.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "mistral", Mode: "plan", Prompt: "Plan"}); err != nil {
+		t.Fatalf("Mistral failed: %v", err)
+	}
+	if sawMistralBody["model"] != "mistral-medium-latest" || sawMistralBody["reasoning_effort"] != "medium" {
+		t.Fatalf("unexpected Mistral payload: %+v", sawMistralBody)
+	}
+
+	if res, err := eng.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "qwen", ReasoningEffort: "medium", Mode: "plan", Prompt: "Plan"}); err != nil || res.Summary != "Qwen US Plan" {
+		t.Fatalf("Qwen US region failed: res=%+v err=%v", res, err)
+	}
+	if sawQwenBody["enable_thinking"] != false {
+		t.Fatalf("expected Qwen enable_thinking=false on balanced json_object, got %+v", sawQwenBody)
+	}
+
+	if res, err := eng.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "lmstudio", Mode: "plan", Prompt: "Plan"}); err != nil || lmAttempts != 2 || res.Summary != "LM Studio Fallback Plan" {
+		t.Fatalf("LM Studio 400 fallback failed: attempts=%d res=%+v err=%v", lmAttempts, res, err)
+	}
+
+	if res, err := eng.Run(context.Background(), ChatRequest{Slug: "test-shop", Provider: "custom", Mode: "plan", Prompt: "Plan"}); err != nil || res.Model != "my-local-model" || res.Summary != "Custom Provider Plan" {
+		t.Fatalf("Custom provider failed: res=%+v err=%v", res, err)
+	}
+}

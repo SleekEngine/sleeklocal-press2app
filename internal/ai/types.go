@@ -13,13 +13,14 @@ type SecretReader interface {
 
 // ChatRequest invokes the built-in BYOK AI Helper in either "plan" or "build" mode.
 type ChatRequest struct {
-	RequestID string `json:"request_id,omitempty"`
-	Slug      string `json:"slug"`
-	ScreenID  string `json:"screen_id,omitempty"`
-	Provider  string `json:"provider"`        // "gemini", "openai", "anthropic", "ollama"
-	Model     string `json:"model,omitempty"` // optional override; uses provider default when empty
-	Mode      string `json:"mode"`            // "plan" or "build"
-	Prompt    string `json:"prompt"`
+	RequestID       string `json:"request_id,omitempty"`
+	Slug            string `json:"slug"`
+	ScreenID        string `json:"screen_id,omitempty"`
+	Provider        string `json:"provider"`                   // gemini, openai, anthropic, openrouter, deepseek, xai, mistral, qwen, ollama, lmstudio, custom
+	Model           string `json:"model,omitempty"`            // optional override; uses provider default when empty
+	ReasoningEffort string `json:"reasoning_effort,omitempty"` // optional: low, medium, high (defaults to balanced)
+	Mode            string `json:"mode"`                       // "plan" or "build"
+	Prompt          string `json:"prompt"`
 }
 
 // PlanStep describes a single human-readable planned edit before applying.
@@ -138,9 +139,9 @@ type FixErrorResponse struct {
 	CapReached   bool   `json:"cap_reached,omitempty"`
 }
 
-// TestConnectionRequest verifies a configured DPAPI provider key or local Ollama endpoint.
+// TestConnectionRequest verifies a configured DPAPI provider key or local/custom endpoint.
 type TestConnectionRequest struct {
-	Provider string `json:"provider"` // "gemini", "openai", "anthropic", "ollama", "ollama_url"
+	Provider string `json:"provider"`
 	Model    string `json:"model,omitempty"`
 }
 
@@ -153,6 +154,23 @@ type TestConnectionResponse struct {
 	LatencyMS  int64    `json:"latency_ms"`
 	Message    string   `json:"message"`
 	Configured bool     `json:"configured"`
+}
+
+// DiscoverModelsRequest queries live available models for any supported AI provider.
+type DiscoverModelsRequest struct {
+	Provider string `json:"provider"`
+}
+
+// DiscoverModelsResponse returns live discovered models plus verified active curated defaults.
+type DiscoverModelsResponse struct {
+	Provider      string   `json:"provider"`
+	URL           string   `json:"url,omitempty"`
+	DefaultModel  string   `json:"default_model"`
+	Reachable     bool     `json:"reachable"`
+	Configured    bool     `json:"configured"`
+	Models        []string `json:"models"`
+	CuratedModels []string `json:"curated_models,omitempty"`
+	Message       string   `json:"message,omitempty"`
 }
 
 // OllamaModelsResponse returns discovered models from local Ollama GET /api/tags.

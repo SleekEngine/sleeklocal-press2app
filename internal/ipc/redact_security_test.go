@@ -16,6 +16,8 @@ func TestRedactJWTAndHeaderKeys(t *testing.T) {
 		{"x-api-key", "x-api-key: 9f8e7d6c5b4a3210fedcba9876543210", "9f8e7d6c5b4a3210fedcba9876543210"},
 		{"x-goog-api-key", "x-goog-api-key=secret_google_header_value_12345", "secret_google_header_value_12345"},
 		{"groq-gsk", "key=gsk_abcdefghijklmnopqrstuvwxyz1234", "gsk_abcdefghijklmnopqrstuvwxyz1234"},
+		{"openrouter-key", "Authorization: Bearer sk-or-v1-1234567890abcdef1234567890abcdef", "sk-or-v1-1234567890abcdef1234567890abcdef"},
+		{"xai-key", "x-api-key=xai-1234567890abcdef1234567890abcdef", "xai-1234567890abcdef1234567890abcdef"},
 		{"wp-app-pass", "pw abcd efgh ijkl mnop qrst uvwx done", "abcd efgh ijkl mnop qrst uvwx"},
 	}
 	for _, tc := range samples {
@@ -37,6 +39,8 @@ func TestContainsAnySecretHighConfidenceAndNoFalsePositives(t *testing.T) {
 		{"openai-proj", "key=sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345"},
 		{"openai-live", "sk-live-1234567890abcdef123456"},
 		{"anthropic", "sk-ant-api03-1234567890abcdef1234567890"},
+		{"openrouter", "sk-or-v1-1234567890abcdef1234567890abcdef"},
+		{"xai", "xai-1234567890abcdef1234567890abcdef"},
 		{"stripe-live", "sk_live_51AbCdEfGhIjKlMnOpQrSt"},
 		{"stripe-restricted", "rk_live_51AbCdEfGhIjKlMnOpQrSt"},
 		{"google-gemini", "AIzaSyD-1234567890abcdefghijKLMNOPQRS12"},

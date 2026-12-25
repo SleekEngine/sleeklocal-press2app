@@ -21,6 +21,7 @@ import type {
   CustomTemplateMeta,
   DaemonStatusInfo,
   DiagnosisResult,
+  DiscoverAIModelsResponse,
   ExportResult,
   LocalPressDiscoveryResult,
   MCPEditorConnectResult,
@@ -164,6 +165,7 @@ export const desktopAPI = {
     screen_id?: string;
     provider: string;
     model?: string;
+    reasoning_effort?: 'low' | 'medium' | 'high';
     mode: 'plan' | 'build';
     prompt: string;
   }) => invoke<AIChatResponse>('RunAIChat', payload),
@@ -181,6 +183,7 @@ export const desktopAPI = {
   testAIConnection: (provider: string, model = '') =>
     invoke<AITestConnectionResponse>('TestAIConnection', provider, model),
   discoverOllamaModels: () => invoke<OllamaModelsResponse>('DiscoverOllamaModels'),
+  discoverAIModels: (provider: string) => invoke<DiscoverAIModelsResponse>('DiscoverAIModels', provider),
 
   listMCPEditors: () => invoke<MCPEditorStatus[]>('ListMCPEditors'),
   connectMCPEditor: (editorId: string) => invoke<MCPEditorConnectResult>('ConnectMCPEditor', editorId),
